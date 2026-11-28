@@ -1,5 +1,86 @@
 ## MODIFIED Requirements
 
+### Requirement: Session identity
+
+Every MCP event SHALL carry a non-empty `$session_id` that groups one agent conversation as far as the
+transport allows. A server that configured a session resolver (see "Configuration") decides this
+itself: when the resolver returns a non-empty string for a request, the SDK derives `$session_id` from
+that string as below, and the numbered rules do not apply; anything else, or a throw, falls through to
+them. Only automatic instrumentation offers a resolver, and an SDK MAY leave it out. The server knows
+what a session means for its product, and the resolver receives the request, so it can still return a
+client conversation id itself; whatever it returns, including one value for many clients, is its
+choice. The numbered rules never group requests from different clients, except clients whose rows in
+"Client conversation ids" share a key, which names one conversation whichever of them sends it. The session comes from whoever groups the client's calls,
+first match wins:
+
+1. The client: a client conversation id (see "Client conversation ids") in the tool call's `_meta`.
+2. The agent: a conversation handle (see "Conversation anchoring"), echoed by the agent or minted for this call and
+   delivered in its result.
+3. The transport: a transport session.
+   - An id: a legacy `Mcp-Session-Id` that decodes as a PostHog session token gives its `sid` unchanged;
+     any other id is derived as below. An id the framework assigns afresh to every request is not a
+     transport session.
+   - A one-client connection: the SDK generates a `ses_<UUIDv7>` when the connection opens (for stdio,
+     when the process starts) and uses it for every request on that connection. A new connection gets a
+     new one, and so does the first tool call that arrives 30 minutes or more after the previous tool
+     call on that connection ended, because a desktop app can keep one stdio process alive across many
+     separate chats. Every event of a call uses the id resolved when the call arrived.
+4. Nobody: a stateless HTTP request carrying none of these gets a fresh `ses_<UUIDv7>` of its own.
+
+A derived `$session_id` is `"ses_" + H(x) + H(x + "::salt")`. `H` runs two 32-bit FNV-1a lanes over the
+input's characters (ASCII, so bytes, UTF-16 units, and code points agree), seeds `0x84222325` and
+`0xcbf29ce4`, primes `0x1b3` and `0x193`, each step `lane = (lane XOR c) * prime mod 2^32`, and returns
+the two lanes as 8 lowercase hex digits each. Derivation is deterministic so replicas, restarts, and
+SDKs in different languages agree. A resolver value SHOULD be ASCII for the same reason: the SDKs read a
+string's characters differently past ASCII.
+
+Automatic instrumentation SHOULD set `$mcp_session_source` on every event to what produced its
+`$session_id`: `"host"` for a session resolver, `"client_metadata"` for a client conversation id (rule 1), `"conversation"` for a
+conversation handle (rule 2), `"transport"` for a transport session id or a replayed PostHog session
+token (rule 3), and `"generated"` for an id the SDK generated itself, whether for a one-client
+connection (rule 3) or a single request (rule 4). An event the SDK sends outside a request, such as a
+server's custom event, takes the source of the session it carries. The manual API MAY set it. A server
+reads fragmentation from it directly: calls whose source is `"generated"` on a stateless HTTP server
+are grouped by nothing.
+
+A custom event the server captures while a tool call runs, from its handler or from work the handler
+started, SHALL carry the `$session_id` and `$mcp_session_source` that call resolved when it arrived,
+even when other requests reach the same server instance meanwhile. It SHOULD carry the identity resolved
+for that call (see "Person identity"), and SHALL NOT carry one resolved for a request in another session.
+A custom event captured outside any call carries the session the server instance last held, which is
+never one a session resolver, a client conversation id, or a handle produced.
+
+A legacy stateless HTTP server handles each request on a fresh instance, so the SDK MAY carry the
+client's session in the `Mcp-Session-Id` of the `initialize` response, which the client replays: a
+PostHog session token, the unpadded base64url of the compact JSON object
+`{"sid":<session id>,"cn":<client name>,"cv":<client version>,"pv":<protocol revision>}`, where only
+`sid` is required. It SHALL NOT mint a token for a 2026-07-28 request or when the request or transport
+already carries a session, and SHALL return it only in that response, never store it on transport state
+other clients share. A token is at most 4,096 characters, and base64 padding is accepted when decoding;
+a value that does not decode to an object whose `sid` is a non-empty string of at most 128 characters
+is not a token.
+
+#### Scenario: A session resolver outranks a client conversation id
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring disabled and a session resolver that returns "tenant-42" for every request
+- **WHEN** an MCP client with `User-Agent` "openai-mcp/1.0.0 (ChatGPT)" calls tool "search_docs" with `_meta` {"openai/session": "v1/conv-example-0001"}
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's "$session_id" should be "ses_49f24de273ad14bdc3c6e16273c81fd9"
+- **AND** its "$mcp_session_source" should be "host"
+
+#### Scenario: A custom event captured during a call keeps that call's session while another call runs
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring disabled, served over stateless HTTP by one instance shared by every client, whose tool "search_docs" waits for a signal and then captures custom event "docs_searched"
+- **WHEN** an MCP client calls tool "search_docs" with `Mcp-Session-Id` set to the PostHog session token `{"sid":"ses_first"}`
+- **AND** while that call waits, another MCP client calls tool "search_docs" with no session, and that call is signalled and finishes
+- **AND** the first call is signalled and finishes
+- **AND** the SDK is flushed
+- **THEN** each "docs_searched" event should have the "$session_id" of the "$mcp_tool_call" event of the same call
+- **AND** the first call's "docs_searched" event's "$session_id" should be "ses_first"
+
+#### Scenario: Session ids derive identically across SDKs
+- **GIVEN** a conversation handle "0190f0e8-7a6b-7c3d-9e4f-5a6b7c8d9e0f"
+- **WHEN** the SDK derives a session id from it
+- **THEN** the result should be "ses_6df45f0102a182bcd5e8dd5dad6c65a0"
+
 ### Requirement: Client conversation ids
 
 The SDK SHALL read a row's key only from a request that row's recognition rule recognizes, so an
@@ -25,7 +106,8 @@ lowercased; the nil UUID (all zeros) is not one.
 
 So `openai-mcp/1.0.0 (ChatGPT)` and `openai-mcp/1.0.0 ( chatgpt; web)` are ChatGPT,
 `openai-mcp/1.0.0`, `openai-mcp/1.0.0 (Codex)`, and `openai-mcp/1.0.0 (ChatGPT-Agent)` are other
-OpenAI clients, and `Mozilla/5.0 openai-mcp/1.0.0 (ChatGPT)` is neither.
+OpenAI clients, and `Mozilla/5.0 openai-mcp/1.0.0 (ChatGPT)` is neither. An `openai-mcp/` request is
+an other OpenAI client whatever its client name, so it never reads `sessionId`.
 
 A value that is not a string of its row's value shape is not a client conversation id. The SDK SHALL derive `$session_id` from `<key> + ":" + <value>`, so ids under two keys
 never derive the same session, and SHALL NOT send the value itself in any property. A client

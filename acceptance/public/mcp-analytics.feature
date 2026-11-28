@@ -401,6 +401,7 @@ Feature: MCP analytics
       | Claude-User              | {"com.anthropic/session":"conv-example-0003"}     | ses_c17a08a8c1b6d9f73938338cab87f78f |
       | claude-code/2.0.0        | {"com.anthropic/session":"conv-example-0003"}     | ses_c17a08a8c1b6d9f73938338cab87f78f |
       | Cursor/2.0.0             | {"gen_ai.conversation.id":"conv-example-0004"}    | ses_881d659a466ca5f7ff38c86ae42f638f |
+      | Claude-User              | {"com.anthropic/session":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"} | ses_fb723fab90ff245e513b2b33fb55249e |
 
   @server
   Scenario Outline: A Claude or Cursor client named in _meta is recognized
@@ -419,6 +420,26 @@ Feature: MCP analytics
       | claude-code        | {"com.anthropic/session":"conv-example-0003"}  | ses_c17a08a8c1b6d9f73938338cab87f78f |
       | Cursor             | {"gen_ai.conversation.id":"conv-example-0004"} | ses_881d659a466ca5f7ff38c86ae42f638f |
       | cursor-vscode      | {"gen_ai.conversation.id":"conv-example-0004"} | ses_881d659a466ca5f7ff38c86ae42f638f |
+
+  @server
+  Scenario Outline: An invalid or foreign printable id gets a handle
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client with User-Agent "<user_agent>" calls tool "search_docs" with _meta <meta> and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    Then the MCP client result should end with a conversation_id text block
+    When pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_session_source" should equal "conversation"
+
+    Examples:
+      | user_agent   | meta |
+      | Claude-User  | {"com.anthropic/session":""} |
+      | Claude-User  | {"com.anthropic/session":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"} |
+      | Claude-User  | {"com.anthropic/session":"conv-\u00e9xample"} |
+      | Claude-User  | {"com.anthropic/session":42} |
+      | Cursor/2.0.0 | {"com.anthropic/session":"conv-example-0003"} |
+      | Claude-User  | {"gen_ai.conversation.id":"conv-example-0004"} |
 
   @server
   Scenario: A key is read only from the client that defines it

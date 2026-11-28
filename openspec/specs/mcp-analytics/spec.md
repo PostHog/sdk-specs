@@ -52,8 +52,8 @@ documented in its README.
   Credentials, cookies, and client addresses are never transport sessions. A long-lived HTTP server
   without session ids has none: one process there serves every client.
 - **Client conversation id**: a value an MCP client sends in a tool call's `_meta` to name the
-  conversation, under its own key in the table of "Client conversation ids", from a request that table
-  recognizes as that client.
+  conversation, under its row's key in the table of "Client conversation ids", from a request that
+  row recognizes.
 - **Conversation handle**: a UUIDv7 the SDK returns to the agent and the agent echoes as the
   `conversation_id` argument, the only grouping the SDK itself can give a stateless HTTP request.
 - **Final outcome**: the result or error that ends a tool call, as opposed to an `input_required`
@@ -371,7 +371,8 @@ that string as below, and the numbered rules do not apply; anything else, or a t
 them. Only automatic instrumentation offers a resolver, and an SDK MAY leave it out. The server knows
 what a session means for its product, and the resolver receives the request, so it can still return a
 client conversation id itself; whatever it returns, including one value for many clients, is its
-choice. The numbered rules never group requests from different clients. The session comes from whoever groups the client's calls,
+choice. The numbered rules never group requests from different clients, except clients whose rows in
+"Client conversation ids" share a key, which names one conversation whichever of them sends it. The session comes from whoever groups the client's calls,
 first match wins:
 
 1. The client: a client conversation id (see "Client conversation ids") in the tool call's `_meta`.
@@ -467,7 +468,8 @@ lowercased; the nil UUID (all zeros) is not one.
 
 So `openai-mcp/1.0.0 (ChatGPT)` and `openai-mcp/1.0.0 ( chatgpt; web)` are ChatGPT,
 `openai-mcp/1.0.0`, `openai-mcp/1.0.0 (Codex)`, and `openai-mcp/1.0.0 (ChatGPT-Agent)` are other
-OpenAI clients, and `Mozilla/5.0 openai-mcp/1.0.0 (ChatGPT)` is neither.
+OpenAI clients, and `Mozilla/5.0 openai-mcp/1.0.0 (ChatGPT)` is neither. An `openai-mcp/` request is
+an other OpenAI client whatever its client name, so it never reads `sessionId`.
 
 A value that is not a string of its row's value shape is not a client conversation id. The SDK SHALL derive `$session_id` from `<key> + ":" + <value>`, so ids under two keys
 never derive the same session, and SHALL NOT send the value itself in any property. A client

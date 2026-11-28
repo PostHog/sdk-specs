@@ -36,4 +36,7 @@ _None._
 ## Impact
 
 Calls from these clients that carry an id get their `$session_id` from it, with or without
-conversation anchoring. Calls without one behave as today. ChatGPT stays handle-free.
+conversation anchoring. Those calls also get `$mcp_session_source: "client_metadata"`, no
+`$mcp_conversation_id`, and no `conversation_id` result block, and an echoed handle no longer sets
+their session. Calls without one behave as today. ChatGPT stays handle-free. A hosted Codex request
+with an `openai-mcp/` User-Agent reads `openai/session` and no longer `sessionId`.

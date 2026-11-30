@@ -488,6 +488,22 @@ Feature: Local Feature Flag Evaluator
       | "is_not_set" | omitted      | true   |
 
   @server
+  Scenario Outline: An index-less group filter in a person condition is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "legacy-tier" is person-aggregated
+    And its condition has a group property filter on "tier" with operator <operator> and value <value> that omits group_type_index
+    When local feature flag "legacy-tier" is evaluated for organization "acme" with person property "tier" and group property "tier" both set to "enterprise"
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | operator     | value        |
+      | "exact"      | "enterprise" |
+      | "is_not_set" | omitted      |
+
+  @server
   Scenario: A device-bucketed person flag without a device id is inconclusive
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled

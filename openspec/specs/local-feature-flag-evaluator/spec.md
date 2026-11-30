@@ -684,6 +684,8 @@ A condition whose effective aggregation is a group type with no usable key in th
 
 A holdout is checked before the conditions and uses the flag-level bucketing identity. When a flag has a complete holdout whose clamped `exclusion_percentage` is above 0, and its flag-level aggregation is a group type with no usable key in the supplied groups, the evaluator SHALL report the flag inconclusive with the `missing_context` cause. Remote fallback SHALL remain eligible, and local-only evaluation SHALL leave the flag unresolved. The flags service hashes an empty identifier for that holdout and may return `holdout-<id>`, so a local `false` could disagree with it. The evaluator SHALL NOT compute a holdout hash for an unusable key. A flag without a holdout, with an exclusion percentage of 0, or with a usable flag-level group key SHALL be evaluated as described above.
 
+A `group` filter whose `group_type_index` differs from the condition's effective aggregation, including any `group` filter with an index in a person-aggregated condition, SHALL read the properties and known-absent keys of the group type that index names, as the flags service does. When the group type mapping has no entry for that index, the filter has no properties to read. If the request has group context, the filter SHALL NOT match. Without group context, the filter SHALL read an empty property map, so every key is absent: `is_not_set` and the named negative operators match and every other operator doesn't, as in the known-absent table, without remote fallback. When the index is mapped but the supplied groups have no usable key for that group type, the filter SHALL read the supplied properties for that group type, or none, as complete, so a key missing from them is absent and resolves by the known-absent table. When the group type has a usable key, a key that is neither supplied nor listed stays inconclusive, as for any group filter. Group context means a usable key in the supplied groups, or a supplied group property other than a `$group_key` whose value is not a usable key. The flags service adds each supplied group key to the group's properties as `$group_key`, so an SDK that injects `$group_key` SHALL ignore an injected value that is not a usable key when it decides group context.
+
 If context required by one condition cannot be resolved locally, the evaluator SHALL apply the existing inconclusive/remote-fallback rules for that condition without preventing another independently evaluable condition from matching.
 
 #### Scenario: An omitted condition aggregation inherits the legacy flag aggregation (@server)
@@ -766,6 +768,38 @@ If context required by one condition cannot be resolved locally, the evaluator S
 - **AND** an `exact` "enterprise" filter should not match
 - **AND** an `is_not_set` filter should match
 - **AND** remote evaluation should not be required
+
+#### Scenario Outline: A group filter of another group type reads that group type (@server)
+- **GIVEN** a flag has flag-level aggregation for group type "organization"
+- **AND** its condition has a group property filter on "tier" with `group_type_index` set to group type "project" and operator <operator>
+- **WHEN** the flag is evaluated locally for organization "acme" with organization property "tier" set to "enterprise" and <project-context>
+- **THEN** the local evaluation result should be <result>
+- **AND** remote evaluation should not be required
+
+  | operator | project-context | result |
+  | `is_not_set` | project "web" with group property key "tier" listed as known absent for group type "project" | true |
+  | `exact` "enterprise" | project "web" with group property "tier" set to "enterprise" | true |
+  | `is_not_set` | no project group key | true |
+  | `exact` "enterprise" | no project group key | false |
+
+#### Scenario: A group filter of another group type with a group key and no properties is inconclusive (@server)
+- **GIVEN** a flag has flag-level aggregation for group type "organization"
+- **AND** its condition has a group property filter on "tier" with `group_type_index` set to group type "project" and operator `is_not_set`
+- **WHEN** the flag is evaluated locally for organization "acme" and project "web" without project properties or a project listing
+- **THEN** local evaluation should be inconclusive
+- **AND** the unresolved reason should be `missing_context`
+- **AND** remote evaluation should remain eligible
+
+#### Scenario Outline: A group filter with an unmapped group type index (@server)
+- **GIVEN** a person-aggregated flag has a condition with a group property filter on "tier" whose `group_type_index` has no entry in the group type mapping, and operator <operator>
+- **WHEN** the flag is evaluated locally <group-context>
+- **THEN** the local evaluation result should be <result>
+- **AND** remote evaluation should not be required
+
+  | operator | group-context | result |
+  | `is_not_set` | for organization "acme" | false |
+  | `is_not_set` | without groups or group properties | true |
+  | `exact` "enterprise" | without groups or group properties | false |
 
 #### Scenario: A device-bucketed person flag without a device id is inconclusive (@server)
 - **GIVEN** a device-bucketed flag has only person-aggregated conditions

@@ -335,6 +335,28 @@ Feature: Local evaluation of config version 2 flags
       | string-operator-boolean             | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"icontains","value":true,"negation":false}]},"value":true}]}      |
       | numeric-operator-boolean            | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"gt","value":true,"negation":false}]},"value":true}]}             |
 
+  Scenario: An inactive flag of an unknown config version is unsupported
+    An inactive config version 2 flag is off whatever its document says, but the SDK
+    cannot know what an inactive flag of an unknown config version means.
+
+    Given the definitions service serves this typed document for v=2 requests:
+      """application/json
+      {"definitions":{"flags":[{"id":407,"key":"example-display-key","active":false,"version":1,"filters":{"version":3,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true}]}}],"group_type_mapping":{},"cohorts":{}}}
+      """
+    And the SDK is initialized for native local evaluation with JSON arguments:
+      """application/json
+      {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+      """
+    When evaluate flags and read is called with JSON arguments:
+      """application/json
+      {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"person_properties":{"plan":"pro"}},"reads":[{"method":"get_flag","key":"example-display-key"}]}
+      """
+    Then the public snapshot outcomes should have these semantics:
+      """application/json
+      {"results":[{"missing":true}]}
+      """
+    And no remote flag evaluation path should have been requested
+
   # Dependencies
 
   Scenario: A config version 1 flag that depends on a config version 2 flag is not evaluated locally

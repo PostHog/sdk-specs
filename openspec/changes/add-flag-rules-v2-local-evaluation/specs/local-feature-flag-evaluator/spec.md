@@ -6,7 +6,7 @@ The local evaluator SHALL choose how to evaluate each flag definition from its `
 
 - absent, or a JSON number equal to `1`: config version 1, which the other requirements of this spec define;
 - a JSON number equal to `2`, such as `2` or `2.0`: config version 2, which `flag-rules-v2-local-evaluation` defines, in an SDK that has that capability;
-- any other value, such as another number, a string, a boolean or `null`: the flag is unsupported, and local evaluation is inconclusive with the reason `unsupported_definition`.
+- any other value, such as another number, a string, a boolean or `null`: the flag is unsupported, and local evaluation is inconclusive with the reason `unsupported_definition`, whether or not the flag is active.
 
 The other requirements of this spec apply to config version 1 definitions only, except "Remote fallback carries known-absent keys", which applies to every remote fallback request. The SDK SHALL NOT evaluate a definition that is not config version 1 with the config version 1 rules, on any path: single reads, bulk reads, evaluated snapshots, payload reads, and the evaluation of a flag that another flag depends on. An SDK without `flag-rules-v2-local-evaluation` treats a config version 2 definition as unsupported.
 
@@ -27,6 +27,12 @@ Why: the config version 1 rules read a config version 2 document as a flag with 
   | `3` | not at all: it is inconclusive with the reason `unsupported_definition` |
   | `"2"` | not at all: it is inconclusive with the reason `unsupported_definition` |
   | `null` | not at all: it is inconclusive with the reason `unsupported_definition` |
+
+#### Scenario: An inactive flag of an unknown config version is unsupported (@server)
+- **GIVEN** the inactive definition of "future-config-version" has `filters.version` 3
+- **WHEN** "future-config-version" is read locally
+- **THEN** local evaluation is inconclusive with the reason `unsupported_definition`
+- **AND** no `$feature_flag_called` event claims config version 2 for it
 
 #### Scenario: A config version 2 document never reaches the config version 1 rules (@server)
 - **GIVEN** an SDK without a config version 2 evaluator holds a definition of "layout-preview" with `filters.version` 2 and no `groups`

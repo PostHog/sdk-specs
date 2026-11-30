@@ -192,6 +192,8 @@ A single read falls back for its own flag. A bulk read and an evaluated snapshot
 
 For a config version 2 entry with `active: false`, the SDK SHALL return a conclusive result before it reads any rule, whether or not the document is supported: the value `null`, the reason code `flag_disabled`, config version 2, and no rule or variant. The result is never inconclusive, never unresolved, and never falls back. Legacy getters render it as `false` with no payload, the result of an inactive config version 1 flag. A typed read, in an SDK that has typed reads, returns the caller's default.
 
+This requirement covers config version 2 entries only. An inactive entry whose `filters.version` is neither absent, 1 nor 2 is unsupported, as `local-feature-flag-evaluator` defines: the SDK cannot know what an unknown config version means, and no local event claims config version 2 for it.
+
 Why: the flags service leaves an inactive flag out of every response, so a fallback can never return a value for it. An inactive flag is off whatever its rules say.
 
 #### Scenario Outline: An inactive flag is off whatever its rules say (@server)

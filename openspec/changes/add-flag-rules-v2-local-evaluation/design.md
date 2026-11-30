@@ -121,6 +121,8 @@ The reason is the cause that ended the evaluation. The SDK never substitutes `fa
 
 Contract 10.2.0 pins both: the `flag_disabled` cases for supported documents, and the feed entry `retired-future-rule-type` for an unsupported one.
 
+This covers config version 2 entries. An inactive entry of an unknown config version, such as 3, is unsupported like an active one: its meaning is unknown, so its inactive state may not mean what it means in version 2, and a local event would have to claim a config version it does not have. Such an entry can only come from a newer flags service or from a cache written by a newer SDK.
+
 **Alternatives.** `false` for every return type: a typed string read would then report a type mismatch. The flag's default value: an inactive flag with default `true` would be on.
 
 ### 7. The local result is a `/flags?v=4` record

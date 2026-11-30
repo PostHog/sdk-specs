@@ -758,7 +758,8 @@ model), and `conversation_id`. The SDK SHALL:
   "Conversation anchoring", but MAY keep it where the MCP framework validates every client's result
   against the tool schema of the latest listing, whichever client requested it: there, a handle-free
   listing without the declaration would fail the next client's result that mirrors its handle. The
-  property is optional, and the SDK never fills it for a handle-free client;
+  property is optional, and the SDK SHALL NOT write `_mcp_instructions` into `structuredContent` for a
+  handle-free client;
 
 - mark `context` required where it removes it before the MCP framework validates arguments, because
   models fill required arguments, and optional otherwise, so no call is rejected for omitting it.

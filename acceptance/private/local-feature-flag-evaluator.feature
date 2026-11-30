@@ -1390,6 +1390,46 @@ Feature: Local Feature Flag Evaluator
     And the SDK should not require remote fallback
 
   @server
+  Scenario Outline: A flag_evaluates_to cohort leaf never matches
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "parent" is enabled for every person
+    And local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type "flag", key "parent", operator "flag_evaluates_to", and condition value <expected>
+    When local feature flag "cohort-dependent" is evaluated <property_context>
+    Then the local evaluation result should be false
+    And the SDK should not require remote fallback
+
+    Examples:
+      | expected | property_context                            |
+      | true     | without person properties                   |
+      | false    | without person properties                   |
+      | true     | with person property "parent" equal to true |
+
+  @server
+  Scenario: A negated flag_evaluates_to cohort leaf matches
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type "flag", key "parent", operator "flag_evaluates_to", condition value true, and negation set to true
+    When local feature flag "cohort-dependent" is evaluated without person properties
+    Then the local evaluation result should be true
+    And the SDK should not require remote fallback
+
+  @server
+  Scenario: A cohort flag leaf with another operator matches person properties
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type "flag", key "parent", operator "exact", and condition value true
+    When local feature flag "cohort-dependent" is evaluated with person property "parent" equal to true
+    Then the local evaluation result should be true
+
+  @server
+  Scenario: A cohort flag leaf without a usable key fails the cohort
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "cohort-dependent" requires membership in a dynamic cohort whose "AND" group has a negated "flag_evaluates_to" leaf without a key and a "person" leaf requiring "plan" to equal "pro"
+    When local feature flag "cohort-dependent" is evaluated with person property "plan" equal to "free"
+    Then local evaluation should be inconclusive for "cohort-dependent"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+  @server
   Scenario: An unrecognized filter type in a flag condition defers only that flag
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And local feature flag "future-type" has a condition filter of type "future_type" on key "plan" with operator "exact" and condition value "pro"

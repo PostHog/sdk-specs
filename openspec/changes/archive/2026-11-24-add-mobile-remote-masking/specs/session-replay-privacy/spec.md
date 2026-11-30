@@ -376,5 +376,6 @@ Reference: posthog-js `origin/main` `f05a993f9`, `packages/browser/src/extension
 
 #### Scenario: The browser ignores the mobile keys
 - **GIVEN** the remote `masking` has `mobile: { maskAllText: true, maskAllImages: true }` and no web keys
+- **AND** the client `session_recording` masking options are unset
 - **WHEN** the recorder starts
-- **THEN** rrweb receives no masking options from the remote config
+- **THEN** rrweb receives the recorder's default masking options

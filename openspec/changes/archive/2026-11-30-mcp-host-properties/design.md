@@ -7,8 +7,8 @@ context argument and for SDK-owned keys to be ignored, matching posthog-go's `Wi
 
 ### 1. Result properties first, event properties optional
 
-A result exists only after the handler, and only for tool calls. Event properties run before the
-handler, on every event of the request, including the handshake and listings. Giving the event
+A result exists only after the handler, and only for tool calls. Event properties cover every event
+of the request, including the handshake and listings, which have no tool result. Giving the event
 properties callback a result would mean calling it twice, or holding every event until the handler
 returns. So the spec names two callbacks and makes result properties the one an SDK SHOULD offer.
 
@@ -19,8 +19,10 @@ the request still reach a failed call.
 ### 2. One list of SDK-owned keys
 
 If a host can rewrite `$mcp_is_error`, that server's error rate stops meaning what the spec says. The
-same holds for `$session_id`, `$set`, `$groups`, `$process_person_profile`, and the `$exception_*` keys
-of a failed call's `$exception`. Neither callback may set them.
+same holds for `$session_id`, `$set`, `$groups`, `$process_person_profile`, the `$exception_*` keys of a
+failed call's `$exception`, and `$debug_images` and `$cymbal_errors`, which error tracking reads from
+it. Neither callback may set them. The spec uses the `$exception_` prefix, not posthog-go's fixed list,
+so a key error tracking adds later is covered too.
 
 Rejected: letting event properties fill an SDK-owned key the SDK left unset. An event's meaning would
 then depend on which SDK left which key empty.

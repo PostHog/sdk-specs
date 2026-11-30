@@ -25,7 +25,8 @@ Properties from these callbacks follow these rules:
 
 - Result properties win over event properties on the same key.
 - Host properties SHALL NOT set a property the SDK owns: a key that starts with `$mcp_` or
-  `$exception_`, or `$session_id`, `$set`, `$groups`, or `$process_person_profile`. The SDK ignores
+  `$exception_`, or `$session_id`, `$set`, `$groups`, `$process_person_profile`, `$debug_images`, or
+  `$cymbal_errors`. The SDK ignores
   such a key and keeps the rest. A host changes these through the before-send hook.
 - Host property values go through the credential passes of "Payload privacy", not the personal data
   pass, and count toward "Event size bounds" as optional properties.
@@ -39,11 +40,18 @@ Properties from these callbacks follow these rules:
 #### Scenario: Result properties record a fact about the result with response capture off
 - **GIVEN** an MCP server instrumented by the SDK with response capture off and a tool "search_slots"
   that returns structured content {"status":"no_results","slots":[]}
-- **AND** an event properties callback that returns {"search_status":"unknown","tier":"pro"}
 - **AND** a result properties callback that returns the structured content's "status" as "search_status"
 - **WHEN** an MCP client calls tool "search_slots"
 - **AND** the SDK is flushed
 - **THEN** the "$mcp_tool_call" event's property "search_status" should be the string "no_results"
+
+#### Scenario: Result properties win over event properties
+- **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs" that returns the text "ok"
+- **AND** an event properties callback that returns {"plan":"free","tier":"pro"}
+- **AND** a result properties callback that returns {"plan":"team"}
+- **WHEN** an MCP client calls tool "search_docs"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "plan" should be the string "team"
 - **AND** its property "tier" should be the string "pro"
 
 #### Scenario: Host properties do not replace properties the SDK owns

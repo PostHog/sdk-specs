@@ -15,7 +15,11 @@
 
 ## 4. Downstream follow-ups (separate changes, not this one)
 
-- [ ] 4.1 `@posthog/mcp`: ignore every SDK-owned key in `eventProperties` and `resultProperties`, and
-  redact credentials in host properties
-- [ ] 4.2 posthog-python: the same for `event_properties`, and add result properties
-- [ ] 4.3 posthog-rs: add event and result properties
+- [ ] 4.1 `@posthog/mcp`: ignore every SDK-owned key in `eventProperties` and `resultProperties`,
+  treat a non-object return as a failure, and run the credential passes on host values
+- [ ] 4.2 posthog-python: ignore every SDK-owned key in `event_properties`, run the credential passes,
+  and add result properties
+- [ ] 4.3 posthog-rs: add result properties, and optionally event properties
+- [ ] 4.4 posthog-go: ignore keys by the `$exception_` prefix, filter before reading
+  `$process_person_profile`, run the JSON-member and binary passes on host values, and shrink host
+  properties under "Event size bounds" instead of dropping them all or failing the capture

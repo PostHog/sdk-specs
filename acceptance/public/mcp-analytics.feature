@@ -4,7 +4,7 @@ Feature: MCP analytics
   The SDK adapter hosts a small MCP server instrumented by the SDK and acts as its MCP client.
   Unless a scenario says otherwise, the adapter's MCP transport carries no session.
   Scenarios tagged @mcp_input_required_capable, @mcp_unknown_tool_capable, @mcp_tools_list_capable, @mcp_task_store_capable,
-  or tagged @mcp_missing_capability_capable, @mcp_feedback_capable, or @mcp_host_properties_capable cover optional behavior;
+  or tagged @mcp_missing_capability_capable, @mcp_feedback_capable, @mcp_host_properties_capable, or @mcp_event_properties_capable cover optional behavior;
   they apply only to an SDK that declares the matching capability.
 
   Background:
@@ -617,7 +617,6 @@ Feature: MCP analytics
       """application/json
       {"status":"no_results","slots":[]}
       """
-    And an event properties callback that returns JSON {"search_status":"unknown","tier":"pro"}
     And a result properties callback that returns the structured content's "status" as "search_status"
     When the MCP client calls tool "search_slots" with JSON arguments:
       """application/json
@@ -625,6 +624,18 @@ Feature: MCP analytics
       """
     And pending captures are flushed
     Then the "$mcp_tool_call" event property "search_status" should equal "no_results"
+
+  @server @mcp_host_properties_capable @mcp_event_properties_capable
+  Scenario: Result properties win over event properties
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    And an event properties callback that returns JSON {"plan":"free","tier":"pro"}
+    And a result properties callback that returns JSON {"plan":"team"}
+    When the MCP client calls tool "search_docs" with JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "plan" should equal "team"
     And the "$mcp_tool_call" event property "tier" should equal "pro"
 
   @server @mcp_host_properties_capable

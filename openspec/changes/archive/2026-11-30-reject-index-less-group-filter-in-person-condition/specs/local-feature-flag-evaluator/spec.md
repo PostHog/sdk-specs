@@ -107,6 +107,14 @@ If context required by one condition cannot be resolved locally, the evaluator S
 - **AND** the filter should not match against the person property or the organization property
 - **AND** remote evaluation should remain eligible
 
+#### Scenario: Known-absent keys do not resolve an index-less group filter in a person condition (@server)
+- **GIVEN** a person-aggregated flag has a condition with a group property filter on "tier" that omits `group_type_index`
+- **WHEN** the flag is evaluated locally for organization "acme" with person property key "tier" and group property key "tier" for group type "organization" listed as known absent
+- **THEN** local evaluation should be inconclusive
+- **AND** the unresolved reason should be `unsupported_definition`
+- **AND** an `is_not_set` filter should not match locally
+- **AND** remote evaluation should remain eligible
+
 #### Scenario: A device-bucketed person flag without a device id is inconclusive (@server)
 - **GIVEN** a device-bucketed flag has only person-aggregated conditions
 - **WHEN** the flag is evaluated locally without a device id

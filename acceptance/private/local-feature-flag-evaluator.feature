@@ -499,9 +499,10 @@ Feature: Local Feature Flag Evaluator
     Examples:
       | operator     | value        | project_context                                                                   | result |
       | "is_not_set" | omitted      | project "web" with group property key "tier" listed as known absent for "project" | true   |
-      | "exact"      | "enterprise" | project "web" with group property "tier" set to "enterprise"                      | true   |
+      | "exact"      | "pro"        | project "web" with group property "tier" set to "pro"                             | true   |
       | "is_not_set" | omitted      | no project group key                                                              | true   |
       | "exact"      | "enterprise" | no project group key                                                              | false  |
+      | "exact"      | "pro"        | project group property "tier" set to "pro" and no project group key               | true   |
 
   @server
   Scenario: A group filter of another group type with a group key and no properties is inconclusive
@@ -524,10 +525,12 @@ Feature: Local Feature Flag Evaluator
     And the SDK should not require remote fallback
 
     Examples:
-      | operator     | value        | group_context                      | result |
-      | "is_not_set" | omitted      | for organization "acme"            | false  |
-      | "is_not_set" | omitted      | without groups or group properties | true   |
-      | "exact"      | "enterprise" | without groups or group properties | false  |
+      | operator     | value        | group_context                                                           | result |
+      | "is_not_set" | omitted      | for organization "acme"                                                 | false  |
+      | "is_not_set" | omitted      | without groups or group properties                                      | true   |
+      | "exact"      | "enterprise" | without groups or group properties                                      | false  |
+      | "is_not_set" | omitted      | with organization property "tier" set to "enterprise" and no group keys | false  |
+      | "is_not_set" | omitted      | with an empty-string organization group key and no group properties     | true   |
 
   @server
   Scenario: A device-bucketed person flag without a device id is inconclusive

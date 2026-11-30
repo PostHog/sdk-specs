@@ -778,9 +778,10 @@ If context required by one condition cannot be resolved locally, the evaluator S
 
   | operator | project-context | result |
   | `is_not_set` | project "web" with group property key "tier" listed as known absent for group type "project" | true |
-  | `exact` "enterprise" | project "web" with group property "tier" set to "enterprise" | true |
+  | `exact` "pro" | project "web" with group property "tier" set to "pro" | true |
   | `is_not_set` | no project group key | true |
   | `exact` "enterprise" | no project group key | false |
+  | `exact` "pro" | project group property "tier" set to "pro" and no project group key | true |
 
 #### Scenario: A group filter of another group type with a group key and no properties is inconclusive (@server)
 - **GIVEN** a flag has flag-level aggregation for group type "organization"
@@ -800,6 +801,8 @@ If context required by one condition cannot be resolved locally, the evaluator S
   | `is_not_set` | for organization "acme" | false |
   | `is_not_set` | without groups or group properties | true |
   | `exact` "enterprise" | without groups or group properties | false |
+  | `is_not_set` | with organization property "tier" set to "enterprise" and no group keys | false |
+  | `is_not_set` | with an empty-string organization group key and no group properties | true |
 
 #### Scenario: A device-bucketed person flag without a device id is inconclusive (@server)
 - **GIVEN** a device-bucketed flag has only person-aggregated conditions

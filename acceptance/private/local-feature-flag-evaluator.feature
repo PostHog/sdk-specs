@@ -1420,14 +1420,20 @@ Feature: Local Feature Flag Evaluator
     Then the local evaluation result should be true
 
   @server
-  Scenario: A cohort flag leaf without a usable key fails the cohort
+  Scenario Outline: A cohort flag leaf without a usable key fails the cohort
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled
-    And local feature flag "cohort-dependent" requires membership in a dynamic cohort whose "AND" group has a negated "flag_evaluates_to" leaf without a key and a "person" leaf requiring "plan" to equal "pro"
+    And local feature flag "cohort-dependent" requires membership in a dynamic cohort whose "AND" group has a negated "flag_evaluates_to" leaf <key_state> and a "person" leaf requiring "plan" to equal "pro"
     When local feature flag "cohort-dependent" is evaluated with person property "plan" equal to "free"
     Then local evaluation should be inconclusive for "cohort-dependent"
     And the unresolved reason should be "unsupported_definition"
     And remote evaluation should remain eligible
+
+    Examples:
+      | key_state            |
+      | without a key        |
+      | with a JSON null key |
+      | with an array key    |
 
   @server
   Scenario: An unrecognized filter type in a flag condition defers only that flag

@@ -1579,9 +1579,9 @@ Any other value, including `person_metadata` and a type the flags service adds a
 
 The rule applies to flag condition filters and to dynamic-cohort leaves, with one exception for `flag` leaves. The flags service doesn't resolve a flag dependency inside a cohort. It parses a dynamic-cohort leaf of type `flag` as an ordinary property filter, so:
 
-- A `flag` leaf with the `flag_evaluates_to` operator SHALL be a definitive no-match whatever the referenced flag evaluates to, because the service's property matcher rejects that operator. Its `negation` SHALL then apply, so a negated leaf matches. The SDK SHALL NOT evaluate the referenced flag and SHALL NOT report the leaf as an unsupported definition.
-- A `flag` leaf with any other operator SHALL be matched against caller-supplied person properties under its `key`, like a `person` leaf.
-- A `flag` leaf whose `key` is missing, JSON `null`, or neither a string nor a number makes the service fail the whole cohort. The SDK SHALL make the cohort inconclusive with the `unsupported_definition` cause, even when another leaf would decide the group, and the flag SHALL fall back to remote evaluation.
+- A `flag` leaf whose `key` is missing, JSON `null`, or neither a string nor a number makes the service fail the whole cohort, because the service parses the key before it reads the operator. The SDK SHALL check the key first and SHALL make the cohort inconclusive with the `unsupported_definition` cause, whatever the operator and even when another leaf would decide the group, and the flag SHALL fall back to remote evaluation.
+- A `flag` leaf with a string or numeric `key` and the `flag_evaluates_to` operator SHALL be a definitive no-match whatever the referenced flag evaluates to, because the service's property matcher rejects that operator. Its `negation` SHALL then apply, so a negated leaf matches. The SDK SHALL NOT evaluate the referenced flag and SHALL NOT report the leaf as an unsupported definition.
+- A `flag` leaf with a string or numeric `key` and any other operator SHALL be matched against caller-supplied person properties under its `key`, like a `person` leaf.
 
 An unsupported leaf SHALL follow the existing cohort composition rules: it is one inconclusive input to three-valued `AND`/`OR`, and neither leaf `negation` nor an outer `not_in` turns it into a match. Within a flag condition, another filter that is definitively false SHALL still make the condition a no-match.
 
@@ -1665,10 +1665,15 @@ The SDK SHALL check the filter type before it applies the known-absent table. A 
 - **WHEN** local feature flag "cohort-dependent" is evaluated with person property "parent" equal to `true`
 - **THEN** the local evaluation result should be true
 
-#### Scenario: A cohort flag leaf without a usable key fails the cohort (@server)
-- **GIVEN** local feature flag "cohort-dependent" requires membership in a dynamic cohort whose `AND` group has a negated `flag_evaluates_to` leaf without a `key` and a `person` leaf requiring `plan` to equal "pro"
+#### Scenario Outline: A cohort flag leaf without a usable key fails the cohort (@server)
+- **GIVEN** local feature flag "cohort-dependent" requires membership in a dynamic cohort whose `AND` group has a negated `flag_evaluates_to` leaf <key-state> and a `person` leaf requiring `plan` to equal "pro"
 - **WHEN** local feature flag "cohort-dependent" is evaluated with person property `plan` equal to "free"
 - **THEN** local evaluation should be inconclusive for "cohort-dependent"
 - **AND** the unresolved reason should be `unsupported_definition`
 - **AND** remote evaluation should remain eligible
+
+  | key-state |
+  | without a `key` |
+  | with a JSON `null` key |
+  | with an array key |
 

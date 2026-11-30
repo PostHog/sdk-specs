@@ -46,11 +46,22 @@ The SDK SHALL load every entry it can read. It SHALL NOT reject the feed, or ano
 
 The SDK SHALL read each config version 2 `filters` document with a closed parser. It SHOULD parse a document once, when it loads the definitions, and evaluate the parsed form on each read. The parser SHALL accept exactly the documents that the public rules v2 contract accepts: `contracts/feature_flag_rules_v2/schemas/config.schema.json` in posthog-sdk-test-harness, its literal registry and its semantic constraints. It SHALL mark every other document unsupported, including a document with an unknown return type, rule type, property type, operator, `on_rollout_miss` policy, assignment target or assignment algorithm; a field that a closed object does not define; a missing required field; or a value of the wrong JSON type or outside its range. The parser SHALL ignore the presentation fields that the contract allows and evaluators do not read: a rule's `description` and `metadata`, and a predicate's `label`.
 
+The parser SHALL accept the `value` of a `person` predicate only in the shape its operator reads, as the contract's config schema defines it since contract 12.0.0. A predicate without an operator, or with a null operator, reads as `exact`.
+
+| Operator | Value |
+| --- | --- |
+| `exact`, `is_not` | a string, a boolean, or a non-empty list of strings and booleans |
+| `icontains`, `not_icontains`, `starts_with`, `not_starts_with`, `ends_with`, `not_ends_with`, `regex`, `not_regex`, `semver_*`, `is_date_*` | a string |
+| `icontains_multi`, `not_icontains_multi` | a list of strings |
+| `gt`, `gte`, `lt`, `lte` | a number or a string |
+
+A null or missing `value` is invalid for every operator in the table. Any other shape, such as a number for `exact`, a nested list or an object, makes the document unsupported. `is_set` and `is_not_set` ignore the value.
+
 Until the contract defines how to evaluate them, the SDK SHALL also mark unsupported a document that aggregates by group (`aggregation_group_type_index`) or has a predicate of type `group`, `cohort` or `flag`. Such a flag falls back to the flags service.
 
 An unsupported document makes the whole flag unsupported. The SDK SHALL NOT evaluate any rule of it, including a rule that comes before the unsupported part. Other entries of the feed are not affected.
 
-Why: a document written for a newer contract can change the meaning of the rules the parser does recognise. A parser that evaluates what it recognises and skips the rest returns a value that the flags service would not.
+Why: a document written for a newer contract can change the meaning of the rules the parser does recognise. A parser that evaluates what it recognises and skips the rest returns a value that the flags service would not. The flags service compares the value of a text operator by its JSON text, so `7` matches the property `"7"` and `7.0` does not. A reader that parses both to the same number cannot tell which one the service compares, so the contract requires a string there.
 
 #### Scenario: An unknown rule type in a later rule makes the whole flag unsupported (@server)
 - **GIVEN** the config version 2 flag "future-rule-type" has a first rule that targets everyone with the value `true`, and a second rule of rule type "scheduled_release"
@@ -73,6 +84,21 @@ Why: a document written for a newer contract can change the meaning of the rules
   | a predicate of type `group` |
   | a predicate of type `cohort` |
   | a predicate of type `flag` |
+
+#### Scenario Outline: A predicate value that its operator cannot read makes the whole flag unsupported (@server)
+- **GIVEN** a config version 2 flag whose first rule targets everyone with the value `true`, and whose second rule has the person predicate <predicate>
+- **WHEN** the flag is read locally for distinct id "person-example" with the person property `plan` "pro"
+- **THEN** local evaluation is inconclusive with the reason `unsupported_definition`
+- **AND** the first rule's value is not returned as a local result
+
+  | predicate |
+  | `plan` `exact` `7` |
+  | `plan` `exact` `["pro", 7]` |
+  | `plan` without an operator, value `7` |
+  | `plan` `exact` `["pro", ["7"]]` |
+  | `plan` `is_not` `null` |
+  | `plan` `icontains` `true` |
+  | `plan` `gt` `true` |
 
 #### Scenario: Open objects do not make a document unsupported (@server)
 - **GIVEN** the config version 2 flag "layout-preview" has a rule with a `description`, rule `metadata` `{"display_color": "blue"}` and a predicate `label`

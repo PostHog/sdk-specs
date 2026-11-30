@@ -11,9 +11,10 @@ The flags service is adding a second feed for exactly `v=2` ([PostHog/posthog#13
 - For a project without config version 2 flags the service answers `v=2` from the legacy entry, so the body and ETag are the ones the SDK gets today.
 - Every other `v`, a repeated `v` and no `v` keep the legacy feed. A service without the change ignores `v`.
 
-The public rules v2 contract (`contracts/feature_flag_rules_v2` in posthog-sdk-test-harness) defines what an evaluator does. This change reads contract 10.2.0 as released in [posthog-sdk-test-harness 1.37.0](https://github.com/PostHog/posthog-sdk-test-harness/releases/tag/1.37.0). Harness 1.35.0 and 1.36.0 both report contract 10.1.0 with different files, so the harness release is the reference.
+The public rules v2 contract (`contracts/feature_flag_rules_v2` in posthog-sdk-test-harness) defines what an evaluator does. This change reads contract 12.0.0 as released in [posthog-sdk-test-harness 1.39.0](https://github.com/PostHog/posthog-sdk-test-harness/releases/tag/1.39.0). Harness 1.35.0 and 1.36.0 both report contract 10.1.0 with different files, so the harness release is the reference.
 
-- The config schema, the literal registry and its version rule, the boolean (135 cases), value (49) and experiment (73) corpora, and the hash vectors.
+- The config schema, the literal registry and its version rule, the boolean (142 cases), value (49) and experiment (73) corpora, and the hash vectors.
+- Contract 12.0.0 ([posthog-sdk-test-harness#125](https://github.com/PostHog/posthog-sdk-test-harness/pull/125), harness 1.39.0) gives each predicate value the shape its operator reads. The config schema rejects every other shape, and seven boolean parser cases expect such a document to be `malformed`. `v2_boolean.property.exact_scalar` now holds the string `"7"`. The files this change reuses below did not change after contract 10.2.0.
 - Added by [posthog-sdk-test-harness#111](https://github.com/PostHog/posthog-sdk-test-harness/pull/111) in harness 1.36.0, and by [posthog-sdk-test-harness#122](https://github.com/PostHog/posthog-sdk-test-harness/pull/122) in harness 1.37.0:
   - `rules/local_outcomes.json` maps each case's expected status to a local outcome (`conclusive`, `inconclusive` with an unresolved reason, or `not_applicable`).
   - `corpus/v2_local_evaluation.json` adds six `flag_disabled` cases and two ordered missing-context cases.
@@ -72,11 +73,12 @@ The existing specs this change builds on:
 
 ### 3. A closed parser, and group, cohort and flag targeting stay unsupported
 
-**Choice.** The parser accepts exactly what the contract's config schema, registry and semantic constraints accept, ignores the presentation fields (`description`, `metadata`, `label`), and marks every other document unsupported as a whole. Group aggregation and group, cohort and flag predicates are unsupported until the contract adds their evaluation.
+**Choice.** The parser accepts exactly what the contract's config schema, registry and semantic constraints accept, ignores the presentation fields (`description`, `metadata`, `label`), and marks every other document unsupported as a whole. Group aggregation and group, cohort and flag predicates are unsupported until the contract adds their evaluation. A predicate value in a shape its operator does not read, such as a number for `exact`, is a schema error like any other, so the document is unsupported.
 
 **Why.**
 
 - A newer document can change the meaning of rules an older parser recognises. The contract's feed fixture puts the unknown part in a second rule, after a first rule that matches, so a parser that evaluates as it goes returns a value where it must fall back.
+- The flags service compares the value of a text operator by its JSON text, so `7` matches the property `"7"` and `7.0` does not. A JavaScript reader parses both to the same number and cannot tell which text the service compares. Contract 12.0.0 therefore requires a string there, and an SDK that met a number could only guess.
 - The contract's corpora contain only person predicates today. A released SDK that rejects group, cohort and flag targeting falls back to the flags service, so those can open remotely first and locally once the corpus covers them.
 
 ### 4. Ordered evaluation with a partial property map
@@ -180,7 +182,7 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 ## Migration Plan
 
 1. Review this change and settle the decisions, above all the two names.
-2. Done: contract 10.1.0 shipped in harness 1.36.0 with posthog-sdk-test-harness#111, and contract 10.2.0, which pins decisions 6 and 11, in harness 1.37.0 with posthog-sdk-test-harness#122. This change points at 1.37.0.
+2. Done: contract 10.1.0 shipped in harness 1.36.0 with posthog-sdk-test-harness#111, and contract 10.2.0, which pins decisions 6 and 11, in harness 1.37.0 with posthog-sdk-test-harness#122. Contract 12.0.0, which fixes the predicate value shapes, shipped in harness 1.39.0 with posthog-sdk-test-harness#125. This change points at 1.39.0.
 3. The harness binds the steps and adds the suite behind `feature_flags_local_evaluation_v2` (posthog-sdk-test-harness#123).
 4. Apply and archive this change in this PR, as the repository requires.
 5. SDKs implement in three releases: the evaluator with the in-process replay, which nothing calls; the dispatch and the cache field, inert because no config version 2 document arrives yet; then the `v=2` request and the capability. posthog-python first, then posthog-node.

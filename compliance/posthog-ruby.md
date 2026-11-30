@@ -1,9 +1,22 @@
 # posthog-ruby — SDK Compliance
 
 **Repo:** [PostHog/posthog-ruby](https://github.com/PostHog/posthog-ruby)
-**Audited commit:** `185060ab46517ae2e944d3f27b3c89630fc09a4f` ([commit](https://github.com/PostHog/posthog-ruby/commit/185060ab46517ae2e944d3f27b3c89630fc09a4f)) — audited on 2026-09-28
-**Audited against sdk-specs commit:** `1d5fe4255c7990e8c2c09613c600fda590baf3cb`
-**Summary:** 9 ✅ · 13 🟡 · 8 ❌ · 33 ➖ · 0 ❓
+**Audited commit:** `bba243b24ad6bd9c3c745f67aa49dd4b39b3718c` ([commit](https://github.com/PostHog/posthog-ruby/commit/bba243b24ad6bd9c3c745f67aa49dd4b39b3718c)) — re-audited on 2026-11-30 (3.36.0); previously 2026-11-09 at `c08fd1b9`
+**Audited against sdk-specs commit:** `6c979c7`
+**Summary:** 11 ✅ · 15 🟡 · 7 ❌ · 38 ➖ · 0 ❓ (71 rows; previous audit 2026-11-09 at `c08fd1b9` scored 10/14/8/37/0 on 69 rows)
+
+**Scope of the 2026-11-30 run — a targeted re-audit.** The repo advanced from `c08fd1b9` to
+`bba243b2` (3.34.x → 3.36.0) and sdk-specs advanced to `6c979c7`. This run derived the **two rows new
+to the matrix** (Get Remote Config Payload, Session Replay Trigger Groups) and re-scored every row
+this cycle's spec delta lands on: MCP Analytics (four `mcp-analytics` changes), Local Feature Flag
+Evaluator (four `local-feature-flag-evaluator` changes), Is Feature Enabled and Evaluate Flags. Rows
+outside that set carry forward from 2026-11-09 and say so.
+
+**Headline: posthog-ruby is now the reference implementation of the MCP client conversation id
+table.** 3.36.0 shipped all six rows of it — including the three
+[#261](https://github.com/PostHog/sdk-specs/pull/261) added four days ago — byte-for-byte against the
+spec's recognition rules, plus `$mcp_session_source` on every event. No other SDK in this matrix has
+the full table. See [n21].
 
 Note on repo layout: `posthog-ruby` is a monorepo containing the core gem plus a Rails
 integration gem. Core SDK logic lives at `lib/posthog/`: `client.rb` — the main public API
@@ -75,7 +88,7 @@ raw string when `JSON.parse` fails.
 | 30 | Group Identify | 🟡 | [n13] |
 | 31 | HTTP Client | ✅ |  |
 | 32 | Identify | ✅ |  |
-| 33 | Is Feature Enabled | ❌ | [n14] |
+| 33 | Is Feature Enabled | ✅ | `default_value:` landed on the canonical snapshot accessor — see [n14](#n14--is-feature-enabled-withdrawn-2026-11-30) |
 | 34 | Is Opt Out | ➖ | client-side persisted consent-state getter (`Applicability: client`); acceptance file is `@client`-only |
 | 35 | Is Session Replay Active | ➖ | client-side session-replay status getter (`Applicability: client`); acceptance file is `@client`-only |
 | 36 | Local Feature Flag Evaluator | 🟡 | [n15] |
@@ -106,6 +119,14 @@ raw string when `JSON.parse` fails.
 | 61 | Traces | ➖ | no `startSpan`/`withSpan`/OTLP `/i/v1/traces` implementation anywhere in posthog-ruby or posthog-rails; posthog-rails' OTel usage is scoped to correlating **Logs** with an ambient externally-created span, not to creating/exporting spans itself. Re-checked after this cycle's large `traces` spec rewrite (PRs #56, #58, #61, #68) — still no span surface to measure against |
 | 62 | Tracing Headers | 🟡 | [n20] |
 | 63 | Unregister | ➖ | client-side persistent super-properties registry (`Applicability: client`); acceptance file is `@client`-only; Ruby is stateless per call |
+| 64 | MCP Analytics | 🟡 | [n21] |
+| 65 | Emails | ✅ | [n22] |
+| 66 | AI Datasets | ➖ | conditional applicability — "Server SDKs **that implement** AI dataset management", reference surface posthog-python only; `grep -rniE 'dataset|scorer' lib/` returns zero matches |
+| 67 | AI Scorers | ➖ | conditional applicability — "Server SDKs implementing AI scorer management"; no scorer surface in `lib/` |
+| 68 | Offline Evaluations | ➖ | conditional applicability — "Server SDKs implementing offline evaluation uploads"; no experiment/upload surface in `lib/`. This capability also defines the shared app-API client the two rows above depend on, so all three would land together |
+| 69 | Experiment Exposure | ➖ | new capability this cycle ([#162](https://github.com/PostHog/sdk-specs/pull/162)). `Applicability` is `both` but conditioned on reading `/flags?v=4` records: "An SDK that does not read them sees config version 2 flags as legacy values and sends no direct exposure." posthog-ruby requests `/flags/?v=2` (`lib/posthog/feature_flags.rb:1857`) and has no config-version-2 surface anywhere — `grep -rnE 'config_version\|experiment_split\|experiment_exposure\|rule_id\|variant_key' lib/` returns zero matches. Abstaining is what the applicability sentence sanctions, so there is no deviation to score; see the same row on posthog-php and posthog-go, and the scope question raised in `compliance/README.md` |
+| 70 | Get Remote Config Payload | 🟡 | [n23] |
+| 71 | Session Replay Trigger Groups | ➖ | new capability this cycle ([#241](https://github.com/PostHog/sdk-specs/pull/241)). `Applicability: client` — "browser and UI/mobile SDKs that own session replay capture. Server SDKs are out of scope" (`openspec/specs/session-replay-trigger-groups/spec.md:11`). Ruby owns no replay subsystem and reads no `sessionRecording` config |
 
 ## Notes
 
@@ -141,6 +162,7 @@ raw string when `JSON.parse` fails.
 ### n6 — Exception Event Metadata (❌ Fail)
 - **Spec requires:** `openspec/specs/exception-event-metadata/spec.md`. Nested entries SHALL carry `mechanism.type = "chained"`, `mechanism.source`, `parent_id`, and a unique `exception_id`; each nested entry SHALL preserve *its own* independently known handled state and the producer "MUST NOT copy, invert, or otherwise derive the value solely from the outermost entry" — when unknown it SHALL omit `mechanism.handled`. `mechanism.synthetic` SHALL be set per-entry when provenance is known. `$exception_level` SHALL be derived from the boundary default table and serialized as one of `fatal`/`error`/`warning`/`log`/`info`/`debug`. `$exception_source` SHALL name the concrete integration (`rails.middleware`, `rails.error_reporter`, `rails.active_job` for this platform). And: "Application property bags MUST NOT override SDK-owned `$exception_list`, `$exception_level`, `$exception_source`, `$debug_images`, or processor-owned properties."
 - **SDK currently:** Ruby is the furthest along of the server SDKs audited this cycle on the linkage half of this contract, and fails the ownership and per-entry halves. Implemented correctly: `ExceptionCapture.chain_mechanism` (`lib/posthog/exception_capture.rb:60-69`) assigns a sequential `exception_id` to every entry and sets `'type' => 'chained'`, `'source' => 'cause'`, and `'parent_id' => exception_id - 1` on every non-outermost entry; `build_exception_list` (`exception_capture.rb:38-55`) walks `cause` outermost-first, caps the chain at `MAX_CHAINED_EXCEPTIONS = 50` (`exception_capture.rb:26`), and guards against cause cycles with an identity-compared `seen` set. Four defects: (1) `chain_mechanism` starts from `root_mechanism.merge(...)`, so every nested entry **inherits the outermost's `handled`** — with the module default `DEFAULT_MECHANISM = { 'type' => 'generic', 'handled' => true }` (`exception_capture.rb:28`) a cause is always stamped `handled: true`, and an integration passing `mechanism: { 'handled' => false }` stamps every cause `handled: false`; the spec requires omission in both cases. (2) `mechanism.synthetic` is never emitted anywhere — `grep -rn 'synthetic' lib/` returns nothing — including for the string-input path (`coerce_exception_input`, `exception_capture.rb:230`), which converts a non-exception into an exception representation and is exactly the case the spec's table marks `synthetic: true`. (3) `$exception_level` is never emitted — `grep -rn 'exception_level' lib/` returns nothing — so no capture boundary carries the `error`/`fatal` default the spec's table mandates. (4) `Client#capture_exception` (`lib/posthog/client.rb:410-429`) builds `properties = { '$exception_list' => exception_list }` and then runs `properties.merge!(additional_properties)` (`client.rb:418`), so a caller passing `additional_properties` containing `'$exception_list'` (or `'$exception_level'`, or `'$exception_source'`) silently overwrites the SDK-owned value — the precedence rule is inverted relative to the spec's MUST NOT. `$exception_source` itself is never set by the core gem on any path.
+- **2026-11-09 re-verification — the trace-context requirement added this cycle is satisfied; the four defects above are unchanged.** [#123](https://github.com/PostHog/sdk-specs/pull/123) added "Active trace context on exception events" and "Absent or unreadable trace context on exception events". `Client#active_trace_properties` (`lib/posthog/client.rb:1024-1041`) implements both: it looks the API up only when the application already loaded it (`return {} unless defined?(::OpenTelemetry::Trace)`, so OTel stays an optional dependency), requires `context.valid?`, validates `$trace_id` as exactly 32 lowercase hex and `$span_id` as exactly 16 and rejects the all-zero forms, keeps leading zeros, ignores the sampling flag so an unsampled span still sets the IDs, defers to a caller/request-context value for either key rather than overwriting it, and rescues `StandardError, LoadError` to `{}` so a failed read never drops the event or raises. It is merged into the exception properties at the single capture boundary (`lib/posthog/client.rb:451`). Re-checked at `c08fd1b`, defects (1)–(4) above all still hold: `grep -rn 'synthetic\|exception_level' lib/` still returns nothing, `chain_mechanism` still merges `root_mechanism` into nested entries (`lib/posthog/exception_capture.rb:60-69`), and `capture_exception` still merges `additional_properties` last. The row stays ❌.
 - **Backwards compatibility:** Backward-compatible for (1), (2), and (3) — omitting a nested `handled` that was never independently known, and adding `synthetic`/`$exception_level`, only make the envelope more accurate; no public signature changes. **Breaking for (4)** in the strict sense: callers currently relying on `additional_properties` to hand-override `$exception_list` would stop being able to, but the spec classifies that override as something an SDK must not permit, so it should ship with the next major and be called out in the release notes.
 - **Remediation:** (1) In `chain_mechanism`, build nested mechanisms from `{ 'type' => 'chained', 'source' => 'cause', 'parent_id' => ..., 'exception_id' => ... }` alone rather than merging `root_mechanism`, and let an integration supply a per-entry disposition explicitly when it has one. (2) Set `synthetic` on the entries the SDK actually knows about — `true` for `coerce_exception_input`'s string/non-exception path, `false` for a real `Exception` whose backtrace is used as-is. (3) Add `$exception_level` with the boundary default `error` for `capture_exception` and `fatal` for terminating boundaries, normalizing any integration-supplied severity through the spec's alias table. (4) Merge `additional_properties` **first** and let the SDK-owned `$exception_list`/`$exception_level`/`$exception_source` keys win, dropping any caller-supplied reserved key with a logged warning.
 
@@ -190,18 +212,79 @@ raw string when `JSON.parse` fails.
 - **Remediation:** Same remediation family as n1/n3: change `check_presence!` failures for `group_type`/`group_key` to log-and-drop instead of raising, on a deprecation timeline.
 
 
-### n14 — Is Feature Enabled (❌ Fail)
-- **Spec requires:** Hard `SHALL`, `@both`, no server-SDK carve-out: "The SDK SHALL accept a caller-supplied boolean default (`defaultValue`...) and SHALL return it whenever the flag has no value: flags not loaded yet, a failed flags request, or no flag with that key in the loaded flags. A flag that has a value — including `false` and variant strings — always wins over the caller-supplied default." The spec's own documented Ruby surface variant is `is_feature_enabled(key, distinct_id, groups: {}, person_properties: {}, group_properties: {}, only_evaluate_locally: false, send_feature_flag_events: true)` — note this illustrative signature is itself missing a default parameter, meaning the spec's own example is stale relative to its own SHALL text.
-- **SDK currently:** `Client#is_feature_enabled` (`client.rb:475-483`) has exactly the signature quoted above — **no `default_value`/`defaultValue` parameter anywhere.** On a missing/unloaded/failed flag it unconditionally returns `nil` (`client.rb:498`: `return nil if response.nil?`); there is no way for a caller to make a miss resolve to a caller-chosen `true`/`false`. The SDK's newer canonical path, `FeatureFlagEvaluations#enabled?` (`feature_flag_evaluations.rb:85-90`), also has **no `default_value` parameter**: `def enabled?(key) ... flag&.enabled ? true : false end` — it collapses every miss to a hardcoded `false` rather than accepting a caller override. Neither the legacy nor the canonical API satisfies the spec's default-value contract. This mirrors the identical gap independently confirmed in posthog-python and posthog-node.
-- **Backwards compatibility:** Backward-compatible — adding an optional `default_value:` keyword (defaulting to `nil` for `is_feature_enabled`, or a `nil`-sentinel-then-`false` pattern for `enabled?`) is purely additive; existing callers who don't pass it see identical behavior.
-- **Remediation:** Add `default_value: nil` to `is_feature_enabled`, returning it (when non-nil) instead of the current unconditional `nil`/`false` collapse on a miss. Add an equivalent `default_value:` keyword to `FeatureFlagEvaluations#enabled?`, distinguishing "no default supplied" (current `false` behavior) from an explicit caller-supplied default.
+### n14 — Is Feature Enabled (withdrawn 2026-11-30)
 
+**Resolved; the row is now ✅.** `FeatureFlagEvaluations#enabled?` — the canonical, non-deprecated
+Ruby surface — now takes the caller default:
+`def enabled?(key, default_value: nil)` (`lib/posthog/feature_flag_evaluations.rb:107-114`), with
+`return !!default_value if flag.nil? && !default_value.nil?` ahead of the historical
+`flag&.enabled ? true : false`. The three cases the requirement enumerates all reach that branch,
+because failed remote records are kept in a separate `@failed_flags` map and never land in `@flags`
+(`feature_flag_evaluations.rb:80-81`), so a failed record has no value and yields the default rather
+than `false`. A flag that does have a value, including `false`, still wins. Omitting
+`default_value:` preserves the old `false`, so the change is additive.
+
+The deprecated `Client#is_feature_enabled` (`lib/posthog/client.rb:536-560`) still has no default and
+still returns `nil` on a miss. That mirrors PHP, where
+[#258](https://github.com/PostHog/sdk-specs/pull/258) recorded the deprecated facade as deliberately
+left alone, so it is not scored as a gap here either. **Worth a spec edit, not an SDK change:** the
+`is-feature-enabled` "Surface variants" bullet for Ruby still shows the deprecated
+`is_feature_enabled(key, distinct_id, …)` signature with no default, exactly the staleness #258 fixed
+for PHP. A reader checking Ruby against the contract would read the wrong surface. Raised under
+"Scope decisions needed (human)" in `compliance/README.md`.
+
+> **Was (2026-11-09, ❌ Fail):** neither `Client#is_feature_enabled` nor `FeatureFlagEvaluations#enabled?`
+> accepted a `default_value`; `enabled?` collapsed every miss to a hardcoded `false`.
 
 ### n15 — Local Feature Flag Evaluator (🟡 Partial, downgraded from ✅)
 - **Spec requires:** `openspec/specs/local-feature-flag-evaluator/spec.md` grew by ~929 lines this cycle. The requirement this SDK does not meet is "Experiment holdouts precede release conditions" (spec line 1012) with its companion "Holdout membership uses backend-compatible bucketing" (spec line 1048): before evaluating release conditions, the evaluator must consult `filters.holdout` and return the holdout outcome for a bucketing identity that falls inside `exclusion_percentage`.
 - **SDK currently:** everything else in the expanded contract checks out, and several pieces are notably well done. `property_matching_version` is threaded through the atomic definition snapshot (`lib/posthog/feature_flags.rb:89-93`) into `match_property(..., property_matching_version:)` (`feature_flags.rb:690`) and `exact_property_match?` (`feature_flags.rb:677-686`), which implements the legacy aggregate-truthiness gate, the vacuous empty-filter-array case, and v2 ANY-membership over independently stringified members. The two lowercase families are correctly kept apart, which is the subtlest part of the new spec text: `exact`/`is_not` normalize through `property_string`'s full-Unicode `String#downcase` (`feature_flags.rb:670-675`), while the string-search family explicitly uses `String#downcase(:ascii)` (`feature_flags.rb:720-732`) — matching the spec's "MUST NOT use Unicode lowercase" carve-out for `icontains`/`starts_with`/`ends_with` and their negations. Presence semantics are right too: the `property_values.key?(key)` guard (`feature_flags.rb:707-711`) raises `InconclusiveMatchError` for an absent key before either presence operator runs, so `is_not_set` returns `false` only for a genuinely present key (including an explicit nil) and `is_set` returns `true` for any present key regardless of truthiness. **Holdouts are entirely absent:** `grep -rn 'holdout' lib/` returns zero matches, and `match_feature_flag_properties` (`feature_flags.rb:1109`) goes straight from the flag's `filters` to `flag_conditions = flag_filters[:groups]` with no holdout gate. A flag carrying an experiment holdout is therefore evaluated locally as though the holdout did not exist, silently disagreeing with the backend for every identity inside it — a correctness divergence, not a missing convenience.
 - **Backwards compatibility:** Backward-compatible — `filters` hashes are stored whole by the definition loader, so `filters.holdout.id` and `filters.holdout.exclusion_percentage` already survive polling and shared-cache round trips untouched; adding the gate changes evaluated values only for flags that actually carry a holdout, where today's value is wrong.
 - **Remediation:** In `match_feature_flag_properties`, read `flag_filters[:holdout]` before iterating `flag_conditions`; when present, hash the bucketing identity with the holdout's salt per "Holdout membership uses backend-compatible bucketing" and return the holdout outcome when the identity falls inside `exclusion_percentage`, keeping the percentage a float (the spec forbids truncating fractional percentages).
+
+**Re-scored 2026-11-30 at `bba243b2` against four `local-feature-flag-evaluator` changes. Still 🟡;
+one of the four is implemented, three are not.**
+
+- **Unsupported property-filter types ([#245](https://github.com/PostHog/sdk-specs/pull/245)) —
+  implemented** in 3.35.2. A filter whose `type` is not `person`, `group`, `cohort` or `flag` now
+  raises `unsupported_definition` instead of being matched against a same-named caller property
+  (`lib/posthog/feature_flags.rb:873-895`), a later condition can still decide the flag, and the
+  reason reaches the unresolved-flag warning (`:1888-1895`). A missing, null or empty `type` keeps
+  its person-filter handling, as the requirement allows.
+- **Known-absent property keys ([#233](https://github.com/PostHog/sdk-specs/pull/233)) and the
+  condition-value rule ([#239](https://github.com/PostHog/sdk-specs/pull/239)) — absent.**
+  `grep -rn 'known_absent' lib/` returns zero matches: no known-absence input on `evaluate_flags` or
+  the single-flag getters, no operator table for a listed key, and no
+  `person_property_keys_known_absent` / `group_property_keys_known_absent` on the `/flags/?v=2` body
+  (`lib/posthog/feature_flags.rb:1912`).
+- **A dependency is evaluated in the caller's context, not its own
+  ([#246](https://github.com/PostHog/sdk-specs/pull/246)) — not implemented, and this SDK is where
+  the spec change was found.** The proposal records it as discovered while reviewing
+  [posthog-ruby#369](https://github.com/PostHog/posthog-ruby/pull/369), and the code still shows it:
+  `match_feature_flag_properties(dep_flag, distinct_id, properties, …)`
+  (`lib/posthog/feature_flags.rb:1234-1241`) re-enters the evaluator for the referenced flag with the
+  **calling** condition's `distinct_id` and property map, with no branch on the dependency's own
+  `aggregation_group_type_index`. So a person-aggregated flag that depends on a group-aggregated flag
+  evaluates the group flag against person properties and hashes the distinct id — a local `true` that
+  `/flags` answers `false`, with no remote fallback to correct it. posthog-php mitigates the same
+  shape for holdout-carrying dependencies; ruby has no such guard.
+- **Flag-level group aggregation.** `_compute_flag_locally` resolves the flag's group name and
+  properties before entering the condition loop (`lib/posthog/feature_flags.rb:1423-1445`), so the
+  per-condition skip the requirement now asks for — a condition whose effective aggregation has no
+  usable group key does not match, while the **remaining conditions still evaluate** — is not
+  expressed. There is also no `missing_context` holdout carve-out for a flag-level group without a
+  usable key.
+
+**Backwards compatibility (the three open items):** Backward-compatible. All three change only
+answers that disagree with `/flags` today, or add optional input.
+
+**Remediation (the three open items):** In the dependency branch at
+`lib/posthog/feature_flags.rb:1234`, resolve the referenced flag's own aggregation, group properties
+and bucketing key from the call's `groups`/`group_properties` before re-entering, as
+`_compute_flag_locally` already does for a directly-read flag. Move the flag-level group resolution
+into the condition loop so a condition with no usable key is skipped rather than deciding the flag.
+Accept an optional known-absence listing, consult it before the condition value is parsed, and send
+it on the `/flags/?v=2` fallback.
 
 ### n16 — Logs (🟡 Partial)
 - **Spec requires:** A `captureLog`/logger API producing OTLP-shaped log records (six severity levels including `trace`) shipped via `POST {host}/i/v1/logs` with the project token as a URL query parameter, batching/rate-capping, and `feature_flags`-array context enrichment alongside distinct-id/session-id correlation.
@@ -234,5 +317,109 @@ raw string when `JSON.parse` fails.
 ### n20 — Tracing Headers (🟡 Partial)
 - **Spec requires:** `both` applicability. Server-side responsibilities: request-scoped middleware extracting `X-POSTHOG-DISTINCT-ID`/`X-POSTHOG-SESSION-ID` case-insensitively into context; sanitize (trim/strip control chars/cap length); explicit call-site values take precedence over context; personless-capture fallback (random `distinct_id` + `$process_person_profile=false`) when no identity is resolvable anywhere; **"Require identity for feature-flag evaluation. If server-side feature-flag evaluation... is called with no explicit distinct id and request context also has no distinct id, the SDK MUST return an empty/no-op evaluation result and MUST NOT make a feature-flag request or emit `$feature_flag_called` events."**; per-request isolation; headers never used for auth.
 - **SDK currently:** `Internal::Context` (`internal/context.rb`) implements genuine per-request/fiber-local state via `ActiveSupport::IsolatedExecutionState` (when Rails is present) or `Thread.current` otherwise (`internal/context.rb:25-31`), satisfying request isolation. `posthog-rails`'s `TracingHeaders` module (`posthog-rails/lib/posthog/rails/tracing_headers.rb`) correctly extracts `X-POSTHOG-DISTINCT-ID`/`X-POSTHOG-SESSION-ID` case-insensitively (`header_candidates`, `tracing_headers.rb:51-55`, checking canonical/downcased/Rack-`HTTP_`-prefixed forms) and sanitizes (trim/strip control chars/cap at 1000 chars, `sanitize_header_value`, `tracing_headers.rb:16-23`). `Client#capture`'s `enrich_capture_attrs_with_context` (`client.rb:943-964`) correctly implements explicit-value precedence over context and the personless fallback (random UUID + `$process_person_profile: false`, `client.rb:958-963`) when no distinct_id is resolvable anywhere — this matches spec precisely for `capture`. **Gap:** none of the flag-evaluation methods consult `Internal::Context` at all — `is_feature_enabled`, `get_feature_flag`, `get_feature_flag_result`, `get_all_flags`, `get_feature_flag_payload`, and `get_all_flags_and_payloads` all take `distinct_id` as a required positional argument (e.g. `client.rb:476`, `client.rb:536`) with no context-fallback and no nil/blank-distinct_id no-op guard — calling one of these with `nil`/`''` either raises (via downstream `to_s`/hashing) or, worse, proceeds to make a real `/flags` HTTP request and can emit `$feature_flag_called`, contradicting the spec's `MUST NOT make a feature-flag request or emit $feature_flag_called events` requirement. Only the newer canonical `evaluate_flags` (`client.rb:614-740`) has any guard at all — a nil/empty `distinct_id` short-circuits to an empty snapshot (`client.rb:625-627`) — but even `evaluate_flags` does not fall back to `Internal::Context`'s ambient distinct_id when the explicit argument is absent; it only no-ops rather than resolving context first. Only Rails has this middleware; there is no Sinatra/Grape/plain-Rack-specific middleware, though `Internal::Context` and `TracingHeaders` are framework-agnostic enough to be wired up manually.
+- **2026-11-09 re-verification — the span-context bridge added this cycle is implemented; the flag-evaluation gap above is unchanged.** [#129](https://github.com/PostHog/sdk-specs/pull/129) added five requirements for enriching application spans with analytics context. `PostHog::Internal::SpanContext` plus `PostHog::OTel::ContextSpanProcessor` (`lib/posthog/internal/span_context.rb`, `lib/posthog/otel/context_span_processor.rb`) satisfy them: enrichment happens at span start so a child span snapshots the IDs and keeps them after the request scope ends and after another request sets different ones; only `posthogDistinctId` and `sessionId` are written; a span that is not recording is skipped, so enrichment never creates a recording or changes a sampling decision; a key the span already carries is left alone, so explicit span attributes win; `nil`/empty IDs are skipped rather than generated; string values are duplicated and frozen before being attached, which is what keeps a captured value stable; and the whole body is wrapped in `rescue StandardError; nil` so a failed lookup leaves the request untouched. `apply_current` guards on `defined?(::OpenTelemetry::Trace)`, keeping the tracing dependency optional. Request isolation comes from the existing fiber-local `Internal::Context`. Re-checked at `c08fd1b`, the flag-evaluation identity gap recorded above is unchanged.
 - **Backwards compatibility:** Backward-compatible — making `distinct_id` fall back to `Internal::Context.current&.distinct_id` when omitted/nil (with a no-op/empty-result guard when neither is present) on the legacy flag APIs, and adding the same context-fallback to `evaluate_flags`, are both purely additive; existing explicit-`distinct_id` call sites are unaffected.
 - **Remediation:** Add `Internal::Context` fallback resolution to all flag-evaluation methods (`is_feature_enabled`, `get_feature_flag`, `get_feature_flag_result`, `get_all_flags`, `get_feature_flag_payload`, `get_all_flags_and_payloads`, `evaluate_flags`) so that when no explicit `distinct_id` is passed, the ambient request-context id is used if present; when neither is present, no-op (empty/nil result, no HTTP request, no `$feature_flag_called`) rather than raising or proceeding with a blank identity.
+
+### n21 — MCP Analytics (🟡 Partial)
+
+- **Spec requires:** `openspec/specs/mcp-analytics/spec.md`, `server` scope, an add-on package rather than a core client method. One-call observer-only instrumentation whose failures never reach the handler or the client; exactly one `$mcp_tool_call` per final outcome carrying the required `$mcp_tool_name`, `$mcp_is_error`, `$mcp_duration_ms`, `$mcp_source`, **`$mcp_interface`** and `$session_id`; failure capture with a low-cardinality `$mcp_error_type` and a sanitized `$mcp_error_message`; the cross-SDK-deterministic `$session_id` derivation; **client conversation ids read from a tool call's `_meta`** for ChatGPT (`openai/session`), OpenAI Codex (`sessionId`) and VS Code (`vscode.conversationId`), each gated on that row's client-recognition rule and each winning over a conversation handle ([#175](https://github.com/PostHog/sdk-specs/pull/175), [#176](https://github.com/PostHog/sdk-specs/pull/176)); bounded per-session state; and tool arguments, results and error text relayed **after the credential passes only**, with no pattern-based personal-data pass ([#194](https://github.com/PostHog/sdk-specs/pull/194), which reverted the payload half of [#190](https://github.com/PostHog/sdk-specs/pull/190)).
+- **This row is new, and the spec's applicability table disagrees with the shipped code.** That table still records posthog-ruby as **"not yet"** (`openspec/specs/mcp-analytics/spec.md:26`), but `lib/posthog/mcp/` is a 3,798-line package across 22 files — `instrumentation.rb`, `server_extension.rb`, `rack_middleware.rb`, `session.rb`, `session_token.rb`, `sanitization.rb`, `truncation.rb`, `event_builder.rb`, `tools.rb`, `intent.rb`, `identity.rb` and more — and it grew again this cycle (`lib/posthog/mcp/` is +151/−52 since `185060a`). The 2026-09-28 audit treated the subtree as out of scope on the strength of that table. This audit scores it, because the contract plainly describes what the package does; **the table is the thing that needs updating.** See "Needs a human" in `compliance/README.md`.
+- **SDK currently:** Substantial and broadly on-contract. The package emits `$mcp_tool_call`, `$mcp_unknown_tool`, `$mcp_initialize`, `$mcp_tools_list`, `$mcp_prompts_list`, `$mcp_prompt_get`, `$mcp_resources_list`, `$mcp_resource_read` and `$mcp_missing_capability`, and carries `$mcp_source`, `$mcp_is_error`, `$mcp_duration_ms`, `$mcp_tool_name`, `$mcp_resource_name`, `$mcp_tool_description`, `$mcp_tool_category`, `$mcp_error_type`, `$mcp_error_message`, `$mcp_intent`, `$mcp_intent_source`, `$mcp_llm_model`, `$mcp_llm_model_source`, `$mcp_conversation_id`, `$mcp_listed_tool_names`, `$mcp_parameters`, `$mcp_response`, and the full client/server identity set (`$mcp_client_name`, `$mcp_client_version`, `$mcp_client_user_agent`, `$mcp_protocol_version`, `$mcp_server_name`, `$mcp_server_version`, `$mcp_vendor_client`). It has a before-send hook (`lib/posthog/mcp/options.rb`, `sink.rb`), a feedback surface (`analytics.rb`, `tools.rb`), session derivation and a PostHog session token (`session.rb`, `session_token.rb`), and dedicated sanitization and truncation modules. **Three gaps found.** (1) **`$mcp_interface` is never emitted** — it is `required` on every event in the property reference, and `grep -rn 'mcp_interface' lib/posthog/mcp/` returns zero matches, so every Ruby MCP event is missing a required property that distinguishes an MCP server from the reserved `webmcp` value. (2) **No client conversation ids.** `grep -rn 'openai/session\|vscode.conversationId\|codex-mcp-client\|Visual Studio Code' lib/posthog/mcp/` returns zero matches, so the first-match-wins rung that [#175](https://github.com/PostHog/sdk-specs/pull/175) and [#176](https://github.com/PostHog/sdk-specs/pull/176) put *above* the conversation handle is absent: a ChatGPT or Codex client that names its own conversation is grouped by handle or transport instead, and a handle-free client still gets `conversation_id` advertised and a handle minted. (3) **`$mcp_input_required`, `$mcp_error_status`, `$mcp_input_keys`, `$mcp_input_aliases_used` and `$mcp_server_build` are absent.** The first is a `SHOULD`, the rest are `MAY`s, so only `$mcp_input_required` counts against the row. The payload-handling position [#194](https://github.com/PostHog/sdk-specs/pull/194) settled on — relay after credential redaction, no pattern-based personal-data pass — is what `sanitization.rb` already does, so this cycle's reversal costs Ruby nothing.
+- **Backwards compatibility:** Backward-compatible for all three. `$mcp_interface` is a new property on events the package already builds. Reading client conversation ids adds a rung above the existing handle resolution; it changes which `$session_id` some calls get, but only for clients that send an id today and are being grouped worse without it, and it adds nothing the MCP client can see. `$mcp_input_required` is a new optional event.
+- **Remediation:** (1) Add `$mcp_interface` with the value `"mcp"` to the shared property set in `lib/posthog/mcp/event_builder.rb`/`constants.rb` so it lands on every event including the `$exception` side-car. (2) Implement the "Session identity" client table in `lib/posthog/mcp/conversation_id.rb`: recognize the three clients by `User-Agent` (or client name, case-insensitively, in table order), read only that row's `_meta` key, derive `$session_id` from `"<key>:<value>"` with the existing FNV-1a derivation, never send the raw value, suppress `$mcp_conversation_id` on a call that carries one, and treat ChatGPT as handle-free. (3) Emit `$mcp_input_required` with `$mcp_input_request_methods` for an `input_required` round, which is also what keeps the retry's `$mcp_tool_call` duration honest.
+
+**Re-scored 2026-11-30 at `bba243b2`. Still 🟡, but two of the three recorded gaps are closed and
+this is the largest single-cycle improvement any SDK has made on this contract.**
+
+- **Client conversation ids — implemented in full, and this is now the matrix's reference.** 3.36.0
+  added `lib/posthog/mcp/client_conversation.rb`, whose `ROWS` table is the spec's "Client
+  conversation ids" table row for row and in order: ChatGPT
+  (`%r{\Aopenai-mcp/[^\s(]*\s*\(\s*chatgpt\s*[;,)]}i`, `openai/session`, handle-free), other OpenAI
+  clients (`%r{\Aopenai-mcp/}i`, same key, fallback handle), Codex (`sessionId`, UUID),
+  VS Code (`vscode.conversationId`, UUID), Claude (`com.anthropic/session`) and Cursor
+  (`gen_ai.conversation.id`) — the last two from
+  [#261](https://github.com/PostHog/sdk-specs/pull/261), merged four days before this audit. The
+  value shapes match (`PRINTABLE_ASCII = /\A[\x20-\x7e]{1,128}\z/`, UUIDs lowercased with the nil
+  UUID excluded), `recognize` is first-match-wins, `read` derives the session from
+  `"#{row.key}:#{id}"` exactly as the spec specifies, and `redacted_keys` strips the id from what the
+  host's `identify`/`event_properties` callbacks and `$mcp_parameters` see, so the raw value is never
+  sent. Only ChatGPT is handle-free. Gap (2) of the previous audit is closed.
+- **`$mcp_session_source` — implemented.** `Property::SESSION_SOURCE` (`constants.rb:72`) is set on
+  every event (`event_builder.rb:50`), with the internal `token`/`mcp` states mapped to the spec's
+  `transport` (`WIRE_SESSION_SOURCES`, `event_builder.rb:11`). The in-tool custom event rule from
+  [#227](https://github.com/PostHog/sdk-specs/pull/227) is also satisfied: a custom event captured
+  during a tool call carries that call's session and identity rather than the server instance's last
+  one, and 3.35.5's stdio change rotates a connection's session on the first tool call 30 minutes or
+  more after the previous one ended, with listings no longer keeping it alive.
+- **`flush()` — now conforms** ([#249](https://github.com/PostHog/sdk-specs/pull/249)). The spec's
+  named residual gap was that `Analytics#flush` neither rescued a failed client flush nor passed
+  `Client#flush`'s `timeout:`. 3.35.3 fixed both: `lib/posthog/mcp/analytics.rb:60-74` calls
+  `client.flush(timeout: FLUSH_TIMEOUT_SECONDS)`, warns rather than raises when it returns `false`,
+  and wraps the whole thing in `rescue StandardError`. Ruby's sink captures synchronously, so there
+  is nothing pending to wait for first.
+- **Still open: `$mcp_interface` is never emitted.** `grep -rn 'mcp_interface' lib/` still returns
+  zero matches. It is `required` on every event in the property reference, and it is the property
+  that distinguishes an MCP server from the reserved `webmcp` value, so every Ruby MCP event is
+  missing it. This is now the only `required`-tier gap on the row.
+- **Still open: `$mcp_input_required` (a `SHOULD`).** `grep -rn 'input_required' lib/posthog/mcp/`
+  returns zero matches.
+
+**Backwards compatibility (the two open items):** Backward-compatible — `$mcp_interface` is a new
+property on events the package already builds, and `$mcp_input_required` is a new optional event.
+
+**Remediation (the two open items):** Add `$mcp_interface` with the value `"mcp"` to the shared
+property set in `lib/posthog/mcp/event_builder.rb` so it lands on every event including the
+`$exception` side-car; emit `$mcp_input_required` per `input_required` round.
+
+### n22 — Emails (✅ Pass)
+
+- **Spec requires:** `openspec/specs/emails/spec.md`, new to the matrix this cycle ([#159](https://github.com/PostHog/sdk-specs/pull/159), request body flattened by [#163](https://github.com/PostHog/sdk-specs/pull/163)). Applicability is **"Server SDKs only"**, unconditionally, so an unimplemented row on a server SDK is a ❌ — posthog-java's is. posthog-ruby implements it, in `lib/posthog/emails.rb` (518 new lines since `185060a`) plus `lib/posthog/email_error.rb`.
+- **SDK currently:** Every requirement spot-checked against `c08fd1b` holds. **Send request** in `#163`'s flattened shape: `content(...)` builds `{template_id:, message_data:}` and `send` merges `to:` and, only when the caller passed one, `distinct_id:` (`lib/posthog/emails.rb:165-166,273`). **App host:** `us.i.posthog.com`, `us.posthog.com` and `app.posthog.com` map to `https://us.posthog.com`, `eu.i.posthog.com` and `eu.posthog.com` to `https://eu.posthog.com` (`:75-82`), resolved once in the constructor (`:112`), with a non-Cloud host and no caller-set `app_host` refused so an ingestion proxy never sees the secret key (`:23`). **Idempotency:** the header is built once per call as `idempotency_key || SecureRandom.uuid` (`:168`) *outside* the `with_retries` block (`:172`), so every attempt of one send carries the same UUID v4 key. **Defaults** match the spec table exactly: `REQUEST_TIMEOUT_SECONDS = 15` and `REQUEST_MAX_RETRIES = 2` (`lib/posthog/defaults.rb:29-32`). **Error names** reproduce the spec's table line for line — `missing_secret_key`/401 → `missing_api_key`, 400 → `validation_error`, 403 → `invalid_permission`, 404 → `not_found`, 409 `template_outdated` → `validation_error` and other 409 → `concurrent_idempotent_requests`, 422 `idempotency_key_reused` → `invalid_idempotent_request` and other 422 → `validation_error`, 429 `quota_limited` → `monthly_quota_exceeded` and other 429 → `rate_limit_exceeded`, 503 → `service_unavailable`, anything else → `application_error` (`lib/posthog/email_error.rb:42-53`). **Lifecycle:** `client_disabled` and `client_closed` are reported without sending (`:354,361`), and `close(timeout:)` waits for in-flight sends within the remaining timeout (`:201-202`). **Argument checks** run before any request and raise `ArgumentError`, which the "Argument error channel" requirement explicitly permits for a raising SDK ("MAY … raise the language's argument error", and "MAY keep argument errors as native exceptions").
+- **Backwards compatibility:** Not applicable — no deviation found.
+- **Remediation:** None. As with posthog-php, the gem also ships the **code-content form** (`template_key` with `subject`/`html`/`text`) and `capture_engagement` (`lib/posthog/emails.rb:157-158`), which the spec currently lists under "Not covered … which the send API does not accept yet" — extra surface rather than a deviation, and the subject of the open [#191](https://github.com/PostHog/sdk-specs/pull/191).
+
+
+### n23 — Get Remote Config Payload (🟡 Partial, new row)
+
+- **Spec requires:** `openspec/specs/get-remote-config-payload/spec.md`, **server SDKs only**, naming
+  `get_remote_config_payload(flag_key)` as Ruby's surface. One `GET
+  {host}/api/projects/@current/feature_flags/{flag key}/remote_config?token={project token}` with
+  `Authorization: Bearer {secret key}`, no distinct id, no caching, no events. The flag key SHALL stay
+  one path segment (encode it, or refuse it). A disabled client or a blank project token SHALL send no
+  request; a secret key that is absent, empty or whitespace-only counts as missing and SHALL send no
+  request. The body SHALL be decoded as JSON and, when that yields a string, parsed once more; a
+  string that is not JSON SHALL come back unchanged. An empty 2xx body SHOULD give no result and
+  report no failure. A request that does not complete SHALL give no result and **SHALL NOT raise**.
+- **SDK currently:** `Client#get_remote_config_payload(flag_key)` (`lib/posthog/client.rb:565-569`)
+  delegates to `FeatureFlagsPoller#_request_remote_config_payload`
+  (`lib/posthog/feature_flags.rb:1926-1934`). The route, the `token` query, the `Authorization: Bearer`
+  header and the absence of a distinct id are all correct, and the call caches nothing and captures
+  nothing. **Of the four implementations of this capability scored so far, this is the weakest**;
+  five requirements are not met. (1) **No secret key check.** There is no guard at all, so a client
+  created without `secret_key` sends `Authorization: Bearer ` and makes the request the spec forbids.
+  The only guard is `return nil if @disabled` (`client.rb:566`), and a blank project token is not
+  checked either. (2) **The flag key is interpolated raw** into `URI("#{@host}/api/projects/@current/feature_flags/#{flag_key}/remote_config")`
+  (`feature_flags.rb:1927`), so `a/b` adds a path segment, `a#b` truncates the path at the fragment,
+  and a key containing a space raises `URI::InvalidURIError` out of the method — there is no `rescue`
+  on this path. (3) **The payload is polluted.** `_request` merges `{ status: <code> }` into any Hash
+  it decodes (`feature_flags.rb:1985-1990`), so a flag whose payload is a JSON object comes back with
+  a `:status` key the payload never had. (4) **No second JSON parse.** A body that decodes to a JSON
+  string — which is what the endpoint actually sends — is returned as its raw JSON *text* rather than
+  the decoded payload. (5) **An empty 2xx body, the normal answer for a flag with no payload,**
+  raises `JSON::ParserError` internally and returns the fabricated hash
+  `{ error: 'Invalid JSON response', body: '', status: 200 }` (`feature_flags.rb:1992-1995`) instead
+  of no result — a caller cannot distinguish it from a payload. A network failure that outlives the
+  retries **re-raises** to the caller (`feature_flags.rb:2007,2013`), which "Request failure"
+  forbids.
+- **Backwards compatibility:** Backward-compatible. The method shipped recently and every change
+  listed replaces a wrong or fabricated answer with the spec's one; no caller can be depending on a
+  `:status` key injected into a flag payload, on an error hash standing in for "no payload", or on a
+  `URI::InvalidURIError`.
+- **Remediation:** Give this method its own small request path rather than sharing `_request`, whose
+  `status`-merging and re-raising are shaped for the flags endpoints: guard on a blank project token
+  and a blank-or-missing secret key (token first) with a warning and `nil`; refuse `''`, `'.'` and
+  `'..'` and `ERB::Util.url_encode`/`CGI.escape`-style percent-encode the key into one segment;
+  return `nil` for an empty 2xx body, a non-2xx status and any transport error, logging rather than
+  raising; and `JSON.parse` the body, parsing a decoded String a second time and returning it
+  unchanged when that fails. posthog-php's `Client::getRemoteConfigPayload()` is a close model.

@@ -488,6 +488,51 @@ Feature: Local Feature Flag Evaluator
       | "is_not_set" | omitted      | true   |
 
   @server
+  Scenario Outline: A group filter of another group type reads that group type
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "project-tier" has flag-level aggregation for group type "organization"
+    And its condition has a group property filter on "tier" with group_type_index set to group type "project", operator <operator> and value <value>
+    When local feature flag "project-tier" is evaluated for organization "acme" with organization property "tier" set to "enterprise" and <project_context>
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | operator     | value        | project_context                                                                   | result |
+      | "is_not_set" | omitted      | project "web" with group property key "tier" listed as known absent for "project" | true   |
+      | "exact"      | "pro"        | project "web" with group property "tier" set to "pro"                             | true   |
+      | "is_not_set" | omitted      | no project group key                                                              | true   |
+      | "exact"      | "enterprise" | no project group key                                                              | false  |
+      | "exact"      | "pro"        | project group property "tier" set to "pro" and no project group key               | true   |
+
+  @server
+  Scenario: A group filter of another group type with a group key and no properties is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "project-tier" has flag-level aggregation for group type "organization"
+    And its condition has a group property filter on "tier" with group_type_index set to group type "project", operator "is_not_set" and value omitted
+    When local feature flag "project-tier" is evaluated for organization "acme" and project "web" without project properties or a project listing
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "missing_context"
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario Outline: A group filter with an unmapped group type index
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "unmapped-tier" is person-aggregated
+    And its condition has a group property filter on "tier" whose group_type_index has no entry in the group type mapping, with operator <operator> and value <value>
+    When local feature flag "unmapped-tier" is evaluated <group_context>
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | operator     | value        | group_context                                                           | result |
+      | "is_not_set" | omitted      | for organization "acme"                                                 | false  |
+      | "is_not_set" | omitted      | without groups or group properties                                      | true   |
+      | "exact"      | "enterprise" | without groups or group properties                                      | false  |
+      | "is_not_set" | omitted      | with organization property "tier" set to "enterprise" and no group keys | false  |
+      | "is_not_set" | omitted      | with an empty-string organization group key and no group properties     | true   |
+
+  @server
   Scenario: A device-bucketed person flag without a device id is inconclusive
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled

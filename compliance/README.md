@@ -300,8 +300,9 @@ carries forward from 2026-10-19. Details in
 **Row-count note:** **seven of twelve SDKs now carry the full 64-row matrix** — posthog-js,
 posthog-go, posthog-dotnet, posthog-ios, and, after this run, posthog-react-native, posthog-flutter,
 and posthog-android. posthog-python and posthog-node were brought to 64 on 2026-10-12. posthog-php
-and posthog-ruby sit at 63 and need only the MCP Analytics row (➖ N/A for both, since the spec's
-own applicability table lists Ruby as "not yet" and does not mention PHP). **posthog-java is now the
+and posthog-ruby sit at 63 and need only the MCP Analytics row (➖ N/A for PHP, which the spec's
+applicability table does not mention; a real audit for Ruby, which the table now names for
+`PostHog::MCP`). **posthog-java is now the
 only SDK still at 59 rows** and needs all five of Capture AI, Evaluate Flags, Exception Event
 Metadata, Session Replay Debug Properties, and MCP Analytics added from scratch at its next audit.
 

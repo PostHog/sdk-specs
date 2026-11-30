@@ -23,7 +23,7 @@ alike. It does not cover LLM analytics (tokens, cost, prompts), which belong to 
 | posthog-python | `posthog.mcp` (inside `posthog`) |
 | posthog-go | `posthogmcp` (manual API), `posthogmcpsdk` (go-sdk adapter), `posthogmcpgo` (mcp-go adapter) |
 | posthog-rs | `posthog::mcp` (inside `posthog`, feature `mcp`, rmcp adapter) |
-| posthog-ruby | not yet |
+| posthog-ruby | `PostHog::MCP` (inside `posthog-ruby`, `mcp` gem adapter) |
 
 ## Public signatures
 
@@ -133,6 +133,7 @@ means set whenever the SDK can determine the value. Events: "call" is `$mcp_tool
 
 Length limits count characters, keep the start of the string, include any truncation marker, and apply
 before the byte bound of "Event size bounds".
+
 ## Requirements
 
 ### Requirement: Observer-only instrumentation
@@ -1167,8 +1168,9 @@ another event. It reaches only that project, not open-ended external entities.
 ### Requirement: Event schema stability
 
 A release SHALL NOT rename or remove an event or property this spec defines, change its type, or
-change which requests emit an event, once its SDK has had a stable release (`@posthog/mcp` 1.0.0, and
-the `posthog.mcp` release that declares it). It MAY add events, properties, and enumerated values, and redact,
+change which requests emit an event, once its SDK has had a stable release (`@posthog/mcp` 1.0.0, the
+`posthog.mcp` release that declares it, and the posthog-ruby and posthog-rs releases that declare
+`PostHog::MCP` and `posthog::mcp` supported). It MAY add events, properties, and enumerated values, and redact,
 cut, or drop values per "Payload privacy" and "Event size bounds". It MAY break these to meet a rule of
 this spec it did not meet before, and SHALL say so in its release notes.
 

@@ -3,8 +3,9 @@
 Survey definitions carry an `appearance.fontFamily`, and the native SDKs already parse it:
 `PostHogDisplaySurveyAppearance.fontFamily` exists on iOS and Android, and posthog-js has rendered
 it since surveys shipped. The spec never said what an SDK does with it, so the field drifted.
-posthog-js appends its default stack after the requested family and treats the surveys API default
-`inherit` as "use the host document font". posthog-ios
+posthog-js appends its default stack after the requested family and treats the survey editor's
+default `inherit` as "use the host document font". posthog-react-native sends `inherit` to the font
+the host app configured for surveys and `system-ui` to the OS system font. posthog-ios
 ([posthog-ios#1121](https://github.com/PostHog/posthog-ios/pull/1121)) and the posthog-android
 Compose renderer ([posthog-android#1007](https://github.com/PostHog/posthog-android/pull/1007)) read
 the first family of the CSS list, treat `inherit` and `system-ui` as the system font, and fall back
@@ -20,9 +21,13 @@ gap directly: no surveys spec covers fonts.
 - State that a renderer applies the resolved font to the whole survey surface, not a subset of its
   text, and that doing so changes no other appearance attribute.
 - Require a non-CSS renderer to read the value as a CSS list and use only its first family, unquoted
-  and trimmed, matched case-insensitively.
-- Define the unset cases — absent, null, empty, whitespace-only, an empty first family, and the CSS
-  keywords `inherit` and `system-ui` — and require the SDK's existing default font for them.
+  and trimmed. Keep the original casing for case-sensitive bundled-font loaders, and match
+  case-insensitively or lowercase only where the platform's system fonts need it.
+- Define the unset cases (absent, null, empty, whitespace-only, and an empty first family) and
+  require the SDK's existing default font for them.
+- Split the two keywords: `inherit` means the host's font (the host-configured survey font where the
+  SDK has one, otherwise the default font), and `system-ui` means the platform system font. A
+  non-CSS renderer never passes either to its font loader.
 - Require an unresolvable family to fall back to the default font without raising and without
   blocking display.
 - Require an SDK that delegates rendering to carry the raw value through its display model.

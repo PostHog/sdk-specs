@@ -11,8 +11,8 @@ remote-config update is browser only.
 
 - **New requirement: Mobile SDKs read dedicated mobile masking keys.** Mobile reads
   `sessionRecording.masking.mobile.maskAllText` and `sessionRecording.masking.mobile.maskAllImages`.
-  The web keys in the same `masking` object (`maskAllInputs`, `maskTextSelector`, `blockSelector`,
-  `maskAllElementAttributes`) are ignored on mobile. `maskAllText` maps to the local text flag
+  The web keys in the same `masking` object (`maskAllInputs`, `maskTextSelector`, and
+  `blockSelector`) are ignored on mobile. `maskAllText` maps to the local text flag
   (`maskAllTextInputs`, or `maskAllTexts` in posthog-flutter). `maskAllImages` maps to
   `maskAllImages`. Other mobile mask flags stay local.
 - **New requirement: The stricter side wins, per flag.** `resolved = local OR (server == true)`.

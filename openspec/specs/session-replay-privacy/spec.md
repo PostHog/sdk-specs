@@ -292,7 +292,7 @@ The SDK SHALL evaluate each window by its own flags. A window without `FLAG_SECU
 A mobile SDK that owns session replay capture SHALL read two optional remote masking flags from the
 remote config `sessionRecording.masking.mobile` object: `maskAllText` and `maskAllImages`. Only the
 boolean `true` has an effect. The SDK MUST NOT read any other key of `sessionRecording.masking`. The
-web keys `maskAllInputs`, `maskTextSelector`, `blockSelector` and `maskAllElementAttributes` MUST be
+web keys `maskAllInputs`, `maskTextSelector` and `blockSelector` MUST be
 ignored on mobile, even when they are present.
 
 `maskAllText` maps to the local all-text flag: `maskAllTextInputs` in posthog-ios, posthog-android,
@@ -323,7 +323,7 @@ names by decision: the browser reads the web keys (`packages/browser/src/extensi
 - **AND** the resolved all-images flag is `false`
 
 #### Scenario: A Flutter text mask policy keeps its precedence over a server flag
-- **GIVEN** a Flutter app sets `maskAllTexts: true` and a `textMaskPolicy` that masks digits only
+- **GIVEN** a Flutter app sets `maskAllTexts: false` and a `textMaskPolicy` that masks digits only
 - **AND** the remote config has `masking.mobile.maskAllText: true`
 - **WHEN** Dart captures a frame of Flutter content with the text "Balance 2450"
 - **THEN** the digits are masked
@@ -335,7 +335,8 @@ A mobile SDK SHALL resolve each remote-controlled masking flag as `resolved = lo
 The resolved all-images flag combines the local `maskAllImages` flag with `masking.mobile.maskAllImages`.
 
 The server value counts only when it is the boolean `true`. A missing key, `false`, `null`, a value
-of any other type, a missing `masking` object, and a missing `mobile` object each leave the local
+of any other type, a missing `masking` object, a missing `mobile` object, `masking: null`, and a
+`sessionRecording` value that is not an object (for example `false`) each leave the local
 value unchanged. The server MUST NOT turn a local `true` into `false`. Changing the local flag in
 code does not change the public API or its default.
 
@@ -403,6 +404,19 @@ A frame already handed to the upload queue is kept and uploaded. When no flag ge
 held frame is kept. An update that makes a resolved flag go from `true` to `false`
 applies only to frames captured after it, and MUST NOT retroactively change frames already captured.
 
+The drop MUST complete before the first frame captured with the stricter flags is buffered or
+queued. An SDK MUST NOT mask new frames at once and drop the held looser frames later, such as after
+a `/flags` response returns.
+
+`masking: null` is the same as a missing `masking` object. A resolution from it follows the
+`true` to `false` rule above: it applies only to frames captured after it and never changes frames
+already captured.
+
+A `sessionRecording` value that is not an object (for example `false`) also counts as missing
+masking. Frames already captured MUST keep their masking. An SDK MAY keep the stricter resolved
+flags until replay stops. Once replay stops, the next resolution treats the server values as
+missing. A failed or absent first fetch keeps the cached flags and the held frames.
+
 Dropped frames can hold the recording's only meta event and full snapshot. After a drop, the first
 frame the SDK keeps MUST carry a fresh meta event and a full snapshot, as at the start of a
 recording, so the recording still plays back. The SDK MUST reset any state that marks the meta event
@@ -469,6 +483,36 @@ drops a stale frame in `PostHogReplayQueue`.
 - **WHEN** a remote config update arrives with `masking.mobile.maskAllImages: true` before that frame is handed to the upload queue
 - **THEN** that frame is not uploaded
 - **AND** the next frame masks images
+
+#### Scenario: Held frames are dropped before the first stricter frame is buffered
+- **GIVEN** replay is recording with both resolved flags `false`
+- **AND** the SDK holds an unsent frame captured under those flags
+- **WHEN** a remote config update arrives with `masking.mobile.maskAllText: true`
+- **AND** the SDK captures the next frame
+- **THEN** the held frame is dropped before the next frame is buffered or queued
+- **AND** the held frame is never uploaded
+- **AND** the next frame is masked
+
+#### Scenario: A null masking value counts as missing masking
+- **GIVEN** replay is recording with the resolved all-text flag `true` only because `masking.mobile.maskAllText` is `true`
+- **AND** the local all-text flag is `false`
+- **WHEN** a remote config update arrives with `masking: null`
+- **THEN** frames already captured are not changed
+- **AND** frames captured after it use the local all-text flag
+
+#### Scenario: A non-object sessionRecording value counts as missing masking
+- **GIVEN** replay is recording with the resolved all-text flag `true` only because `masking.mobile.maskAllText` is `true`
+- **AND** the local all-text flag is `false`
+- **WHEN** a remote config update arrives with `sessionRecording: false`
+- **THEN** frames already captured are not changed
+- **AND** after replay stops the next resolution uses the local flags
+
+#### Scenario: A failed first fetch keeps the cached flags and held frames
+- **GIVEN** the cached remote config has `masking.mobile.maskAllText: true`
+- **AND** the SDK holds unsent frames captured under the cached resolved flags
+- **WHEN** the first remote config fetch fails or returns no config
+- **THEN** the resolved all-text flag stays `true`
+- **AND** the held frames are kept and uploaded
 
 #### Scenario: A frame already in the upload queue is kept when a flag gets stricter
 - **GIVEN** replay is recording with both resolved flags `false`

@@ -686,6 +686,8 @@ A condition whose effective aggregation is a group type with no usable key in th
 
 A holdout is checked before the conditions and uses the flag-level bucketing identity. When a flag has a complete holdout whose clamped `exclusion_percentage` is above 0, and its flag-level aggregation is a group type with no usable key in the supplied groups, the evaluator SHALL report the flag inconclusive with the `missing_context` cause. Remote fallback SHALL remain eligible, and local-only evaluation SHALL leave the flag unresolved. The flags service hashes an empty identifier for that holdout and may return `holdout-<id>`, so a local `false` could disagree with it. The evaluator SHALL NOT compute a holdout hash for an unusable key. A flag without a holdout, with an exclusion percentage of 0, or with a usable flag-level group key SHALL be evaluated as described above.
 
+A `group` filter whose `group_type_index` differs from the condition's effective aggregation, including any `group` filter with an index in a person-aggregated condition, SHALL read the properties and known-absent keys of the group type that index names, as the flags service does. When the group type mapping has no entry for that index, the filter has no properties to read. If the request has group context, the filter SHALL NOT match. Without group context, the filter SHALL read an empty property map, so every key is absent: `is_not_set` and the named negative operators match and every other operator doesn't, as in the known-absent table, without remote fallback. When the index is mapped but the supplied groups have no usable key for that group type, the filter SHALL read the supplied properties for that group type, or none, as complete, so a key missing from them is absent and resolves by the known-absent table. When the group type has a usable key, a key that is neither supplied nor listed stays inconclusive, as for any group filter. Group context means a usable key in the supplied groups, or a supplied group property other than a `$group_key` whose value is not a usable key. The flags service adds each supplied group key to the group's properties as `$group_key`, so an SDK that injects `$group_key` SHALL ignore an injected value that is not a usable key when it decides group context.
+
 If context required by one condition cannot be resolved locally, the evaluator SHALL apply the existing inconclusive/remote-fallback rules for that condition without preventing another independently evaluable condition from matching.
 
 #### Scenario: An omitted condition aggregation inherits the legacy flag aggregation (@server)
@@ -784,6 +786,41 @@ If context required by one condition cannot be resolved locally, the evaluator S
 - **AND** the unresolved reason should be `unsupported_definition`
 - **AND** an `is_not_set` filter should not match locally
 - **AND** remote evaluation should remain eligible
+
+#### Scenario Outline: A group filter of another group type reads that group type (@server)
+- **GIVEN** a flag has flag-level aggregation for group type "organization"
+- **AND** its condition has a group property filter on "tier" with `group_type_index` set to group type "project" and operator <operator>
+- **WHEN** the flag is evaluated locally for organization "acme" with organization property "tier" set to "enterprise" and <project-context>
+- **THEN** the local evaluation result should be <result>
+- **AND** remote evaluation should not be required
+
+  | operator | project-context | result |
+  | `is_not_set` | project "web" with group property key "tier" listed as known absent for group type "project" | true |
+  | `exact` "pro" | project "web" with group property "tier" set to "pro" | true |
+  | `is_not_set` | no project group key | true |
+  | `exact` "enterprise" | no project group key | false |
+  | `exact` "pro" | project group property "tier" set to "pro" and no project group key | true |
+
+#### Scenario: A group filter of another group type with a group key and no properties is inconclusive (@server)
+- **GIVEN** a flag has flag-level aggregation for group type "organization"
+- **AND** its condition has a group property filter on "tier" with `group_type_index` set to group type "project" and operator `is_not_set`
+- **WHEN** the flag is evaluated locally for organization "acme" and project "web" without project properties or a project listing
+- **THEN** local evaluation should be inconclusive
+- **AND** the unresolved reason should be `missing_context`
+- **AND** remote evaluation should remain eligible
+
+#### Scenario Outline: A group filter with an unmapped group type index (@server)
+- **GIVEN** a person-aggregated flag has a condition with a group property filter on "tier" whose `group_type_index` has no entry in the group type mapping, and operator <operator>
+- **WHEN** the flag is evaluated locally <group-context>
+- **THEN** the local evaluation result should be <result>
+- **AND** remote evaluation should not be required
+
+  | operator | group-context | result |
+  | `is_not_set` | for organization "acme" | false |
+  | `is_not_set` | without groups or group properties | true |
+  | `exact` "enterprise" | without groups or group properties | false |
+  | `is_not_set` | with organization property "tier" set to "enterprise" and no group keys | false |
+  | `is_not_set` | with an empty-string organization group key and no group properties | true |
 
 #### Scenario: A device-bucketed person flag without a device id is inconclusive (@server)
 - **GIVEN** a device-bucketed flag has only person-aggregated conditions
@@ -1590,12 +1627,18 @@ The local evaluator SHALL handle a property filter by its `type` field:
 | `person` | Match against caller-supplied person properties. |
 | `group` | Match against caller-supplied properties for the filter's group type. |
 | `cohort` | Evaluate cohort membership, as the specialized cohort matching requirement defines. |
-| `flag` | Evaluate the dependency, as the flag dependency filter requirement defines. |
+| `flag` | In a flag condition, evaluate the dependency, as the flag dependency filter requirement defines. In a dynamic cohort, follow the `flag` leaf rules below. |
 | field omitted, JSON `null`, or an empty string | Match as a `person` filter, for older definitions that don't set it. |
 
 Any other value, including `person_metadata` and a type the flags service adds after the SDK shipped, SHALL make the filter inconclusive with the `unsupported_definition` cause. The SDK SHALL NOT match such a filter against a caller-supplied person or group property with the same key. The flags service reads a `person_metadata` filter from the persons table, not from person properties, so a caller's `created_at` person property doesn't satisfy a first-seen filter on the server and SHALL NOT satisfy it locally.
 
-The rule applies to flag condition filters and to dynamic-cohort leaves. An unsupported leaf SHALL follow the existing cohort composition rules: it is one inconclusive input to three-valued `AND`/`OR`, and neither leaf `negation` nor an outer `not_in` turns it into a match. Within a flag condition, another filter that is definitively false SHALL still make the condition a no-match.
+The rule applies to flag condition filters and to dynamic-cohort leaves, with one exception for `flag` leaves. The flags service doesn't resolve a flag dependency inside a cohort. It parses a dynamic-cohort leaf of type `flag` as an ordinary property filter, so:
+
+- A `flag` leaf whose `key` is missing, JSON `null`, or neither a string nor a number makes the service fail the whole cohort, because the service parses the key before it reads the operator. The SDK SHALL check the key first and SHALL make the cohort inconclusive with the `unsupported_definition` cause, whatever the operator and even when another leaf would decide the group, and the flag SHALL fall back to remote evaluation.
+- A `flag` leaf with a string or numeric `key` and the `flag_evaluates_to` operator SHALL be a definitive no-match whatever the referenced flag evaluates to, because the service's property matcher rejects that operator. Its `negation` SHALL then apply, so a negated leaf matches. The SDK SHALL NOT evaluate the referenced flag and SHALL NOT report the leaf as an unsupported definition.
+- A `flag` leaf with a string or numeric `key` and any other operator SHALL be matched against caller-supplied person properties under its `key`, like a `person` leaf.
+
+An unsupported leaf SHALL follow the existing cohort composition rules: it is one inconclusive input to three-valued `AND`/`OR`, and neither leaf `negation` nor an outer `not_in` turns it into a match. Within a flag condition, another filter that is definitively false SHALL still make the condition a no-match.
 
 The SDK SHALL check the filter type before it applies the known-absent table. A known-absent listing SHALL NOT resolve an unsupported filter, even when its key is listed. The unsupported filter SHALL affect only the flags that use it; other flags keep evaluating locally.
 
@@ -1653,4 +1696,39 @@ The SDK SHALL check the filter type before it applies the known-absent table. A 
 - **WHEN** local feature flag "future-type-plan" is evaluated with person property `plan` equal to "free"
 - **THEN** the local evaluation result should be false
 - **AND** the SDK should not require remote fallback
+
+#### Scenario Outline: A flag_evaluates_to cohort leaf never matches (@server)
+- **GIVEN** local feature flag "parent" is enabled for every person
+- **AND** local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type `flag`, key "parent", operator `flag_evaluates_to`, and condition value <expected>
+- **WHEN** local feature flag "cohort-dependent" is evaluated <property-context>
+- **THEN** the local evaluation result should be false
+- **AND** the SDK should not require remote fallback
+
+  | expected | property-context |
+  | `true` | without person properties |
+  | `false` | without person properties |
+  | `true` | with person property "parent" equal to `true` |
+
+#### Scenario: A negated flag_evaluates_to cohort leaf matches (@server)
+- **GIVEN** local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type `flag`, key "parent", operator `flag_evaluates_to`, condition value `true`, and `negation` set to true
+- **WHEN** local feature flag "cohort-dependent" is evaluated without person properties
+- **THEN** the local evaluation result should be true
+- **AND** the SDK should not require remote fallback
+
+#### Scenario: A cohort flag leaf with another operator matches person properties (@server)
+- **GIVEN** local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type `flag`, key "parent", operator `exact`, and condition value `true`
+- **WHEN** local feature flag "cohort-dependent" is evaluated with person property "parent" equal to `true`
+- **THEN** the local evaluation result should be true
+
+#### Scenario Outline: A cohort flag leaf without a usable key fails the cohort (@server)
+- **GIVEN** local feature flag "cohort-dependent" requires membership in a dynamic cohort whose `AND` group has a negated `flag_evaluates_to` leaf <key-state> and a `person` leaf requiring `plan` to equal "pro"
+- **WHEN** local feature flag "cohort-dependent" is evaluated with person property `plan` equal to "free"
+- **THEN** local evaluation should be inconclusive for "cohort-dependent"
+- **AND** the unresolved reason should be `unsupported_definition`
+- **AND** remote evaluation should remain eligible
+
+  | key-state |
+  | without a `key` |
+  | with a JSON `null` key |
+  | with an array key |
 

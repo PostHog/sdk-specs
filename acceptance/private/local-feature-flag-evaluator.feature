@@ -147,6 +147,19 @@ Feature: Local Feature Flag Evaluator
     And local evaluation should not be inconclusive
 
   @server
+  Scenario: A ruled-out condition lets a later condition trigger early exit
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "beta-ui" has early exit enabled
+    And its first condition requires person property "plan" equal to "pro" and person property "region" equal to "US"
+    And its second condition matches person property "region" equal to "EU" with rollout percentage 0.0
+    When local feature flag "beta-ui" is evaluated with person property "region" equal to "EU" and no "plan" property
+    Then the first condition should be a definitive no-match
+    And the second condition should trigger early exit
+    And the local evaluation result should be false
+    And local evaluation should not be inconclusive
+
+  @server
   Scenario: Early exit stops after a targeted rollout exclusion
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And local feature flag "beta-ui" has early exit enabled

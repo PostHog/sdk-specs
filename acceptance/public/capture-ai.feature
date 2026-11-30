@@ -50,3 +50,38 @@ Feature: Capture AI
     And the SDK is flushed
     Then the analytics batch endpoint should receive "$ai_generation"
     And the AI batch endpoint should receive no events
+
+  @server
+  Scenario: capture_ai sends an oversized event without its content
+    Given the SDK is initialized with token "test-token"
+    When capture_ai is called with distinct id "user-123", event "$ai_generation", an "$ai_input" property larger than the per-event cap, and custom properties represented by JSON:
+      """json
+      {"$ai_model":"gpt"}
+      """
+    And the SDK is flushed
+    Then one event named "$ai_generation" should be received on the AI batch endpoint
+    And its properties should not include "$ai_input"
+    And its properties should include "$ai_model" "gpt"
+    And its properties should include "$ai_content_removal_reason" "event_too_large"
+    And its "$ai_event_bytes_before_removal" should be an integer above the per-event cap
+    And the SDK should log one warning naming the event and its byte sizes
+    And the SDK should not report the event as dropped
+    And the log output should not contain the event's property values
+
+  @server
+  Scenario: capture_ai drops an AI event still oversized without its content
+    Given the SDK is initialized with token "test-token"
+    When capture_ai is called with distinct id "user-123", event "$ai_generation", an "$ai_input" property of a few bytes, and a custom property larger than the per-event cap
+    And the SDK is flushed
+    Then the AI batch endpoint should receive no events
+    And the SDK should report the drop or log the event name and byte size
+    And the log output should not contain the event's property values
+
+  @server
+  Scenario: capture_ai drops an oversized AI event with no content properties
+    Given the SDK is initialized with token "test-token"
+    When capture_ai is called with distinct id "user-123", event "$ai_generation", and a custom property larger than the per-event cap
+    And the SDK is flushed
+    Then the AI batch endpoint should receive no events
+    And the SDK should report the drop or log the event name and byte size
+    And the log output should not contain the event's property values

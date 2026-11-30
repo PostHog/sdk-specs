@@ -10,9 +10,10 @@ an event breaks the insights built on it, so the Ruby and Rust packages take on 
 
 - **Applicability**: posthog-ruby ships `PostHog::MCP` (inside `posthog-ruby`, adapter for the `mcp`
   gem).
-- **Event schema stability**: also binds `PostHog::MCP` and `posthog::mcp`, from the posthog-ruby and
-  posthog-rs releases that declare them supported. Both SDKs are past 1.0 already, so the binding
-  release is the one that declares the package supported, as with `posthog.mcp`.
+- **Event schema stability**: also binds `PostHog::MCP` and `posthog::mcp`, from the releases that
+  declare them supported: the first posthog-ruby release after 3.37.1 that carries posthog-ruby#405,
+  and the first posthog-rs release after 1.9.0, which carries posthog-rs#416. Both SDKs are past 1.0
+  already, so no semver milestone marks the binding release.
 
 ## Capabilities
 

@@ -4,8 +4,9 @@
 
 A release SHALL NOT rename or remove an event or property this spec defines, change its type, or
 change which requests emit an event, once its SDK has had a stable release (`@posthog/mcp` 1.0.0, the
-`posthog.mcp` release that declares it, and the posthog-ruby and posthog-rs releases that declare
-`PostHog::MCP` and `posthog::mcp` supported). It MAY add events, properties, and enumerated values, and redact,
+`posthog.mcp` release that declares it, the first posthog-ruby release after 3.37.1 that declares
+`PostHog::MCP` supported, and the first posthog-rs release after 1.9.0, which declares `posthog::mcp`
+supported). It MAY add events, properties, and enumerated values, and redact,
 cut, or drop values per "Payload privacy" and "Event size bounds". It MAY break these to meet a rule of
 this spec it did not meet before, and SHALL say so in its release notes.
 

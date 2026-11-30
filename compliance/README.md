@@ -36,7 +36,8 @@ Event Metadata** merged between 2026-08-10 and 2026-08-13; **Session Replay Debu
 (PR [#87](https://github.com/PostHog/sdk-specs/pull/87)). After this run **ten SDKs carry all 64 rows**:
 posthog-js, posthog-go, posthog-dotnet, posthog-ios, posthog-python, posthog-node, and — new this run —
 posthog-react-native, posthog-flutter, and posthog-android. posthog-php and posthog-ruby sit at 63,
-needing only the MCP Analytics row (➖ N/A for both on the spec's own applicability table).
+needing only the MCP Analytics row (➖ N/A for PHP, which the spec's applicability table does not
+mention; a real audit for Ruby's `PostHog::MCP`).
 **posthog-java is the last SDK still at 59 rows** and needs all five added at its next audit; see
 "Queued for next run".
 
@@ -757,8 +758,8 @@ Prioritized for the next run:
    from `4f590b36` to `3ddaa654` since node's audit (this run read the latter for react-native), so
    a full node re-audit would not be wasted either.
 3. **posthog-php, posthog-ruby** — both fully re-audited 2026-09-28 and needing only the MCP
-   Analytics row, which is ➖ N/A for both. Fold the one-row addition into whichever run has spare
-   capacity rather than spending a slot. **Both would also benefit from this run's exception work:**
+   Analytics row. For PHP it is ➖ N/A: fold it into whichever run has spare capacity. For Ruby it is
+   a real audit of `lib/posthog/mcp/` (about 4,000 lines), so give it a slot. **Both would also benefit from this run's exception work:**
    posthog-php's Exception Event Metadata ❌ and posthog-ruby's mixed verdict are the same defect
    family now characterized in detail from three more angles (flutter ❌, android 🟡,
    react-native 🟡), so a re-score is cheaper than it was.

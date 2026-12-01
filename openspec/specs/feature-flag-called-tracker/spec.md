@@ -268,6 +268,10 @@ When gated on, the event's properties SHALL be reduced to an allowlist covering,
 - **Static, low-cardinality platform/runtime identity properties** the SDK already attaches to every event, kept for platform/runtime breakdowns on flag-call debugging (e.g. `$os`/`$python_version` on posthog-python; the equivalent OS/runtime identity fields on other SDKs).
 - **Session-attribution properties** — `$referring_domain` and the canonical campaign/click-id params the SDK already registers as super properties (e.g. `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `gad_source`, `mc_cid`, and click-id params such as `gclid`/`fbclid`). Web-analytics session-initial attribution (UTM values, channel type) is read from the **first event in a session**, and a minimized event can be that first event; stripping these would silently null out the whole session's attribution. Full `$referrer` remains excluded — only `$referring_domain` and the bare campaign-param keys survive minimization.
 - **Config version 2 attribution** — on a config version 2 event only, `$feature_flag_config_version`, `$feature_flag_reason_code`, `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`, whenever the event carries them (see "Config version 2 attribution on `$feature_flag_called`"). A minimized config version 1 event keeps the allowlist it has today and strips these names like any other property, even when a super property or caller property uses one of them. A config version 2 flag can report `has_experiment` as `false` while one of its experiment rules assigns a variant, because no experiment links to that rule yet, so a minimized event can be the only flag-called record of the rule and the variant. Ingestion also relies on `$feature_flag_config_version` to tell these events apart from config version 1 events.
+- **GeoIP opt-out:** `$geoip_disable`, whenever the SDK attaches it to the full event. Ingestion reads `$geoip_disable` on each event to decide whether to add GeoIP properties. Stripping it would turn GeoIP enrichment back on for flag calls from an app that disabled GeoIP.
+- **Cookieless hash inputs:** when the event carries the cookieless marker `$cookieless_mode` set to `true`, the marker itself and the properties ingestion hashes to derive the cookieless distinct id and session id: `$raw_user_agent`, `$host`, `$timezone`, and `$cookieless_extra`, each whenever the SDK attaches it to the full event. Ingestion routes every event with `$cookieless_mode` set to `true` into cookieless processing and drops the event when `$raw_user_agent` or `$host` is missing, so stripping those two would lose every minimized flag call in cookieless mode. Ingestion picks the daily salt from the event's calendar day in `$timezone` and falls back to the team's timezone without it, so stripping `$timezone` can put the flag call on a different day's salt than the user's other events. Ingestion adds `$cookieless_extra` to the hash, so stripping it gives the flag call a different cookieless distinct id and session than the user's other events. `$ip` is also a hash input, but PostHog fills it in from the request, so SDKs do not send it. When the event does not carry `$cookieless_mode` set to `true`, `$raw_user_agent`, `$host`, `$timezone`, and `$cookieless_extra` SHALL still be stripped.
+- **Session-initial device properties:** `$browser`, `$browser_version`, `$os`, `$os_version`, `$device_type`, `$viewport_width`, and `$viewport_height`, each whenever the SDK attaches it to the full event. The sessions table stores a session's initial browser, browser version, OS, OS version, device type, and viewport size from the **first event in the session**, and a minimized event can be that first event. The sessions table stores a missing property as an empty string (or `0` for the viewport size) rather than skipping the event, so stripping these would blank those session properties for the whole session. `$os` and `$os_version` also fall under the platform identity category above.
+- **Session entry and end URL:** `$current_url`, whenever the SDK attaches it to the full event. The sessions table stores a session's entry URL from the **first event in the session** and its end URL from the last event in the session, and a minimized event can be either one. The sessions table stores a missing `$current_url` as an empty string rather than skipping the event, so stripping it would blank the session's entry URL or end URL.
 
 Everything else — including super properties, custom event properties passed by the caller, and other enriched context tags — SHALL be stripped from a minimized event.
 
@@ -353,6 +357,120 @@ The gate SHALL persist alongside cached flag/local-evaluation definition state (
   | $referring_domain  | google.com |
   | utm_source         | google     |
 - **AND** the enqueued event properties should not include "$referrer"
+
+#### Scenario: Minimal event keeps the GeoIP opt-out the SDK attaches (@both)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** the server reports the minimal-event gate as enabled
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **AND** the flag "beta-ui" reports `has_experiment` as false
+- **AND** the SDK attaches these properties to every event:
+  | property       | value |
+  | $geoip_disable | true  |
+- **WHEN** get feature flag "beta-ui" is called
+- **THEN** the enqueued "$feature_flag_called" event properties should include:
+  | property       | value |
+  | $geoip_disable | true  |
+
+#### Scenario: Minimal event keeps the cookieless hash inputs in cookieless mode (@client)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** the server reports the minimal-event gate as enabled
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **AND** the flag "beta-ui" reports `has_experiment` as false
+- **AND** the SDK attaches these properties to every event:
+  | property         | value                                       |
+  | $cookieless_mode | true                                        |
+  | $raw_user_agent  | Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) |
+  | $host            | app.example.com                             |
+  | $timezone        | Europe/London                               |
+- **AND** a super property "$cookieless_extra" with value "tenant-42" is registered
+- **WHEN** get feature flag "beta-ui" is called
+- **THEN** the enqueued "$feature_flag_called" event properties should include:
+  | property          | value                                       |
+  | $cookieless_mode  | true                                        |
+  | $raw_user_agent   | Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) |
+  | $host             | app.example.com                             |
+  | $timezone         | Europe/London                               |
+  | $cookieless_extra | tenant-42                                   |
+
+#### Scenario: Minimal event strips the cookieless hash inputs outside cookieless mode (@client)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** the server reports the minimal-event gate as enabled
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **AND** the flag "beta-ui" reports `has_experiment` as false
+- **AND** the SDK attaches these properties to every event:
+  | property        | value                                       |
+  | $raw_user_agent | Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) |
+  | $host           | app.example.com                             |
+  | $timezone       | Europe/London                               |
+- **AND** a super property "$cookieless_extra" with value "tenant-42" is registered
+- **WHEN** get feature flag "beta-ui" is called
+- **THEN** the enqueued "$feature_flag_called" event properties should not include "$raw_user_agent"
+- **AND** the enqueued event properties should not include "$host"
+- **AND** the enqueued event properties should not include "$timezone"
+- **AND** the enqueued event properties should not include "$cookieless_extra"
+
+#### Scenario: Minimal event keeps the session-initial device properties (@client)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** the server reports the minimal-event gate as enabled
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **AND** the flag "beta-ui" reports `has_experiment` as false
+- **AND** the SDK attaches these properties to every event:
+  | property         | value     |
+  | $browser         | Chrome    |
+  | $browser_version | 120       |
+  | $os              | Mac OS X  |
+  | $os_version      | 14.0      |
+  | $device_type     | Desktop   |
+  | $viewport_width  | 1440      |
+  | $viewport_height | 900       |
+- **WHEN** get feature flag "beta-ui" is called
+- **THEN** the enqueued "$feature_flag_called" event properties should include:
+  | property         | value     |
+  | $browser         | Chrome    |
+  | $browser_version | 120       |
+  | $os              | Mac OS X  |
+  | $os_version      | 14.0      |
+  | $device_type     | Desktop   |
+  | $viewport_width  | 1440      |
+  | $viewport_height | 900       |
+
+#### Scenario: Minimal event keeps the current URL (@client)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** the server reports the minimal-event gate as enabled
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **AND** the flag "beta-ui" reports `has_experiment` as false
+- **AND** the SDK attaches these properties to every event:
+  | property     | value                            |
+  | $current_url | https://app.example.com/pricing  |
+- **WHEN** get feature flag "beta-ui" is called
+- **THEN** the enqueued "$feature_flag_called" event properties should include:
+  | property     | value                            |
+  | $current_url | https://app.example.com/pricing  |
 
 #### Scenario: Gate persists across a local-evaluation definitions refresh (@server)
 - **GIVEN** a fresh SDK acceptance test harness

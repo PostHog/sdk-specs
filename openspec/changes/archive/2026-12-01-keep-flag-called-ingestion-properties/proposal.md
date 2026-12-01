@@ -1,0 +1,40 @@
+## Why
+
+PostHog plans to turn on minimal `$feature_flag_called` events by default for new organizations. Four gaps in the minimal-event allowlist in `openspec/specs/feature-flag-called-tracker/spec.md` would make that default lose data or break a privacy setting:
+
+- **GeoIP opt-out.** The allowlist never names `$geoip_disable` as a category. posthog-python and posthog-js keep it, but posthog-ios drops it, so minimal flag calls from an iOS app that disabled GeoIP get GeoIP properties at ingestion. Flutter on iOS and macOS inherits the same behavior.
+- **Cookieless mode.** posthog-js keeps `$cookieless_mode` on a minimal event but strips `$raw_user_agent`, `$host`, and `$timezone`. Ingestion sends every event with `$cookieless_mode` through cookieless processing (`nodejs/src/ingestion/common/cookieless/cookieless-manager.ts` in posthog/posthog) and drops the event with a `cookieless_missing_user_agent` ingestion warning when `$raw_user_agent` is missing. A cookieless web app on a team with minimal events loses every flag call for a flag without an experiment.
+- **Session device properties.** Sessions v2 (`posthog/models/raw_sessions/sessions_v2.py` in posthog/posthog) stores a session's initial `$browser`, `$browser_version`, `$os`, `$os_version`, `$device_type`, `$viewport_width`, and `$viewport_height` with `argMin` over every event that has a `$session_id`. A missing string property becomes `''`, which `argMin` does not skip. When a minimal flag call is the first event of a session, those session properties are blank.
+- **Session entry and end URL.** The same table stores the entry URL and end URL from `$current_url` on a session's first and last events, and stores a missing value as `''`. posthog-js keeps `$current_url`, but the spec does not require it, so a conforming web SDK could strip it and blank those session properties.
+
+An SDK that follows the current spec text strictly reproduces all four problems.
+
+## What Changes
+
+- **Modified requirement** `Minimal event mode for non-experiment flags` gains four allowlist categories, each with the reason it exists:
+  - **GeoIP opt-out:** `$geoip_disable`, whenever the SDK attaches it.
+  - **Cookieless hash inputs:** `$cookieless_mode`, `$raw_user_agent`, `$host`, `$timezone`, and `$cookieless_extra`, only when the event carries `$cookieless_mode` set to `true`. Outside cookieless mode the hash inputs are still stripped.
+  - **Session-initial device properties:** `$browser`, `$browser_version`, `$os`, `$os_version`, `$device_type`, `$viewport_width`, and `$viewport_height`, whenever the SDK attaches them.
+  - **Session entry and end URL:** `$current_url`, whenever the SDK attaches it.
+- Adds five scenarios: one for the GeoIP opt-out, two for cookieless mode (kept with the marker, stripped without it), one for the device properties, and one for the current URL.
+- Every existing category and scenario is unchanged.
+
+## Capabilities
+
+### New Capabilities
+
+_None._
+
+### Modified Capabilities
+
+- `feature-flag-called-tracker`: the "Minimal event mode for non-experiment flags" requirement gains four allowlist categories and five scenarios.
+
+## Impact
+
+- `openspec/specs/feature-flag-called-tracker/spec.md` is updated through this change's delta.
+- SDKs that need a change to conform:
+  - **posthog-ios:** add `$geoip_disable` to the minimal allowlist (`PostHog/PostHogSDK.swift` on main). Flutter on iOS and macOS picks up the fix through the native SDK.
+  - **posthog-js (browser):** keep `$raw_user_agent`, `$host`, `$timezone`, and `$cookieless_extra` when `$cookieless_mode` is set, and keep the device properties (`MINIMAL_FLAG_CALLED_EVENT_PROPERTIES` in `packages/core/src/featureFlagUtils.ts` lists none of them today).
+  - **posthog-android:** keep `$os`, `$os_version`, and `$device_type`.
+- Server SDKs do not attach browser, device, URL, or cookieless properties, so the new categories ask nothing new of them beyond `$geoip_disable`, which posthog-python, posthog-node, posthog-go, posthog-rs, and posthog-dotnet already keep.
+- No acceptance-harness changes. The existing minimal-event scenarios live only in this spec, not in `acceptance/private/feature-flag-called-tracker.feature`, and the new scenarios follow them.

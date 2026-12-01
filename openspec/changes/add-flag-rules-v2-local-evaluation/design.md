@@ -24,7 +24,7 @@ This change turns the contract into SDK behavior: when to ask for the feed, what
 
 The existing specs this change builds on:
 
-- `local-feature-flag-evaluator`: inconclusive results and remote fallback, and the config version 1 rules this change scopes.
+- `local-feature-flag-evaluator`: inconclusive results and remote fallback, the config version 1 rules this change scopes, and the property-matching requirements that config version 2 predicates reuse.
 - `flag-definition-loader`: "External flag definition cache providers" and "Definition snapshots retain the property matching version".
 - `evaluate-flags`: the single fallback request, "Snapshot unresolved flag reporting" and "Snapshot reads report experiment exposure".
 - `feature-flag-called-tracker`: "Config version 2 attribution on `$feature_flag_called`" and "Flag definition identity on flag-called events".

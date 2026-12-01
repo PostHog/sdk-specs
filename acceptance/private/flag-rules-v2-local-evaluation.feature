@@ -17,8 +17,9 @@ Feature: Local evaluation of config version 2 flags
   #   other definitions request gets the document of "the definitions service serves
   #   this typed document:", and so does a v=2 request when no v=2 document is set, as
   #   the flags service does for a project without config version 2 flags. In both steps
-  #   an optional "etag" next to "definitions" is the ETag of that document: a definitions
-  #   request whose If-None-Match matches it gets 304 with no body.
+  #   an optional "etag" next to "definitions" is the ETag header of that document, quoted as
+  #   RFC 9110 requires, such as W/"definitions-v2": a definitions request whose
+  #   If-None-Match matches it gets 304 with no body.
   # - "the SDK is initialized for native local evaluation with remote fallback and JSON
   #   arguments:" initializes the SDK as "the SDK is initialized for native local
   #   evaluation with JSON arguments:" does, but allows /flags requests. The native step
@@ -31,8 +32,9 @@ Feature: Local evaluation of config version 2 flags
   #   definitions service answers 304" reloads as "local definitions are publicly
   #   reloaded within 5000 milliseconds" does, but every definitions request of the
   #   reload must get 304.
-  # - "the definition request should include If-None-Match "<etag>"" checks the latest
-  #   definitions request.
+  # - "the definition request should include If-None-Match "<etag>"" checks the
+  #   If-None-Match header of the latest definitions request. <etag> is everything between
+  #   the outer quotes, so If-None-Match "W/"definitions-v2"" expects W/"definitions-v2".
   # - "every flag definitions request after the first should have been answered with 304"
   #   needs at least one definitions request and a 304 for every later one.
 
@@ -142,7 +144,7 @@ Feature: Local evaluation of config version 2 flags
         "group_type_mapping": {},
         "cohorts": {}
       },
-      "etag": "definitions-legacy"}
+      "etag": "W/\"definitions-legacy\""}
       """
     And the definitions service serves this typed document for v=2 requests:
       """application/json
@@ -154,7 +156,7 @@ Feature: Local evaluation of config version 2 flags
         "group_type_mapping": {},
         "cohorts": {}
       },
-      "etag": "definitions-v2"}
+      "etag": "W/\"definitions-v2\""}
       """
     And the SDK is initialized for native local evaluation with JSON arguments:
       """application/json
@@ -166,7 +168,7 @@ Feature: Local evaluation of config version 2 flags
       """
     Then the local flag getter should return JSON true
     When local definitions are publicly reloaded within 5000 milliseconds and the definitions service answers 304
-    Then the definition request should include If-None-Match "definitions-v2"
+    Then the definition request should include If-None-Match "W/"definitions-v2""
     And every flag definitions request query parameter "v" should equal "2"
     When the local flag getter is called with JSON arguments:
       """application/json
@@ -301,6 +303,7 @@ Feature: Local evaluation of config version 2 flags
       | unsupported-cohort-predicate | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"id","type":"cohort","operator":"in","value":41,"negation":false}]},"value":true}]}                                |
       | unsupported-flag-predicate   | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"layout-preview","type":"flag","operator":"flag_evaluates_to","value":true,"negation":false}]},"value":true}]}     |
 
+  @case:<case_id>
   Scenario Outline: A predicate value that its operator cannot read makes the whole flag unsupported
     Contract 12.0.0 gives each predicate value the shape its operator reads, and its
     config schema rejects each of these documents for its second rule's value. The
@@ -337,7 +340,8 @@ Feature: Local evaluation of config version 2 flags
 
   Scenario: An inactive flag of an unknown config version is unsupported
     An inactive config version 2 flag is off whatever its document says, but the SDK
-    cannot know what an inactive flag of an unknown config version means.
+    cannot know what an inactive flag of an unknown config version means, and no event
+    claims config version 2 for it.
 
     Given the definitions service serves this typed document for v=2 requests:
       """application/json
@@ -356,6 +360,32 @@ Feature: Local evaluation of config version 2 flags
       {"results":[{"missing":true}]}
       """
     And no remote flag evaluation path should have been requested
+    When pending captures are flushed
+    Then no received event named "$feature_flag_called" should have property "$feature_flag_config_version"
+
+  Scenario: In auto mode an inactive flag of an unknown config version asks /flags
+    The flags service leaves an inactive flag out of its response, so the read has no value.
+
+    Given the definitions service serves this typed document for v=2 requests:
+      """application/json
+      {"definitions":{"flags":[{"id":407,"key":"example-display-key","active":false,"version":1,"filters":{"version":3,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true}]}}],"group_type_mapping":{},"cohorts":{}}}
+      """
+    And the mock serves this /flags response body:
+      """application/json
+      {"errorsWhileComputingFlags":false,"flags":{},"requestId":"20000000-0000-4000-8000-000000000005","evaluatedAt":1800000000000}
+      """
+    And the SDK is initialized for native local evaluation with remote fallback and JSON arguments:
+      """application/json
+      {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+      """
+    When get feature flag is called with JSON arguments:
+      """application/json
+      {"key":"example-display-key","distinct_id":"person-example","person_properties":{"plan":"pro"}}
+      """
+    Then the public flag getter should return no value
+    And exactly 1 requests containing /flags should have been received
+    When pending captures are flushed
+    Then no received event named "$feature_flag_called" should have property "$feature_flag_config_version"
 
   # Dependencies
 

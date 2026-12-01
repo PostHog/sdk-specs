@@ -28,6 +28,18 @@ Feature: Emails
     And the request body should equal JSON {"template_key":"password-reset","subject":"Reset your password","html":"<p>Hi</p>","to":"user@example.com","distinct_id":"user_123"}
     And the send result should have ID "msg_1" and replayed false
 
+  Scenario: A code-form send posts its headers as given
+    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
+    And the mock server will accept the next email send with message ID "msg_1"
+    When the caller sends to "user@example.com" with template key "report", subject "Your report", HTML "<p>Hi</p>" and headers {"X-Entity-Ref-ID":"order-1234"}
+    Then the request body should equal JSON {"template_key":"report","subject":"Your report","html":"<p>Hi</p>","to":"user@example.com","headers":{"X-Entity-Ref-ID":"order-1234"}}
+
+  Scenario: A code-form send posts its tags as given
+    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
+    And the mock server will accept the next email send with message ID "msg_1"
+    When the caller sends to "user@example.com" with template key "report", subject "Your report", HTML "<p>Hi</p>" and tags {"plan":"pro","flow":"order-shipped"}
+    Then the request body should equal JSON {"template_key":"report","subject":"Your report","html":"<p>Hi</p>","to":"user@example.com","tags":{"plan":"pro","flow":"order-shipped"}}
+
   # Requirement: Custom host refusal
 
   Scenario: A custom host without an app host never receives the secret key

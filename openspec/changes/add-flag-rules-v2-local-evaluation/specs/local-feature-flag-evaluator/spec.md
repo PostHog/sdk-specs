@@ -48,3 +48,23 @@ Why: the config version 1 rules read a config version 2 document as a flag with 
 - **WHEN** "legacy-dependent" is evaluated locally
 - **THEN** local evaluation is inconclusive with the reason `unsupported_definition`
 - **AND** "layout-preview" is not evaluated with the config version 1 rules
+
+### Requirement: Config version 1 dates use the project's timezone
+
+For a config version 1 flag, the effective timezone of "Date criteria compare normalized instants in the effective timezone" SHALL be the definitions snapshot's project timezone when the SDK knows it, as "Definition snapshots retain the project's timezone" in `flag-definition-loader` and "Dates are read in the project's timezone" in `flag-rules-v2-local-evaluation` define. It applies to the condition value and to the supplied property value, as the flags service reads both: a date without an offset denotes that wall-clock time in the project's timezone, a bare date its midnight there, and a relative date counts back on that timezone's wall clock.
+
+When the SDK does not know the timezone, config version 1 evaluation SHALL keep the effective timezone it uses without a project timezone, as that requirement defines, and its results SHALL NOT change. An unknown timezone SHALL NOT make a config version 1 criterion inconclusive.
+
+Why: the flags service reads these dates in the project's timezone, so a local result read in another timezone can differ from the remote one near a boundary. Config version 1 has no fallback for this today, and adding one would send remote requests for every date flag of a project whose server does not send the timezone yet.
+
+#### Scenario Outline: A config version 1 date without an offset uses the feed's timezone (@server)
+- **GIVEN** the definitions feed has <timezone>
+- **AND** the config version 1 flag "launch-window" has one condition: "signed_up_at" `is_date_before` "2024-03-31"
+- **WHEN** it is evaluated locally with person property "signed_up_at" equal to "2024-03-30T23:30:00Z"
+- **THEN** the result is <result>
+- **AND** no remote evaluation request is sent
+
+  | timezone | result |
+  | `timezone` "Europe/Oslo" | `false`, because midnight on March 31 in Oslo is "2024-03-30T23:00:00Z" |
+  | no `timezone` | `true`, as before the feed carried the timezone |
+  | `timezone` "Mars/Olympus_Mons", which the runtime cannot resolve | `true`, as before the feed carried the timezone |

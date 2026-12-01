@@ -21,7 +21,7 @@ Why: an SDK without a config version 2 evaluator reads a config version 2 docume
 
 ### Requirement: Loading the version 2 feed
 
-The SDK SHALL read the version 2 feed as it reads the legacy feed: `flags`, `group_type_mapping`, `cohorts`, and the optional `minimal_flag_called_events` and `property_matching_version`. The `flags` list holds config version 1 entries, exactly as the legacy feed carries them, and config version 2 entries, inactive ones included. For a project without config version 2 flags, the flags service answers `v=2` with the legacy body and its ETag. The SDK SHALL load that body as a complete version 2 feed, and its results SHALL NOT change.
+The SDK SHALL read the version 2 feed as it reads the legacy feed: `flags`, `group_type_mapping`, `cohorts`, and the optional `minimal_flag_called_events`, `property_matching_version` and `timezone` (see "Dates are read in the project's timezone"). The `flags` list holds config version 1 entries, exactly as the legacy feed carries them, and config version 2 entries, inactive ones included. For a project without config version 2 flags, the flags service answers `v=2` with the legacy body and its ETag. The SDK SHALL load that body as a complete version 2 feed, and its results SHALL NOT change.
 
 The SDK does not read the optional team setting `null_counts_as_not_set` yet, as config version 1 local evaluation does not read it today. It ignores the field like any other unknown top-level field, and a JSON `null` that the caller supplies is a present value: `is_set` matches it and `is_not_set` does not. A later change specifies the setting for both config versions together.
 
@@ -118,7 +118,7 @@ The SDK SHALL evaluate with these inputs:
 - the identifier: the distinct ID, as a string. The SDK SHALL ignore the entry's `ensure_experience_continuity` and `bucketing_identifier`, as the flags service does for a config version 2 flag: experience continuity never leaves such a flag unresolved, and a device ID never replaces the distinct ID;
 - the person properties that the caller supplied, as a partial map, with the property `distinct_id` set to the distinct ID when the caller did not supply that key. The flags service and config version 1 local evaluation add it the same way, so a predicate on `distinct_id` is decided locally. A key that the caller did not supply is unknown, not absent, so no predicate on it can be decided, including `is_not_set`. In an SDK that accepts the known-absence input of `local-feature-flag-evaluator`, a key that the caller lists as known absent cannot be decided either, and the SDK SHALL NOT read a value that the caller also supplied for it. The remote fallback carries the listing, as "Remote fallback carries known-absent keys" in `local-feature-flag-evaluator` defines;
 - explicit exact matching when the definitions snapshot's `property_matching_version` is `2`, as "Definition snapshots retain the property matching version" in `flag-definition-loader` defines;
-- UTC as the timezone (see "Dates are read in UTC").
+- the project's timezone when the SDK knows it, and no timezone otherwise (see "Dates are read in the project's timezone").
 
 A predicate also cannot be decided when the supplied value is one that the contract's cases mark `invalid_property`, such as `null` for `gt`, or when the SDK cannot reproduce how the flags service reads a value that the contract does not pin, for example a date format that the contract does not list. The SDK SHALL NOT treat such a predicate as a match or as a miss. A supplied value whose result the contract pins keeps that result: a string that is not a date, for a date operator, or not a version, for a semantic-version operator, is a miss (`v2_boolean.property.date_bad_subject`, `v2_boolean.property.semver_bad_subject`).
 
@@ -154,7 +154,7 @@ Each local outcome of a config version 2 flag SHALL use a path that the SDK alre
 | Local outcome | Auto mode | Local-only mode | Unresolved reason |
 | --- | --- | --- | --- |
 | Conclusive | The local record. No remote evaluation request for this flag. | The local record. | none |
-| A predicate cannot be decided: a missing property, a key listed as known absent, or a supplied value that "Ordered evaluation of config version 2 flags" leaves undecided | Remote fallback for this flag | No value: the flag is unresolved | `missing_context` |
+| A predicate cannot be decided: a missing property, a key listed as known absent, a date that needs a timezone the SDK does not know, or a supplied value that "Ordered evaluation of config version 2 flags" leaves undecided | Remote fallback for this flag | No value: the flag is unresolved | `missing_context` |
 | Unsupported document, or an invalid regular expression | Remote fallback for this flag | No value: the flag is unresolved | `unsupported_definition` |
 | Inactive flag | The `flag_disabled` record of "Inactive config version 2 flags" | The same record | none |
 
@@ -294,32 +294,73 @@ A read of a locally evaluated config version 2 flag SHALL send the events that a
 - **WHEN** it is read and captures are flushed
 - **THEN** the `$feature_flag_called` event has `locally_evaluated` false and the attribution of the remote record
 
-### Requirement: Dates are read in UTC
+### Requirement: Dates are read in the project's timezone
 
-The config version 2 evaluator SHALL read a date, or a date and time, without an offset in UTC, in a filter value and in a property value, and SHALL resolve a relative date from the current time in UTC. A value with `Z` or an offset denotes that instant. The SDK SHALL pass UTC to the evaluator and SHALL NOT use the host's timezone. The only exception is the in-process replay of "Evidence for the harness capability", which passes each case's own timezone.
+The config version 2 evaluator SHALL read a date, or a date and time, without an offset, in a filter value and in a property value, and a relative date, in the project's timezone when the SDK knows it, and SHALL leave a predicate that needs the timezone undecided when the SDK does not. The flags service reads such dates in the project's timezone, and counts a relative date back from the current time on the wall clock of that timezone. The definitions feed names the timezone in its top-level `timezone`: the IANA name that the flags service evaluates with, such as `Europe/Oslo`. Older servers and older cached data leave it out.
 
-The flags service reads such values in the project's timezone, and the definitions feed does not carry it. In a project that is not on UTC, a local and a remote result can therefore differ for a person whose date lies within the project's UTC offset of a boundary. Config version 1 local evaluation behaves the same way when it has no project timezone. A later change can add the project's timezone to the feed as an optional field.
+The SDK knows the project's timezone when `timezone` is a non-empty string that its runtime resolves to a timezone. A missing `timezone`, `null`, another JSON type, an empty string, or a name that the runtime cannot resolve is an unknown timezone. An unknown timezone SHALL NOT fail the load and SHALL NOT change any other flag.
 
-#### Scenario Outline: A filter date without an offset is midnight UTC (@server)
-- **GIVEN** the boolean flag "launch-window" has one rule that targets persons whose "signed_up_at" `is_date_before` "2024-06-15"
+- With a known timezone, the SDK SHALL pass it to the config version 2 evaluator, which reads dates without an offset and relative dates in it, as contract 12.1.0 of the public rules v2 contract defines (`v2_boolean.property.timezone`, `v2_boolean.property.wall_clock_no_offset` and the `relative_dst` cases).
+- With an unknown timezone, the SDK SHALL pass no timezone. A predicate that compares a date without an offset, in its filter value or in the supplied property value, or a relative date, cannot be decided: the evaluation ends there as inconclusive with the reason `missing_context`, as "Local outcomes use the existing fallback paths" defines.
+
+Nothing else depends on the timezone. A value with `Z` or an offset denotes that instant, Unix epoch seconds denote theirs, and a rule that ends the evaluation before a date that needs the timezone decides the flag, with or without one. The local corpus of contract 12.1.0 pins these outcomes with its `unknown_timezone` cases. The SDK SHALL NOT use the host's timezone, and SHALL NOT assume UTC for an unknown timezone. The only exception is the in-process replay of "Evidence for the harness capability", which passes each case's own timezone, and none for a case whose timezone is `null`.
+
+Why: a date read in the wrong timezone gives a wrong value with no fallback. Without the timezone the SDK cannot tell a right reading from a wrong one, so it asks the flags service, which can.
+
+#### Scenario Outline: A filter date without an offset is midnight in the project's timezone (@server)
+- **GIVEN** the definitions feed names the timezone "Europe/Oslo"
+- **AND** the boolean flag "launch-window" has one rule that targets persons whose "signed_up_at" `is_date_before` "2024-03-31"
 - **WHEN** it is read locally with person property "signed_up_at" equal to <signed_up_at>
-- **THEN** the result is <result>
+- **THEN** the result is <result>, because midnight on March 31 in Oslo is "2024-03-30T23:00:00Z"
 - **AND** no remote evaluation request is sent
 
   | signed_up_at | result |
-  | "2024-06-15T00:30:00+02:00" | `true` |
-  | "2024-06-14T23:30:00-02:00" | `false` |
+  | "2024-03-30T22:30:00Z" | `true` |
+  | "2024-03-30T23:30:00Z" | `false`; read in UTC it would be `true` |
 
-#### Scenario: A relative date counts back from the current time in UTC (@server)
-- **GIVEN** the SDK clock is fixed at "2024-03-31T12:00:00Z"
+#### Scenario: A relative date counts back on the wall clock of the project's timezone (@server)
+- **GIVEN** the SDK clock is fixed at "2024-03-31T12:00:00Z", which is 14:00 in Oslo after the clocks changed that night
+- **AND** the definitions feed names the timezone "Europe/Oslo"
 - **AND** the boolean flag "recent-signup" has one rule that targets persons whose "signed_up_at" `is_date_after` "-1d"
 - **WHEN** it is read locally with person property "signed_up_at" equal to "2024-03-30T12:30:00Z"
-- **THEN** the result is `true`, because one day before the current time in UTC is "2024-03-30T12:00:00Z"
-- **AND** the result does not depend on the host's timezone: counted on the wall clock of Europe/Oslo, where the clocks changed that night, the boundary would be "2024-03-30T13:00:00Z"
+- **THEN** the result is `false`, because one day before is 14:00 on March 30 in Oslo, "2024-03-30T13:00:00Z"
+- **AND** the result does not depend on the host's timezone
+
+#### Scenario Outline: Without a known timezone a date that needs one is not decided locally (@server)
+- **GIVEN** the definitions feed has <timezone>
+- **AND** the boolean flag "launch-window" has one rule that targets persons whose "signed_up_at" <predicate>
+- **WHEN** it is read locally with person property "signed_up_at" equal to <signed_up_at>
+- **THEN** local evaluation is inconclusive with the reason `missing_context`
+- **AND** in auto mode the SDK asks `/flags` for "launch-window" alone, and in local-only mode the flag is unresolved
+- **AND** the other flags of the feed load and evaluate as before
+
+  | timezone | predicate | signed_up_at |
+  | no `timezone` | `is_date_before` "2024-03-31" | "2024-03-30T23:30:00Z" |
+  | `timezone` `null` | `is_date_before` "2024-03-31T00:00:00Z" | "2024-03-31T00:30:00" |
+  | `timezone` "" | `is_date_after` "-1d" | "2024-03-30T12:30:00Z" |
+  | `timezone` "Mars/Olympus_Mons", which the runtime cannot resolve | `is_date_before` "2024-03-31" | "2024-03-30T23:30:00Z" |
+
+#### Scenario Outline: Without a known timezone dates with an offset still decide (@server)
+- **GIVEN** the definitions feed has no `timezone`
+- **AND** the boolean flag "launch-window" has one rule that targets persons whose "signed_up_at" <predicate>
+- **WHEN** it is read locally with person property "signed_up_at" equal to <signed_up_at>
+- **THEN** the result is `true`
+- **AND** no remote evaluation request is sent
+
+  | predicate | signed_up_at |
+  | `is_date_after` "2024-03-31T00:00:00+01:00" | "2024-03-30T23:30:00Z" |
+  | `is_date_before` "2024-03-31T00:00:00Z" | `1711841400` |
+
+#### Scenario: Without a known timezone a rule before a date rule decides the flag (@server)
+- **GIVEN** the definitions feed has no `timezone`
+- **AND** the string flag "example-display-key" has two rules in this order: "plan" is "pro" returns "first"; "signed_up_at" `is_date_before` "2024-03-31" returns "second"
+- **WHEN** it is read locally with person properties `{"plan": "pro", "signed_up_at": "2024-03-30T23:30:00Z"}`
+- **THEN** the result is "first" with the reason code `targeting_match` and the first rule
+- **AND** no remote evaluation request is sent
 
 ### Requirement: Evidence for the harness capability
 
-An SDK SHALL replay in process, through its config version 2 evaluator, every case of the boolean, value, experiment and local evaluation corpora and the hash vectors of contract 12.0.0, and SHALL check each case against the local outcome that `rules/local_outcomes.json` gives it. The replay evaluates each case with its own context, through a private test seam where the public API cannot pass it: a complete property map, the case's timezone and current time, and the hash that a white-box hash case fixes. The SDK SHALL also replay in process, through its config version 2 parser, every config fixture of contract 12.0.0 that `manifest.json` lists under `fixtures/config/`: every `invalid` fixture is unsupported, every `valid` fixture with only person targeting parses, and a `valid` fixture that aggregates by group (`string_group_assignment`, `group_all_rule_types`) is unsupported locally, as "Closed parsing of config version 2 documents" requires. Some parser rules of the contract, such as an empty `exact` list or an object value, have a config fixture and no corpus case. The SDK SHALL declare the harness capability `feature_flags_local_evaluation_v2` only in a release that requests `v=2`, and only when both replays and the harness's black-box local evaluation suite pass.
+An SDK SHALL replay in process, through its config version 2 evaluator, every case of the boolean, value, experiment and local evaluation corpora and the hash vectors of contract 12.0.0, and SHALL check each case against the local outcome that `rules/local_outcomes.json` gives it. The replay evaluates each case with its own context, through a private test seam where the public API cannot pass it: a complete property map, the case's current time and timezone (no timezone when it is `null`), and the hash that a white-box hash case fixes. The SDK SHALL also replay in process, through its config version 2 parser, every config fixture of contract 12.0.0 that `manifest.json` lists under `fixtures/config/`: every `invalid` fixture is unsupported, every `valid` fixture with only person targeting parses, and a `valid` fixture that aggregates by group (`string_group_assignment`, `group_all_rule_types`) is unsupported locally, as "Closed parsing of config version 2 documents" requires. Some parser rules of the contract, such as an empty `exact` list or an object value, have a config fixture and no corpus case. The SDK SHALL declare the harness capability `feature_flags_local_evaluation_v2` only in a release that requests `v=2`, and only when both replays and the harness's black-box local evaluation suite pass.
 
 #### Scenario: The capability is declared with the version 2 request (@server)
 - **GIVEN** an SDK release that evaluates config version 2 flags but does not yet request `v=2`

@@ -44,3 +44,36 @@ Why: several SDK releases can share one cache. An SDK without a config version 2
 - **WHEN** an SDK with `flag-rules-v2-local-evaluation` reads it with the fetch-decision operation returning false
 - **THEN** it evaluates "layout-preview" with the config version 2 evaluator
 - **AND** no direct flag definition API request is sent
+
+### Requirement: Definition snapshots retain the project's timezone
+
+The loader SHALL deserialize the definitions response's top-level `timezone`, the project's timezone that the flags service reads dates in, and retain it with the complete definition snapshot, as it retains `property_matching_version` ("Definition snapshots retain the property matching version"). The flags service sends it in the legacy feed and in the version 2 feed. Whether the SDK knows the timezone follows from the retained value: "Dates are read in the project's timezone" in `flag-rules-v2-local-evaluation` defines when a value is a known timezone, and "Config version 1 dates use the project's timezone" in `local-feature-flag-evaluator` defines what config version 1 evaluation does with it.
+
+- A successful fresh response or cache hydration SHALL replace the timezone together with the definitions. One that leaves `timezone` out SHALL leave the snapshot without a timezone, even if the previous snapshot had one.
+- A transient failure, `304 Not Modified`, or an empty, unavailable or failed provider read that keeps the existing definitions SHALL keep their timezone too.
+- A change of `timezone` alone SHALL count as a definition-state change, as a change of matching version alone does.
+- In data that the SDK hands to an external flag definition cache provider or another supported definition store, the SDK SHALL write the feed's `timezone` value unchanged in a top-level field named `timezone`, and SHALL omit the field when the feed had none. A reader SHALL take a cached `timezone` as the feed's, and cached data without the field, as an older SDK writes it, as a snapshot without a timezone. An unknown or unresolvable cached value SHALL NOT fail the read.
+
+Why: an SDK reads dates without an offset in this timezone, so a snapshot and its timezone must stay paired across refreshes and shared caches. A snapshot without a timezone is safe: config version 2 dates that need one fall back, and config version 1 dates read as they did before the feed carried it.
+
+#### Scenario: The cache round-trips the project's timezone (@server)
+- **GIVEN** an SDK fetched definitions whose feed has `timezone` "Europe/Oslo"
+- **WHEN** it hands them to its external flag definition cache provider, and another instance reads them with the fetch-decision operation returning false
+- **THEN** the cached data has `timezone` "Europe/Oslo"
+- **AND** the second instance reads dates without an offset in Europe/Oslo, without a direct flag definition API request
+
+#### Scenario: Cached data without a timezone has none (@server)
+- **GIVEN** cached data without `timezone`, as an older SDK writes it
+- **WHEN** an SDK that reads the timezone loads it, after a snapshot that had `timezone` "Europe/Oslo"
+- **THEN** the loaded snapshot has no timezone
+- **AND** a config version 2 date that needs a timezone is not decided locally
+
+#### Scenario: A refresh that keeps the definitions keeps their timezone (@server)
+- **GIVEN** definitions with `timezone` "Europe/Oslo" and ETag `current` are loaded
+- **WHEN** the next refresh returns `304`, fails with `503`, or reads an empty provider cache
+- **THEN** the definitions and the timezone "Europe/Oslo" remain paired and usable
+
+#### Scenario: A timezone change alone replaces the snapshot (@server)
+- **GIVEN** definitions with `timezone` "UTC" are loaded and a date flag was evaluated with them
+- **WHEN** otherwise identical definitions are refreshed with `timezone` "Europe/Oslo"
+- **THEN** the next local evaluation of the date flag reads dates without an offset in Europe/Oslo

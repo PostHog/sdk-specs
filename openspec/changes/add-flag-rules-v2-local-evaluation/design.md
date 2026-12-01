@@ -19,6 +19,7 @@ The public rules v2 contract (`contracts/feature_flag_rules_v2` in posthog-sdk-t
   - `rules/local_outcomes.json` maps each case's expected status to a local outcome (`conclusive`, `inconclusive` with an unresolved reason, or `not_applicable`).
   - `corpus/v2_local_evaluation.json` adds six `flag_disabled` cases and two ordered missing-context cases.
   - `fixtures/wire/definitions_feed.json` is one whole feed of fourteen entries with the outcome of each. #122 adds the last two: an inactive entry with an unsupported document, and an entry with an unknown field outside `filters`.
+- Contract 12.1.0 ([posthog-sdk-test-harness#126](https://github.com/PostHog/posthog-sdk-test-harness/pull/126), not released yet) adds the optional top-level `timezone` to the definitions feed and six local cases with an unknown timezone (decision 8).
 
 This change turns the contract into SDK behavior: when to ask for the feed, what to do with each entry and each outcome, what the local record looks like, and how it reaches the getters, snapshots and events. The acceptance feature reuses the contract's fixture and cases, so a reviewer can check each expectation against the contract.
 
@@ -42,7 +43,6 @@ The existing specs this change builds on:
 **Non-Goals:**
 
 - Group, cohort and flag-dependency targeting in config version 2 documents.
-- The project's timezone in the feed.
 - Typed accessors (#104), and any change to `/flags`, the event schemas or bootstrap.
 - The team setting `null_counts_as_not_set`, which local evaluation of neither config version reads yet. A later change specifies it for both.
 
@@ -135,13 +135,20 @@ This covers config version 2 entries. An inactive entry of an unknown config ver
 
 A payload read with a caller's match value uses that value, as `get-feature-flag-payload` defines. A config version 2 definition has no payload table, so a match value has no payload and the flag is not evaluated for it, except `true` on a number or object flag: legacy getters render that flag's value as `true` and return the value as its payload, so the SDK evaluates the flag for it. Evaluating for any other match value would send a remote request, or leave a local-only read without a result, for a payload that the value does not have.
 
-### 8. Dates in UTC
+### 8. Dates in the project's timezone
 
-**Choice.** A date or date-time without an offset, and the current time for a relative date, are read in UTC. The SDK passes UTC to the evaluator, never the host's timezone.
+**Choice.** The definitions feed names the project's timezone in a top-level `timezone`, the IANA name the flags service evaluates with, in the legacy and the version 2 feed. The field is optional, because older servers, self-hosted installs and older cache entries leave it out.
 
-**Why.** The flags service reads these values in the project's timezone, and neither definitions feed carries it. UTC is what config version 1 local evaluation uses without a project timezone, and it is the same on every host, so two SDK processes agree with each other. In a project that is not on UTC, local and remote results can differ for a person whose date lies within the UTC offset of a boundary, as they can for config version 1 flags today.
+- The SDK knows the timezone when `timezone` is a non-empty string that its runtime resolves (Python `zoneinfo.ZoneInfo`, Node `Intl.DateTimeFormat`). Anything else is unknown, and an unknown timezone is never an error for the load.
+- Config version 2, known: the evaluator reads dates without an offset and relative dates in it. Unknown: the evaluator gets no timezone, so a predicate that needs one is `missing_context` and that flag falls back. Nothing else changes.
+- Config version 1, known: dates without an offset and relative dates are read in it, as the flags service reads them, in the condition value and the property value. Unknown: today's behavior. Config version 1 does not decline.
+- The shared definition cache keeps the feed's `timezone` in a field named `timezone`, omitted when the feed had none, and a change of timezone alone is a definition-state change.
 
-**Alternative.** Add the project timezone to the feed and fall back for naive and relative dates until an SDK has it. Deferred: relative dates are the common case, so most date filters would fall back. The feed can gain an optional timezone field later.
+**Why.** A date read in the wrong timezone is a wrong value, not a fallback: in Europe/Oslo, `is_date_exact "2024-03-31"` matches `2024-03-30T23:00:00Z`, and a reader in UTC does not. Both evaluators already take the timezone as an input and decline without one, so the feed field is all they need. Falling back without the timezone keeps config version 2 correct against an older server; config version 1 keeps its results, because it has no fallback for this and a project's date flags would all go remote.
+
+**Order.** Safe in any deploy order: without the field, config version 2 falls back on these predicates and config version 1 is unchanged. The useful order is the contract release, then the flags service, then the SDK releases.
+
+**Alternative.** Read every date in UTC, as this change first proposed. Rejected: it gives wrong values in every project that is not on UTC, near each date boundary.
 
 ### 9. The shared cache field `flags_v2`
 
@@ -157,7 +164,7 @@ A payload read with a caller's match value uses that value, as `get-feature-flag
 
 ### 10. The harness capability `feature_flags_local_evaluation_v2`
 
-**Choice.** The capability follows the harness's `feature_flags_local_evaluation_v1`, and its suffix is the definitions feed version the SDK requests, as `flags_response_v4` names `/flags?v=4`. An SDK declares it only in a release that requests `v=2`, after the in-process replay and the black-box suite pass. The in-process replay covers the cases that a public API cannot reach: complete property maps, timezones other than UTC and the white-box hash cases. It also covers the contract's config fixtures, because some parser rules, such as an empty `exact` list or an object value, have a fixture and no corpus case.
+**Choice.** The capability follows the harness's `feature_flags_local_evaluation_v1`, and its suffix is the definitions feed version the SDK requests, as `flags_response_v4` names `/flags?v=4`. An SDK declares it only in a release that requests `v=2`, after the in-process replay and the black-box suite pass. The in-process replay covers the cases that a public API cannot reach: complete property maps, relative dates at a fixed current time and the white-box hash cases. It also covers the contract's config fixtures, because some parser rules, such as an empty `exact` list or an object value, have a fixture and no corpus case.
 
 **Alternative.** `flag_rules_v2`. Rejected: it is shorter but does not say "local", although remote-only SDKs also read rules v2 results.
 
@@ -182,7 +189,8 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 ## Risks / Trade-offs
 
 - [An SDK ports the evaluator from prose and differs from the flags service] → The corpora are the definition. The SDK replays them in process, and the black-box suite runs the mixed feed. The contract still leaves some behaviors of the flags service unpinned (some date and semantic-version forms, very large regular expressions). An SDK declines what it cannot reproduce and falls back.
-- [A project not on UTC sees local and remote date results differ near a boundary] → Accepted, as for config version 1 flags; an optional timezone field can follow.
+- [A server that does not send `timezone` yet] → Config version 2 date predicates that need it fall back, one `/flags` request per read of such a flag, and config version 1 dates read as before. Both end once the server sends the field.
+- [An SDK runtime that cannot resolve the project's timezone] → The timezone is unknown for that SDK, with the same outcome.
 - [Group, cohort and dependency flags always fall back] → One `/flags` request per single read for such a flag, as today. They become local when the contract covers them.
 - [An SDK requests `v=2` before its evaluator is complete] → Decision 1, and the capability is declared only with the request, after both suites pass.
 - [A shared cache provider drops `flags_v2`] → Only config version 2 flags are lost locally; they fall back.
@@ -191,7 +199,7 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 ## Migration Plan
 
 1. Review this change and settle the decisions, above all the two names.
-2. Done: contract 10.1.0 shipped in harness 1.36.0 with posthog-sdk-test-harness#111, and contract 10.2.0, which pins decisions 6 and 11, in harness 1.37.0 with posthog-sdk-test-harness#122. Contract 12.0.0, which fixes the predicate value shapes, shipped in harness 1.39.0 with posthog-sdk-test-harness#125. This change points at 1.39.0.
+2. Done: contract 10.1.0 shipped in harness 1.36.0 with posthog-sdk-test-harness#111, and contract 10.2.0, which pins decisions 6 and 11, in harness 1.37.0 with posthog-sdk-test-harness#122. Contract 12.0.0, which fixes the predicate value shapes, shipped in harness 1.39.0 with posthog-sdk-test-harness#125. This change points at 1.39.0. Contract 12.1.0, which adds the feed's `timezone` (decision 8), is posthog-sdk-test-harness#126; the flags service sends the field after it.
 3. The harness binds the steps and adds the suite behind `feature_flags_local_evaluation_v2` (posthog-sdk-test-harness#123).
 4. Apply and archive this change in this PR, as the repository requires.
 5. SDKs implement in three releases: the evaluator with the in-process replay, which nothing calls; the dispatch and the cache field, inert because no config version 2 document arrives yet; then the `v=2` request and the capability. posthog-python first, then posthog-node.
@@ -200,5 +208,4 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 ## Open Questions
 
 - A config version 1 flag that depends on a config version 2 flag (decision 2): unsupported locally here. Should it instead evaluate the target once the contract has cases for it?
-- The project's timezone in the feed (decision 8): when to add it.
 - Known-absent keys (decision 4): they fall back here. Should a listed key instead be read as absent, as the contract's complete-map cases read a missing key, once the contract has cases for it?

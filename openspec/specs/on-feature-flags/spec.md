@@ -38,9 +38,10 @@ The exact callback shape varies by SDK:
 - **js-core / react-native:** `onFeatureFlags(callback): () => void` with a simpler callback that receives the latest `featureFlags` map/list
 - **iOS:** `onFeatureFlags(callback) -> Subscription` with `unsubscribe()`, whose callback receives the enabled flag keys, their variants, and `errorsLoading`; also available from Objective-C as `onFeatureFlags:`
 - **Android:** `onFeatureFlags(PostHogFeatureFlagsCallback): PostHogFeatureFlagsSubscription` on the
-  instance and on the static `PostHog` facade (4.0+), whose handle exposes `unsubscribe()`, and can
-  be called before `setup()`; `reloadFeatureFlags(onFeatureFlags?)` remains as a one-off completion.
-  4.0 removes `PostHogConfig.onFeatureFlags`.
+  instance and on the static `PostHog` facade (4.0+), whose callback receives a
+  `PostHogFeatureFlagsLoaded` with the enabled flag keys, their variants, and `errorsLoading`, whose
+  handle exposes `unsubscribe()`, and which can be called before `setup()`;
+  `reloadFeatureFlags(onFeatureFlags?)` remains as a one-off completion. 4.0 removes `PostHogConfig.onFeatureFlags`.
 - **Flutter:** `Posthog().onFeatureFlags(callback): PostHogFeatureFlagsSubscription` (6.0+), which can be called before `setup(...)` and whose callback receives the enabled flag keys, their variants, and `errorsLoading`. 6.0 removes `PostHogConfig.onFeatureFlags`.
 - **Unity:** `PostHogConfig.OnFeatureFlagsLoaded = Action` and static event `PostHog.OnFeatureFlagsLoaded += handler`
 
@@ -56,7 +57,8 @@ The exact callback shape varies by SDK:
 3. **Invoke again on subsequent updates.**
    - The callback is not one-shot; it is intended to react to future flag changes as well.
 4. **Pass callback data according to SDK style.**
-   - Browser and iOS pass enabled flag keys, variants, and an error indication like `errorsLoading`.
+   - Browser, iOS, Android 4.0+, and Flutter 6.0+ pass enabled flag keys, variants, and an error
+     indication like `errorsLoading`.
      These are the **error-aware** listeners.
    - js-core / React Native expose a simpler callback shape centered on the latest feature-flag values,
      with no error indication.

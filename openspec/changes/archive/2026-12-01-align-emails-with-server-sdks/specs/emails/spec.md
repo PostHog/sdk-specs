@@ -175,7 +175,7 @@ An error SHALL carry a `name`, a coarse category for callers that branch on the 
 
 An error without an HTTP status SHALL be named `service_unavailable` for `network_error`; `validation_error` for a local argument error with an `invalid_*` code, `too_many_attachments` or `message_too_large`; and `application_error` for every other SDK code, such as `client_disabled`, `client_closed`, `missing_app_host` or `unexpected_error`. An SDK MAY report codes of its own for failures that only it can have, such as an unusable HTTP transport or a response too large to read, and SHALL name them by the same rules.
 
-An `attachment_upload_failed` error carries the storage's status, not PostHog's, so the SDK SHALL name it from that status instead: `service_unavailable` for a `500`, `502`, `503` or `504`, and `application_error` for a redirect or a `4xx` other than `429`.
+An `attachment_upload_failed` error carries the storage's status, not PostHog's, so the SDK SHALL name it from that status instead: `rate_limit_exceeded` for a `429`, `service_unavailable` for a `500`, `502`, `503` or `504`, and `application_error` for a redirect or any other `4xx`.
 
 #### Scenario: A quota error has the quota name
 - **WHEN** the response is `429` with code `quota_limited`
@@ -201,6 +201,10 @@ An `attachment_upload_failed` error carries the storage's status, not PostHog's,
 #### Scenario: A storage outage on an upload is named from the storage status
 - **WHEN** every upload attempt of a file fails with a storage `503`
 - **THEN** the error has code `attachment_upload_failed`, name `service_unavailable` and status 503
+
+#### Scenario: A storage rate limit on an upload has the rate limit name
+- **WHEN** every upload attempt of a file fails with a storage `429`
+- **THEN** the error has code `attachment_upload_failed`, name `rate_limit_exceeded` and status 429
 
 ### Requirement: Shutdown
 

@@ -33,8 +33,8 @@ behavior that most of them share, and the PR lists each SDK that diverges.
   No email is sent.
 - **Retryable responses**: a `429` with `upload_quota_exceeded` is not retried. An upload is
   also retried on a storage `429`, `500`, `502`, `503` or `504`.
-- **Error names**: names for SDK errors without an HTTP status, for `attachment_upload_failed`,
-  and for SDK-specific codes.
+- **Error names**: names for SDK errors without an HTTP status, for `attachment_upload_failed`
+  (`rate_limit_exceeded` for a storage `429`), and for SDK-specific codes.
 - **Shutdown**: an SDK whose calls block the caller's thread, such as posthog-php, can stop a
   retry wait at shutdown and report the error instead.
 - Prose alignment at archive: the "Not covered" line, the public surface table, the HTTP mapping
@@ -60,7 +60,8 @@ _None._
 
 ## Open questions
 
-- The name of an `attachment_upload_failed` error for a storage `429` is not fixed. Four SDKs use
-  `application_error`, three use `rate_limit_exceeded`, and one uses `service_unavailable`.
+- Resolved in review: an `attachment_upload_failed` error for a storage `429` is named
+  `rate_limit_exceeded`. Three SDKs used it; four used `application_error` and one
+  `service_unavailable`.
 - Local templates (template data on a code send, the content hash, the upload by key) stay out
   of scope.

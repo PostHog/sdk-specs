@@ -40,5 +40,5 @@ _None._
 ## Impact
 
 - **posthog-react-native 5.0**: the redirect stays a known gap, and the timeout halving is now an
-  allowed variation. Merge this when 5.0 is released.
+  allowed variation.
 - Other SDKs: unaffected. No scenario changes.

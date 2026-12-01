@@ -61,7 +61,7 @@ The existing specs this change builds on:
 
 ### 2. `filters.version` selects the evaluator on every path
 
-**Choice.** The contract's version rule chooses the evaluator: absent or `1` is config version 1, a number equal to `2` is config version 2, and anything else is unsupported. This holds on every path, including the evaluation of a dependency. A config version 1 flag that depends on a flag of another version is inconclusive with `unsupported_definition`, active or not.
+**Choice.** The contract's version rule chooses the evaluator: absent or `1` is config version 1, a number equal to `2` is config version 2, and anything else is unsupported, active or not. A `filters` that is missing, `null` or not an object has no version, so it is config version 1, as both reference SDKs read it. The version is read before `active`. This holds on every path, including the evaluation of a dependency. A config version 1 flag that depends on a flag of another version is inconclusive with `unsupported_definition`, active or not.
 
 **Why.**
 
@@ -108,6 +108,7 @@ The reason is the cause that ended the evaluation. The SDK never substitutes `fa
 
 - Both reasons already exist in `evaluate-flags`, and their definitions fit: `missing_context` covers "supplied it in a form the evaluator cannot use", and `unsupported_definition` covers "a malformed value".
 - An invalid regular expression belongs to the definition, and regex engines differ between languages, so the SDK cannot tell a pattern that is invalid everywhere from one that only its engine rejects.
+- The contract's regular-expression cases do not define a dialect or an execution budget, so a pattern follows the config version 1 rules of `local-feature-flag-evaluator`: case-sensitive search, a `$` that does not match before a trailing line feed, and a portable subset outside which the SDK defers. A deferral or a failed execution is `unsupported_definition` here as well, and never becomes a match through `not_regex` or negation.
 - The existing precedence list (`experience_continuity`, `unsupported_definition`, `unresolved_dependency`, `missing_context`) exists because config version 1 conditions have no order. Here one cause ends the evaluation. The parser runs first, so an unsupported document always reports `unsupported_definition`.
 
 ### 6. An inactive flag is `null` with `flag_disabled`, even when its document is unsupported
@@ -117,11 +118,11 @@ The reason is the cause that ended the evaluation. The SDK never substitutes `fa
 **Why.**
 
 - `null` renders as `false` in the legacy getters, which is what an inactive config version 1 flag returns locally. A typed read gets the caller's default, as for a flag the flags service leaves out.
-- An inactive flag is off whatever its document says. The flags service omits it, so a fallback cannot return a value for it, and both reference SDKs check `active` before anything else today.
+- An inactive flag is off whatever its document says. The flags service omits it, so a fallback cannot return a value for it. Both reference SDKs return `false` for an inactive config version 1 flag before they read its conditions; for config version 2 they read `active` right after the config version, before any rule.
 
 Contract 10.2.0 pins both: the `flag_disabled` cases for supported documents, and the feed entry `retired-future-rule-type` for an unsupported one.
 
-This covers config version 2 entries. An inactive entry of an unknown config version, such as 3, is unsupported like an active one: its meaning is unknown, so its inactive state may not mean what it means in version 2, and a local event would have to claim a config version it does not have. Such an entry can only come from a newer flags service or from a cache written by a newer SDK.
+This covers config version 2 entries. An inactive entry of an unknown config version, such as 3, is unsupported like an active one: its meaning is unknown, so its inactive state may not mean what it means in version 2, and a local event would have to claim a config version it does not have. Such an entry can only come from a newer flags service or from a cache written by a newer SDK. That is why the config version is read before `active` (decision 2), and why this change amends "Snapshot unresolved flag reporting" in `evaluate-flags`, which said that an inactive flag is never unresolved.
 
 **Alternatives.** `false` for every return type: a typed string read would then report a type mismatch. The flag's default value: an inactive flag with default `true` would be on.
 
@@ -141,7 +142,7 @@ This covers config version 2 entries. An inactive entry of an unknown config ver
 
 ### 9. The shared cache field `flags_v2`
 
-**Choice.** In data handed to a definition cache provider or another definition store, `flags` keeps config version 1 entries only. Every other entry goes to `flags_v2`, in feed order. A reader loads both and dispatches each entry on its own `filters.version`.
+**Choice.** In data handed to a definition cache provider or another definition store, `flags` keeps config version 1 entries only, by the version rule of decision 2. Every other entry goes to `flags_v2`, in feed order. A reader loads both and dispatches each entry on its own `filters.version`. It reads a `flags_v2` that is `null` as an omitted one, and an empty `flags` next to a non-empty `flags_v2` as a loaded snapshot.
 
 **Why.**
 
@@ -162,6 +163,8 @@ This covers config version 2 entries. An inactive entry of an unknown config ver
 **Choice.** The closed parser covers `filters`. An unknown top-level field, or an unknown entry field outside `filters`, is ignored.
 
 **Why.** Entry fields outside `filters` describe the row, not its rules. Rejecting a flag for one would turn a harmless addition on the server into a fallback in every released SDK. Contract 10.2.0 pins this with the feed entry `future-entry-field`. Its definitions entry schema stays closed, because that schema checks what the flags service sends, not what a reader does with it.
+
+Of the known entry fields, `ensure_experience_continuity` and `bucketing_identifier` do not apply to a config version 2 flag: the flags service evaluates one with the distinct ID alone, and the contract's corpora assume the same. `evaluation_runtime` and `evaluation_contexts` keep their config version 1 meaning.
 
 ## Acceptance features
 

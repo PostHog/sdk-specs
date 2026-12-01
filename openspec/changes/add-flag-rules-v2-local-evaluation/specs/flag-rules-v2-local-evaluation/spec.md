@@ -23,7 +23,7 @@ Why: an SDK without a config version 2 evaluator reads a config version 2 docume
 
 The SDK SHALL read the version 2 feed as it reads the legacy feed: `flags`, `group_type_mapping`, `cohorts`, and the optional `minimal_flag_called_events` and `property_matching_version`. The `flags` list holds config version 1 entries, exactly as the legacy feed carries them, and config version 2 entries, inactive ones included. For a project without config version 2 flags, the flags service answers `v=2` with the legacy body and its ETag. The SDK SHALL load that body as a complete version 2 feed, and its results SHALL NOT change.
 
-The SDK SHALL load every entry it can read. It SHALL NOT reject the feed, or another entry, because one entry is unsupported. It SHALL ignore top-level fields, and entry fields outside `filters`, that it does not know.
+The SDK SHALL load every entry it can read. It SHALL NOT reject the feed, or another entry, because one entry is unsupported. It SHALL ignore top-level fields, and entry fields outside `filters`, that it does not know. The entry fields that describe the row, such as `evaluation_runtime` and `evaluation_contexts`, mean for a config version 2 entry what they mean for a config version 1 entry. `ensure_experience_continuity` and `bucketing_identifier` do not apply to a config version 2 entry (see "Ordered evaluation of config version 2 flags").
 
 #### Scenario: A legacy body is a complete version 2 feed (@server)
 - **GIVEN** a project has only config version 1 flags, and the flags service answers `v=2` with the legacy body
@@ -44,9 +44,9 @@ The SDK SHALL load every entry it can read. It SHALL NOT reject the feed, or ano
 
 ### Requirement: Closed parsing of config version 2 documents
 
-The SDK SHALL read each config version 2 `filters` document with a closed parser. It SHOULD parse a document once, when it loads the definitions, and evaluate the parsed form on each read. The parser SHALL accept exactly the documents that the public rules v2 contract accepts: `contracts/feature_flag_rules_v2/schemas/config.schema.json` in posthog-sdk-test-harness, its literal registry and its semantic constraints. It SHALL mark every other document unsupported, including a document with an unknown return type, rule type, property type, operator, `on_rollout_miss` policy, assignment target or assignment algorithm; a field that a closed object does not define; a missing required field; or a value of the wrong JSON type or outside its range. The parser SHALL ignore the presentation fields that the contract allows and evaluators do not read: a rule's `description` and `metadata`, and a predicate's `label`.
+The SDK SHALL read each config version 2 `filters` document with a closed parser. It SHOULD parse a document once, when it loads the definitions, and evaluate the parsed form on each read. The parser SHALL accept exactly the documents that contract 12.0.0 of the public rules v2 contract accepts, as released in posthog-sdk-test-harness 1.39.0: `contracts/feature_flag_rules_v2/schemas/config.schema.json`, its literal registry and its semantic constraints. A later major version of the contract can change that set, and this spec moves to it only in a change of its own. It SHALL mark every other document unsupported, including a document with an unknown return type, rule type, property type, operator, `on_rollout_miss` policy, assignment target or assignment algorithm; a field that a closed object does not define; a missing required field; or a value of the wrong JSON type or outside its range. The parser SHALL ignore the presentation fields that the contract allows and evaluators do not read: a rule's `description` and `metadata`, and a predicate's `label`.
 
-The parser SHALL accept the `value` of a `person` predicate only in the shape its operator reads, as the contract's config schema defines it since contract 12.0.0. A predicate without an operator, or with a null operator, reads as `exact`.
+The parser SHALL accept the `value` of a `person` predicate only in the shape its operator reads, as the config schema of contract 12.0.0 defines it. A predicate without an operator, or with a null operator, reads as `exact`.
 
 | Operator | Value |
 | --- | --- |
@@ -57,7 +57,7 @@ The parser SHALL accept the `value` of a `person` predicate only in the shape it
 
 A null or missing `value` is invalid for every operator in the table. Any other shape, such as a number for `exact`, a nested list or an object, makes the document unsupported. `is_set` and `is_not_set` ignore the value.
 
-Until the contract defines how to evaluate them, the SDK SHALL also mark unsupported a document that aggregates by group (`aggregation_group_type_index`) or has a predicate of type `group`, `cohort` or `flag`. Such a flag falls back to the flags service.
+Until the contract defines how to evaluate them, the SDK SHALL also mark unsupported a document that aggregates by group (`aggregation_group_type_index`) or has a predicate of type `group`, `cohort` or `flag`. Such a flag falls back to the flags service. The SDK SHALL also mark unsupported a document with a `person` predicate whose operator is `in`, `not_in` or `flag_evaluates_to`, or whose `group_type_index` is not null. The contract's config schema accepts these, but those operators belong to cohort and flag predicates and a person predicate reads no group, so the flags service rejects such a document as malformed.
 
 An unsupported document makes the whole flag unsupported. The SDK SHALL NOT evaluate any rule of it, including a rule that comes before the unsupported part. Other entries of the feed are not affected.
 
@@ -107,18 +107,20 @@ Why: a document written for a newer contract can change the meaning of the rules
 
 ### Requirement: Ordered evaluation of config version 2 flags
 
-The SDK SHALL evaluate a parsed config version 2 flag as the public rules v2 contract defines. Its result SHALL equal the expected value, reason code, rule and variant of every case of the contract's evaluation corpora that the contract's local outcome table (`rules/local_outcomes.json`) marks `conclusive`, and it SHALL return no value for every case that the table marks `inconclusive`.
+The SDK SHALL evaluate a parsed config version 2 flag as contract 12.0.0 of the public rules v2 contract defines. Its result SHALL equal the expected value, reason code, rule and variant of every case of the contract's evaluation corpora that the contract's local outcome table (`rules/local_outcomes.json`) marks `conclusive`, and it SHALL return no value for every case that the table marks `inconclusive`.
 
 Rules are tried in stored order, and the predicates of a rule are checked in stored order. The first predicate that does not match ends that rule, and evaluation moves on to the next rule. The first predicate that the SDK cannot decide ends the whole evaluation as inconclusive. The SDK SHALL NOT skip a rule it cannot decide to try a later rule, because an earlier rule that matches is terminal.
 
 The SDK SHALL evaluate with these inputs:
 
-- the identifier: the distinct ID, as a string;
-- the person properties that the caller supplied, as a partial map. A key that the caller did not supply is unknown, not absent, so no predicate on it can be decided, including `is_not_set`. In an SDK that accepts the known-absence input of `local-feature-flag-evaluator`, a key that the caller lists as known absent cannot be decided either, and the SDK SHALL NOT read a value that the caller also supplied for it. The remote fallback carries the listing, as "Remote fallback carries known-absent keys" in `local-feature-flag-evaluator` defines;
+- the identifier: the distinct ID, as a string. The SDK SHALL ignore the entry's `ensure_experience_continuity` and `bucketing_identifier`, as the flags service does for a config version 2 flag: experience continuity never leaves such a flag unresolved, and a device ID never replaces the distinct ID;
+- the person properties that the caller supplied, as a partial map, with the property `distinct_id` set to the distinct ID when the caller did not supply that key. The flags service and config version 1 local evaluation add it the same way, so a predicate on `distinct_id` is decided locally. A key that the caller did not supply is unknown, not absent, so no predicate on it can be decided, including `is_not_set`. In an SDK that accepts the known-absence input of `local-feature-flag-evaluator`, a key that the caller lists as known absent cannot be decided either, and the SDK SHALL NOT read a value that the caller also supplied for it. The remote fallback carries the listing, as "Remote fallback carries known-absent keys" in `local-feature-flag-evaluator` defines;
 - explicit exact matching when the definitions snapshot's `property_matching_version` is `2`, as "Definition snapshots retain the property matching version" in `flag-definition-loader` defines;
 - UTC as the timezone (see "Dates are read in UTC").
 
 A predicate also cannot be decided when the supplied value is one that the contract's cases mark `invalid_property`, such as `null` for `gt`, or when the SDK cannot reproduce how the flags service reads a value that the contract does not pin, for example a date format that the contract does not list. The SDK SHALL NOT treat such a predicate as a match or as a miss. A supplied value whose result the contract pins keeps that result: a string that is not a date, for a date operator, or not a version, for a semantic-version operator, is a miss (`v2_boolean.property.date_bad_subject`, `v2_boolean.property.semver_bad_subject`).
+
+`regex` and `not_regex` SHALL follow "Regular-expression criteria perform safe case-sensitive search" in `local-feature-flag-evaluator`, because the contract's shared cases do not define the regular-expression dialect or an execution budget: a case-sensitive search of the value's text, an end anchor `$` that does not match before a trailing line feed, and the portable subset outside which the SDK defers the criterion instead of returning its engine's result. Config version 2 differs from that requirement in two ways: a pattern that is not valid ends the evaluation with `invalid_regex` when evaluation reaches the predicate, instead of a miss; and the known-absent rule of that requirement does not apply, because a key listed as known absent cannot be decided here. An invalid pattern, a pattern or a value outside the portable subset, and a regular expression that fails to execute each end the evaluation with the reason `unsupported_definition`. The SDK SHALL NOT throw for any of them, and neither `not_regex` nor the predicate's `negation` turns one into a match.
 
 #### Scenario: A rule that matches before a missing property decides the flag (@server)
 - **GIVEN** the string flag "example-display-key" has three rules in this order: "plan" is "pro" returns "first"; "color" is "blue" returns "second"; everyone returns "third"
@@ -156,7 +158,7 @@ Each local outcome of a config version 2 flag SHALL use a path that the SDK alre
 
 The SDK SHALL NOT turn an inconclusive or unsupported outcome into `false`, the flag's `default_value`, an empty string, an empty object, or the value of a later rule. A failed remote fallback follows the existing rules for a failed remote evaluation, and the SDK SHALL NOT replace it with a local value.
 
-A single read falls back for its own flag. A bulk read and an evaluated snapshot use the single fallback request that `evaluate-flags` and `get-feature-flags` already define, and keep every locally resolved record. "Snapshot unresolved flag reporting" in `evaluate-flags` applies unchanged. The reason reported is the cause that ended the evaluation. The document is parsed before any rule is evaluated, so an unsupported document reports `unsupported_definition` whatever the context.
+A single read falls back for its own flag. A bulk read and an evaluated snapshot use the single fallback request that `evaluate-flags` and `get-feature-flags` already define, and keep every locally resolved record. "Snapshot unresolved flag reporting" in `evaluate-flags` applies, as this change amends it for an inactive flag of an unknown config version and for experience continuity. "Warning for flags local evaluation never resolves" in `evaluate-flags` also applies, with its `evaluation_runtime` exclusion: when definitions load, an active config version 2 entry whose document is unsupported, and an entry of an unknown config version, active or not, warn with `unsupported_definition`. An inactive config version 2 entry never warns. The reason reported is the cause that ended the evaluation. The document is parsed before any rule is evaluated, so an unsupported document reports `unsupported_definition` whatever the context.
 
 #### Scenario: An unsupported flag falls back on its own in auto mode (@server)
 - **GIVEN** the feed holds the supported config version 2 flag "layout-preview" and the unsupported flag "future-rule-type"
@@ -192,7 +194,7 @@ A single read falls back for its own flag. A bulk read and an evaluated snapshot
 
 For a config version 2 entry with `active: false`, the SDK SHALL return a conclusive result before it reads any rule, whether or not the document is supported: the value `null`, the reason code `flag_disabled`, config version 2, and no rule or variant. The result is never inconclusive, never unresolved, and never falls back. Legacy getters render it as `false` with no payload, the result of an inactive config version 1 flag. A typed read, in an SDK that has typed reads, returns the caller's default.
 
-This requirement covers config version 2 entries only. An inactive entry whose `filters.version` is neither absent, 1 nor 2 is unsupported, as `local-feature-flag-evaluator` defines: the SDK cannot know what an unknown config version means, and no local event claims config version 2 for it.
+This requirement covers config version 2 entries only. An inactive entry whose `filters.version` selects neither config version 1 nor config version 2 by the version rule of "The config version selects the evaluator" in `local-feature-flag-evaluator`, such as `3`, `"2"`, `true` or `null`, is unsupported: the SDK cannot know what an unknown config version means, and no local event claims config version 2 for it.
 
 Why: the flags service leaves an inactive flag out of every response, so a fallback can never return a value for it. An inactive flag is off whatever its rules say.
 
@@ -219,7 +221,7 @@ The SDK SHALL hold a conclusive local result as the record that a `/flags?v=4` r
 - `metadata.config_version`: `2`;
 - `metadata.rule_id` and `metadata.rule_type`: the rule that ended the evaluation, for a reason code that names a rule;
 - `metadata.variant_key`: the assigned variant, for `experiment_split` only;
-- `metadata.id`, `metadata.version` and `metadata.has_experiment`: from the definition, read from the definitions snapshot that produced the result.
+- `metadata.id`, `metadata.version` and `metadata.has_experiment`: from the definition, read from the definitions snapshot that produced the result. The definitions entry schema makes `version` optional and nullable and `has_experiment` optional. A field that the definition leaves out, sets to `null` or gives a value of the wrong type is left out of the record, and the record is not failed for it. `$feature_flag_called` then omits that property, as "Flag definition identity on flag-called events" in `feature-flag-called-tracker` defines, and a missing `has_experiment` stays unknown, never `false`, so "Minimal event mode for non-experiment flags" sends the full event.
 
 The record SHALL NOT carry an experiment ID, a holdout ID or an assignment seed, and SHALL NOT be marked `failed`. Legacy getters SHALL render it as they render a `/flags?v=4` record: a boolean as it is, a string as the string, `null` as `false`, and a number or an object as `true`, with the value as its payload, which payload getters return decoded. A change that a caller makes to a returned object SHALL NOT change the definition or a later result.
 
@@ -297,7 +299,7 @@ The flags service reads such values in the project's timezone, and the definitio
 
 ### Requirement: Evidence for the harness capability
 
-An SDK SHALL replay in process, through its config version 2 evaluator, every case of the contract's boolean, value, experiment and local evaluation corpora and its hash vectors, and SHALL check each case against the local outcome that `rules/local_outcomes.json` gives it. The replay evaluates each case with its own context, through a private test seam where the public API cannot pass it: a complete property map, the case's timezone and current time, and the hash that a white-box hash case fixes. The SDK SHALL declare the harness capability `feature_flags_local_evaluation_v2` only in a release that requests `v=2`, and only when that replay and the harness's black-box local evaluation suite pass.
+An SDK SHALL replay in process, through its config version 2 evaluator, every case of the boolean, value, experiment and local evaluation corpora and the hash vectors of contract 12.0.0, and SHALL check each case against the local outcome that `rules/local_outcomes.json` gives it. The replay evaluates each case with its own context, through a private test seam where the public API cannot pass it: a complete property map, the case's timezone and current time, and the hash that a white-box hash case fixes. The SDK SHALL declare the harness capability `feature_flags_local_evaluation_v2` only in a release that requests `v=2`, and only when that replay and the harness's black-box local evaluation suite pass.
 
 #### Scenario: The capability is declared with the version 2 request (@server)
 - **GIVEN** an SDK release that evaluates config version 2 flags but does not yet request `v=2`

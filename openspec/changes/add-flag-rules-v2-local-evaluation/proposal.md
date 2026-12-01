@@ -2,7 +2,7 @@
 
 Flags with config version 2 ("flag rules v2") are built from ordered rules. Today SDKs never evaluate them locally: the definitions feed for local evaluation leaves them out, so a server SDK fetches each one from `/flags` on a single read and leaves it out of bulk and local-only reads.
 
-The definitions endpoint is gaining a second feed, selected by `v=2`, that carries config version 1 and 2 flags side by side ([PostHog/posthog#135503](https://github.com/PostHog/posthog/pull/135503), [PostHog/posthog#135515](https://github.com/PostHog/posthog/pull/135515)). The public rules v2 contract already defines the config schema, the evaluation corpora and the hash vectors (`contracts/feature_flag_rules_v2` in posthog-sdk-test-harness). Contract 10.1.0 added what a local evaluator does with every corpus case, cases for inactive flags and for missing context, and a fixture of a whole mixed feed ([posthog-sdk-test-harness#111](https://github.com/PostHog/posthog-sdk-test-harness/pull/111)). Contract 10.2.0, released in [posthog-sdk-test-harness 1.37.0](https://github.com/PostHog/posthog-sdk-test-harness/releases/tag/1.37.0), adds two feed entries for outcomes this change decides ([posthog-sdk-test-harness#122](https://github.com/PostHog/posthog-sdk-test-harness/pull/122)).
+The definitions endpoint is gaining a second feed, selected by `v=2`, that carries config version 1 and 2 flags side by side ([PostHog/posthog#135503](https://github.com/PostHog/posthog/pull/135503), [PostHog/posthog#135515](https://github.com/PostHog/posthog/pull/135515)). The public rules v2 contract already defines the config schema, the evaluation corpora and the hash vectors (`contracts/feature_flag_rules_v2` in posthog-sdk-test-harness). Contract 10.1.0 added what a local evaluator does with every corpus case, cases for inactive flags and for missing context, and a fixture of a whole mixed feed ([posthog-sdk-test-harness#111](https://github.com/PostHog/posthog-sdk-test-harness/pull/111)). Contract 10.2.0, released in [posthog-sdk-test-harness 1.37.0](https://github.com/PostHog/posthog-sdk-test-harness/releases/tag/1.37.0), adds two feed entries for outcomes this change decides ([posthog-sdk-test-harness#122](https://github.com/PostHog/posthog-sdk-test-harness/pull/122)). Contract 12.0.0, released in [posthog-sdk-test-harness 1.39.0](https://github.com/PostHog/posthog-sdk-test-harness/releases/tag/1.39.0), gives each predicate value the shape its operator reads ([posthog-sdk-test-harness#125](https://github.com/PostHog/posthog-sdk-test-harness/pull/125)). This change points at contract 12.0.0.
 
 No spec says when an SDK may ask for the new feed, what it does with an entry it cannot read, or how a local result reaches the getters and the events. An SDK that gets this wrong returns a wrong value silently: today's evaluators read a config version 2 document as a flag with no conditions and return `false` as a local result, with no fallback.
 
@@ -20,7 +20,8 @@ No spec says when an SDK may ask for the new feed, what it does with an entry it
   - The local result is the record a `/flags?v=4` response carries, so getters, snapshots and both events treat it like a remote record, with `locally_evaluated` true.
   - Dates without an offset, and relative dates, are read in UTC.
   - The harness capability `feature_flags_local_evaluation_v2` is declared only in a release that requests `v=2`, after an in-process corpus replay and the black-box suite pass.
-- `local-feature-flag-evaluator`: `filters.version` selects the evaluator on every path, the flag-dependency path included. A version other than absent, `1` or `2` is unsupported, and a config version 1 flag that depends on a flag of another version is inconclusive.
+- `local-feature-flag-evaluator`: `filters.version` selects the evaluator on every path, the flag-dependency path included, and is read before `active`. A version other than absent, `1` or `2` is unsupported, active or not, and a config version 1 flag that depends on a flag of another version is inconclusive.
+- `evaluate-flags`: an inactive flag of an unknown config version is unresolved with `unsupported_definition`, and a config version 2 flag never has the `experience_continuity` reason.
 - `flag-definition-loader`: the shared definition cache keeps config version 1 entries in `flags` and every other entry in a new field, `flags_v2`, so an older SDK on the same cache never reads a config version 2 document.
 - Acceptance: a new `acceptance/private/flag-rules-v2-local-evaluation.feature` built on the contract's mixed-feed fixture and local cases, with a manual reload that sends a conditional request; the two local scenarios of `experiment-exposure.feature` rewritten with concrete definitions and moved to that feature, whose Background needs no fixture controls; shared-cache scenarios in `flag-definition-loader.feature`.
 
@@ -36,6 +37,7 @@ No breaking change. Config version 1 flags, their evaluator and their events do 
 
 - `local-feature-flag-evaluator`: the config version selects the evaluator on every path, including flag dependencies.
 - `flag-definition-loader`: the `flags_v2` field of shared definition caches.
+- `evaluate-flags`: an inactive flag of an unknown config version is unresolved.
 
 ## Impact
 

@@ -579,6 +579,18 @@ Feature: Local Feature Flag Evaluator
       | 0          | unresolved_dependency |
 
   @server
+  Scenario: A static definition cause in skipped release conditions still outranks a holdout without its identity
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "checkout" uses device-id bucketing and has only person-aggregated conditions
+    And local feature flag "checkout" has holdout id 727 with exclusion percentage 20
+    And local feature flag "checkout" matches person property "plan" with an operator this SDK version does not recognize
+    When local feature flag "checkout" is evaluated without a device id
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "unsupported_definition"
+    And remote evaluation should remain eligible
+
+  @server
   Scenario Outline: Flag dependency filters compare evaluated values
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And local feature flag "checkout" evaluates to <actual>

@@ -8,4 +8,4 @@
 
 ## 2. Follow-up outside this change
 
-- [ ] 2.1 Update posthog-rs, which reads the skipped release conditions for this reason (PostHog/posthog-rs#412).
+- [x] 2.1 Update posthog-rs, which reads the skipped release conditions for this reason (PostHog/posthog-rs#412).

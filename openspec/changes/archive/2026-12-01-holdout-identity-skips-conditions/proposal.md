@@ -15,7 +15,7 @@ Found while reviewing PostHog/posthog-php#337.
 
 ## What Changes
 
-- When a holdout needs a missing identity, the release conditions it skips SHALL NOT contribute unresolved causes. The flag reports `missing_context`, unless a cause from the flag's own definition outranks it (`experience_continuity`, `unsupported_definition`). The SDK SHALL NOT evaluate the skipped conditions, or the flags they depend on, to find a reason.
+- When a holdout needs a missing identity, the release conditions it skips SHALL NOT contribute causes that depend on the call. The flag reports `missing_context`, unless a cause from the flag's own definition outranks it (`experience_continuity`, `unsupported_definition`). Static causes in the skipped conditions, found without evaluating any filter, dependency, or cohort, count as the flag's own definition. The SDK SHALL NOT evaluate the skipped conditions, or the flags they depend on, to find a reason.
 - A spec scenario and an acceptance scenario cover a device-bucketed flag with a 20% holdout, no device id, and a condition that depends on an unresolved flag.
 
 ## Capabilities

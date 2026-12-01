@@ -1,13 +1,13 @@
 ## Why
 
-The send API now takes an optional `headers` object on a code send ([PostHog/posthog#136613](https://github.com/PostHog/posthog/pull/136613)). It accepts only `List-Unsubscribe`, with one https URL, and `List-Unsubscribe-Post`, with `List-Unsubscribe=One-Click`. A caller that sends a mailing from code, such as a subscription report, needs these headers so mail clients can offer one-click unsubscribe. The `emails` spec lists custom headers as not covered, so no SDK has a contract to add them against.
+The send API now takes two optional objects on a code send ([PostHog/posthog#144854](https://github.com/PostHog/posthog/pull/144854), [PostHog/posthog#144855](https://github.com/PostHog/posthog/pull/144855)). `headers` sets up to 8 headers on the email, such as `List-Id`, `List-Unsubscribe` or an `X-` header. `tags` labels the send with names and values that PostHog adds as `$email_tags` to the email's sent, delivered, opened, clicked and bounced events. A caller that sends from code needs both to match what other email APIs offer. The `emails` spec lists neither, so no SDK has a contract to add them against.
 
 ## What Changes
 
-- **Send code form**: takes an optional headers mapping. The SDK checks only that it is a mapping and sends it as given. The server's allowlist decides which names and values it takes, so a new allowed header needs no SDK change. A template send refuses it like the other code-form fields.
-- **Send request**: the code-form body holds `headers` only when the caller passed it.
-- The "Not covered" line, the public surface table and the HTTP mapping table name `headers`. These are outside the requirement delta and are aligned at archive.
-- `acceptance/public/emails.feature`: a scenario that sends both headers and checks the body.
+- **Send code form**: takes an optional headers mapping and an optional tags mapping. The SDK checks only that each is a mapping and sends it as given. The server decides which names and values it takes, so a change to its rules needs no SDK change. A template send refuses both like the other code-form fields.
+- **Send request**: the code-form body holds `headers` and `tags` only when the caller passed them.
+- The "Not covered" line, the public surface table and the HTTP mapping table name `headers` and `tags`. These are outside the requirement delta and are aligned at archive.
+- `acceptance/public/emails.feature`: scenarios that send headers and tags and check the body.
 
 ## Capabilities
 
@@ -21,6 +21,6 @@ _None._
 
 ## Impact
 
-- **posthog-python**: adds `headers` to the code form of `send`.
+- **posthog-python** and **posthog-node**: add `headers` and `tags` to the code form of `send`.
 - **Other server SDKs**: add it on their own schedule.
 - **Client SDKs**: not applicable.

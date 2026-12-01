@@ -1,7 +1,7 @@
 ## 1. Spec delta
 
-- [x] 1.1 Modify **Send code form** in `emails` so the code form takes an optional headers mapping, sent as given, and a template send refuses it
-- [x] 1.2 Modify **Send request** so the code-form body holds `headers` only when the caller passed it
+- [x] 1.1 Modify **Send code form** in `emails` so the code form takes optional headers and tags mappings, sent as given, and a template send refuses them
+- [x] 1.2 Modify **Send request** so the code-form body holds `headers` and `tags` only when the caller passed them
 
 ## 2. Prose alignment (applied at archive, outside the requirement delta)
 
@@ -9,7 +9,7 @@
 
 ## 3. Acceptance feature
 
-- [x] 3.1 Add a code-form send with headers to `acceptance/public/emails.feature`
+- [x] 3.1 Add code-form sends with headers and with tags to `acceptance/public/emails.feature`
 
 ## 4. Validation
 

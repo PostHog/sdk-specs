@@ -8,7 +8,7 @@ A server SDK with local evaluation polls `GET /flags/definitions` (or `/api/feat
 The flags service is adding a second feed for exactly `v=2` ([PostHog/posthog#135503](https://github.com/PostHog/posthog/pull/135503) builds it, [PostHog/posthog#135515](https://github.com/PostHog/posthog/pull/135515) serves it):
 
 - It is the legacy body plus one entry per valid config version 2 flag, inactive ones included, with its own ETag.
-- For a project without config version 2 flags the service answers `v=2` from the legacy entry, so the body and ETag are the ones the SDK gets today.
+- For a project without config version 2 flags the service answers `v=2` from the legacy entry, so the body and ETag are the ones the SDK gets today. It does the same while a project's version 2 entry is missing or cannot be read, and the project's config version 2 flags then have no local definition until a later poll gets the version 2 entry.
 - Every other `v`, a repeated `v` and no `v` keep the legacy feed. A service without the change ignores `v`.
 
 The public rules v2 contract (`contracts/feature_flag_rules_v2` in posthog-sdk-test-harness) defines what an evaluator does. This change reads contract 12.0.0 as released in [posthog-sdk-test-harness 1.39.0](https://github.com/PostHog/posthog-sdk-test-harness/releases/tag/1.39.0). Harness 1.35.0 and 1.36.0 both report contract 10.1.0 with different files, so the harness release is the reference.

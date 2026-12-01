@@ -4,7 +4,7 @@
 
 A server SDK SHALL request local-evaluation definitions with the query parameter `v=2` only when it meets every requirement of this capability, reads `/flags?v=4` records, sends the config version 2 attribution on `$feature_flag_called` (`feature-flag-called-tracker`), and sends `$experiment_exposure` (`experiment-exposure`). Such an SDK SHALL send exactly one `v` parameter, with the value `2`, on every definitions request: the first load, each poll, a manual reload, and a conditional request that carries an ETag. It SHALL keep every other parameter and header of the request as it is, and SHALL NOT offer an option that sends another value or none. An SDK that does not meet these requirements SHALL NOT send a `v` parameter on a definitions request.
 
-The flags service answers exactly `v=2` with the version 2 feed. It answers every other value, a repeated `v` and no `v` with the legacy feed, which leaves config version 2 flags out. A server that does not know the parameter ignores it and answers with the legacy feed. The ETag of a `v=2` response is the validator for the next `v=2` request.
+The flags service answers exactly `v=2` with the version 2 feed, or with the legacy body in the cases that "Loading the version 2 feed" names. It answers every other value, a repeated `v` and no `v` with the legacy feed, which leaves config version 2 flags out. A server that does not know the parameter ignores it and answers with the legacy feed. The ETag of a `v=2` response is the validator for the next `v=2` request.
 
 Why: an SDK without a config version 2 evaluator reads a config version 2 document as a config version 1 flag with no conditions. It returns `false` as a local result, with no remote fallback. Leaving config version 2 flags out of the legacy feed is what protects those SDKs, so only an SDK that can evaluate the flags may ask for them.
 
@@ -22,6 +22,8 @@ Why: an SDK without a config version 2 evaluator reads a config version 2 docume
 ### Requirement: Loading the version 2 feed
 
 The SDK SHALL read the version 2 feed as it reads the legacy feed: `flags`, `group_type_mapping`, `cohorts`, and the optional `minimal_flag_called_events` and `property_matching_version`. The `flags` list holds config version 1 entries, exactly as the legacy feed carries them, and config version 2 entries, inactive ones included. For a project without config version 2 flags, the flags service answers `v=2` with the legacy body and its ETag. The SDK SHALL load that body as a complete version 2 feed, and its results SHALL NOT change.
+
+The flags service also answers `v=2` with the legacy body and its ETag while a project's version 2 entry is missing or cannot be read, for a project with config version 2 flags too. The SDK loads that body the same way. The project's config version 2 flags then have no local definition until a later response carries them, as for a key the feed leaves out.
 
 The SDK does not read the optional team setting `null_counts_as_not_set` yet, as config version 1 local evaluation does not read it today. It ignores the field like any other unknown top-level field, and a JSON `null` that the caller supplies is a present value: `is_set` matches it and `is_not_set` does not. A later change specifies the setting for both config versions together.
 

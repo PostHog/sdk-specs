@@ -17,12 +17,12 @@ change records what they shipped rather than deciding anything new.
   ID (unchanged), or content the caller's code rendered, named by a template key.
 - **Code form fields**: required `templateKey` / `template_key` and `subject`, with `html`, `text`
   or both; optional `from` / `from_`, `replyTo` / `reply_to`, and `captureEngagement` /
-  `capture_engagement` (default true). The shared `to`, `distinctId`, `idempotencyKey` and
+  `capture_engagement` (deprecated in favor of `tracking`; left out when unset). The shared `to`, `distinctId`, `idempotencyKey` and
   `maxRetries` apply to both forms.
 - **One form per call**: a call that sets neither form field, both, or a field belonging to the
   other form is refused before any request.
 - **Send request**: the code form posts a flat body with `template_key`, `subject`, `html` and/or
-  `text`, `to`, `capture_engagement`, and `from`, `reply_to` and `distinct_id` only when the
+  `text`, `to`, and `capture_engagement`, `from`, `reply_to` and `distinct_id` only when the
   caller passed them. An empty reply-to list is left out; a single string becomes a one-item list.
 - **Migration header**: a client-level migrated-from option adds `X-PostHog-Migrated-From` to
   every email request.

@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Send one transactional email, such as a password reset or a receipt, from a transactional template in PostHog to one recipient, now or at a scheduled time on PostHog Cloud, or to each of up to 100 recipients in one batch, and read each email's delivery status by its message ID. Every attempt of one call uses the same idempotency key, one per recipient in a batch, so PostHog can deduplicate retries, and an error keeps PostHog's stable code.
+Send one transactional email, such as a password reset or a receipt, to one recipient — from a transactional template in PostHog, or from content the caller's code rendered — now or at a scheduled time on PostHog Cloud, or send a template's email to each of up to 100 recipients in one batch, and read each email's delivery status by its message ID. Every attempt of one call uses the same idempotency key, one per recipient in a batch, so PostHog can deduplicate retries, and an error keeps PostHog's stable code.
 
 ## Applicability
 
 Server SDKs only. Every operation needs a secret key (a project secret API key), which must never reach a client. The reference surfaces are `posthog.emails` in posthog-node and `client.emails`, `Emails` and `AsyncEmails` in posthog-python's `posthog.emails`. Other SDKs can use native names, async conventions, and error channels, as the requirements allow.
 
-Not covered: the code-content form (subject and body in the call), for a send or a batch, and the `capture_engagement` send option, which the send API does not accept yet. Cancelling, moving or listing scheduled emails is not covered either: PostHog doesn't offer it.
+Not covered: local templates (template data on a code send, the content hash, the upload by key), `cc`, `bcc`, attachments, the `tracking` and `sensitive` options, and the code form on `batch`. A later change specifies each. Cancelling, moving or listing scheduled emails is not covered either: PostHog doesn't offer it.
 
 ## Public surface
 
@@ -16,7 +16,8 @@ Names below use posthog-node spelling, then posthog-python spelling.
 
 | Operation | Inputs and defaults | Result |
 |---|---|---|
-| `send` | Required `to`, `templateId` / `template_id`; optional `templateData` / `template_data`, `distinctId` / `distinct_id`, `idempotencyKey` / `idempotency_key` (default: a UUID v4 for the call), `maxRetries` (default: the client's), `scheduledAt` / `scheduled_at` | Send result: `id`, `replayed`, `warnings`, and for a scheduled send the confirmed scheduled time, or none when the email goes out now |
+| `send`, template form | Required `to`, `templateId` / `template_id`; optional `templateData` / `template_data`, `distinctId` / `distinct_id`, `idempotencyKey` / `idempotency_key` (default: a UUID v4 for the call), `maxRetries` (default: the client's), `scheduledAt` / `scheduled_at` | Send result: `id`, `replayed`, `warnings`, and for a scheduled send the confirmed scheduled time, or none when the email goes out now |
+| `send`, code form | Required `to`, `templateKey` / `template_key`, `subject`, and `html`, `text` or both; optional `from` / `from_`, `replyTo` / `reply_to`, `captureEngagement` / `capture_engagement` (deprecated), `headers`, `tags`, plus the same `distinctId`, `idempotencyKey`, `maxRetries` and `scheduledAt` | Send result: `id`, `replayed`, `warnings`, and for a scheduled send the confirmed scheduled time, or none when the email goes out now |
 | `batch` | Required `templateId` / `template_id` and 1 to 100 `recipients`, each with required `to` and optional `distinctId` / `distinct_id`, `templateData` / `template_data` and `idempotencyKey` / `idempotency_key` (default: a UUID v4 for the recipient); optional shared `templateData` / `template_data`, `maxRetries` (default: the client's) | Batch result: one result per recipient, in order, with its position, `to`, idempotency key, status (`queued`, `failed` or `unconfirmed`), message ID, `replayed` and error; and `warnings` |
 | `get` | Message ID from a send or batch result | Status record: `id`, `status`, `createdAt` / `created_at`, `statusAt` / `status_at`, `reason` |
 
@@ -26,13 +27,15 @@ Names below use posthog-node spelling, then posthog-python spelling.
 | App host | `appHost` | `app_host` | derived from a PostHog Cloud host |
 | Request timeout | `emailRequestTimeoutMs` | `email_request_timeout_seconds` | 15 seconds |
 | Maximum retries | `emailRequestMaxRetries` | `email_request_max_retries` | 2 |
+| Migrated from | `migratedFrom` | `migrated_from` | none |
 
 ## HTTP mapping
 
 | Operation | Request | Success |
 |---|---|---|
-| `send` | `POST {app host}/api/messaging/send/email/` with `{"template_id", "to", "message_data", "distinct_id"}` | `2xx` with `{"message_id", "replayed", "warnings"}` |
-| `send` with a scheduled time | The same, with `"scheduled_at"` in UTC to the millisecond | `202` with `"status": "scheduled"` and the time, or `"status": "queued"` and `"scheduled_at": null` when the time had passed |
+| `send`, template form | `POST {app host}/api/messaging/send/email/` with `{"template_id", "to", "message_data", "distinct_id"}` | `2xx` with `{"message_id", "replayed", "warnings"}` |
+| `send`, code form | the same route, with `{"template_key", "subject", "html" and/or "text", "to", "capture_engagement", "from", "reply_to", "headers", "tags", "distinct_id"}` | `2xx` with `{"message_id", "replayed", "warnings"}` |
+| `send` with a scheduled time | Either form, with `"scheduled_at"` in UTC to the millisecond | `202` with `"status": "scheduled"` and the time, or `"status": "queued"` and `"scheduled_at": null` when the time had passed |
 | `batch` | `POST {app host}/api/messaging/send/email_batch/` with `{"template_id", "message_data", "recipients": [{"to", "idempotency_key", "distinct_id", "message_data"}]}`, and no `Idempotency-Key` header | `200` with `{"results": [{"message_id", "status", "replayed"} or {"message_id", "error": {"code", "detail", "status", "retryable"}}], "warnings"}` |
 | `get` | `GET {app host}/api/messaging/emails/{message_id}/` | `200` with `{"id", "status", "created_at", "status_at", "reason"}` |
 
@@ -80,12 +83,17 @@ How a batch's request fails as a whole. A recipient is Failed when PostHog didn'
 
 ### Requirement: Public surface
 
-A server SDK SHALL expose transactional email on its client as `emails`, with three operations: `send`, which queues or schedules one email from a transactional template, `batch`, which sends one email from a transactional template to each of up to 100 recipients, and `get`, which reads the status of an email that `send` or `batch` queued. An SDK MAY also offer a standalone emails client that does not capture events.
+A server SDK SHALL expose transactional email on its client as `emails`, with three operations: `send`, which queues or schedules one email, `batch`, which sends one email from a transactional template to each of up to 100 recipients, and `get`, which reads the status of an email that `send` or `batch` queued. `send` SHALL take two forms on one call: the template form, which names a transactional template made in PostHog by its ID, and the code form, which carries content the caller's code rendered. An SDK MAY also offer a standalone emails client that does not capture events.
 
 #### Scenario: The client exposes send, batch and get
 - **GIVEN** a server SDK client created with a secret key
 - **WHEN** the caller reads `emails` on the client
 - **THEN** it offers `send`, `batch` and `get`
+
+#### Scenario: One send takes either form
+- **GIVEN** a server SDK client created with a secret key
+- **WHEN** the caller reads `send`
+- **THEN** it accepts a template ID, and it accepts a template key with a subject and content
 
 ### Requirement: Email options
 
@@ -111,6 +119,15 @@ The SDK SHALL authenticate every email request with the client's trimmed secret 
 - **THEN** the SDK reports the error code `missing_secret_key`
 - **AND** no request is made
 
+### Requirement: Migration header
+
+The client SHALL take an optional migrated-from option naming the email provider the caller moved from. When it is set, the SDK SHALL add `X-PostHog-Migrated-From` with that value to every email request, both sends and status reads. When it is not set, the SDK SHALL NOT send the header.
+
+#### Scenario: The migration header rides every email request
+- **GIVEN** a client whose migrated-from option is `resend`
+- **WHEN** the caller sends an email and then reads its status
+- **THEN** both requests carry `X-PostHog-Migrated-From: resend`
+
 ### Requirement: App host
 
 The SDK SHALL send email requests to the PostHog app host, not the ingestion host. A caller-set app host SHALL win, except that a PostHog Cloud host maps to its region's app host. Without one, `us.i.posthog.com`, `us.posthog.com` and `app.posthog.com` SHALL map to `https://us.posthog.com`, and `eu.i.posthog.com` and `eu.posthog.com` SHALL map to `https://eu.posthog.com`.
@@ -132,12 +149,40 @@ For a client host that is not PostHog Cloud and no caller-set app host, the SDK 
 
 ### Requirement: Send request
 
-`send` SHALL send `POST {app host}/api/messaging/send/email/` with a JSON body holding `template_id` (the template ID in lowercase), `to`, `message_data` (the template data, or an empty object), and `distinct_id` only when the caller passed a distinct ID. The path SHALL NOT name a project; PostHog takes the project from the secret key.
+`send` SHALL send `POST {app host}/api/messaging/send/email/` with a flat JSON body whose fields follow the form the caller chose. The path SHALL NOT name a project; PostHog takes the project from the secret key.
+
+The template form SHALL hold `template_id` (the template ID in lowercase), `to`, `message_data` (the template data, or an empty object), and `distinct_id` only when the caller passed a distinct ID.
+
+The code form SHALL hold `template_key`, `subject`, `to`, and `html`, `text` or both. It SHALL hold `capture_engagement`, `from`, `reply_to`, `headers`, `tags` and `distinct_id` only when the caller passed them. A reply-to given as one address SHALL be sent as a one-item list. An empty reply-to list, and an empty or unset headers or tags mapping, SHALL be left out of the body.
 
 #### Scenario: The template and its data reach the send route
 - **WHEN** the caller sends to `user@example.com` with template ID `0190F6D2-7C1E-7B3A-9F5E-1C2D3E4F5A6B`, template data `{"name": "Ada"}` and distinct ID `user_123`
 - **THEN** the request is `POST {app host}/api/messaging/send/email/`
 - **AND** the body is `{"template_id": "0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b", "to": "user@example.com", "message_data": {"name": "Ada"}, "distinct_id": "user_123"}`
+
+#### Scenario: Rendered content reaches the same send route
+- **WHEN** the caller sends to `user@example.com` with template key `password-reset`, subject `Reset your password`, HTML `<p>Hi</p>` and distinct ID `user_123`
+- **THEN** the body is `{"template_key": "password-reset", "subject": "Reset your password", "html": "<p>Hi</p>", "to": "user@example.com", "distinct_id": "user_123"}`
+
+#### Scenario: One reply-to address is sent as a list
+- **WHEN** the caller sends a code-form email with reply-to `support@example.com`
+- **THEN** the body holds `"reply_to": ["support@example.com"]`
+
+#### Scenario: An empty reply-to list is left out
+- **WHEN** the caller sends a code-form email with an empty reply-to list
+- **THEN** the body has no `reply_to`
+
+#### Scenario: Empty headers are left out
+- **WHEN** the caller sends a code-form email with headers `{}`
+- **THEN** the body has no `headers`
+
+#### Scenario: Headers reach the body as given
+- **WHEN** the caller sends a code-form email with headers `{"X-Entity-Ref-ID": "order-1234"}`
+- **THEN** the body holds `"headers": {"X-Entity-Ref-ID": "order-1234"}`
+
+#### Scenario: Tags reach the body as given
+- **WHEN** the caller sends a code-form email with tags `{"plan": "pro", "flow": "order-shipped"}`
+- **THEN** the body holds `"tags": {"plan": "pro", "flow": "order-shipped"}`
 
 ### Requirement: Send request headers
 
@@ -148,12 +193,65 @@ A send SHALL carry `Content-Type: application/json`, `Accept: application/json`,
 - **WHEN** the caller sends an email without a distinct ID
 - **THEN** the body has no `distinct_id`
 
+### Requirement: Send code form
+
+The code form SHALL take a required template key and subject, with `html`, `text` or both, and SHALL take an optional sender address, an optional reply-to of one address or a list of addresses, an optional capture-engagement flag, deprecated in favor of the `tracking` option, which PostHog treats as on when left out, optional email headers, a mapping of header names to string values that PostHog puts on the email itself, not on the HTTP request, and optional tags, a mapping of tag names to string values that PostHog adds to the email's events. The template key names the email so PostHog can group its metrics, logs and status under it; it is not a template stored in PostHog. PostHog sends the content as given and does not store it.
+
+The SDK SHALL check only that headers and tags are each a mapping, and SHALL send them as given. PostHog decides which header names, tag names and values a send takes, and refuses the rest, so the SDK SHALL NOT check them.
+
+The shared send inputs (the recipient, the distinct ID, the idempotency key and the per-send retry limit) apply to both forms.
+
+One call SHALL carry exactly one form. The SDK SHALL refuse, before any request, a call that names neither form, a call that names both, and a call that sets a field belonging to the other form, such as template data on a code send or a subject on a template send. Capture engagement belongs to the code form only: a template made in PostHog follows the project's engagement setting.
+
+#### Scenario: An unset capture engagement is left out
+- **WHEN** the caller sends a code-form email without a capture-engagement value
+- **THEN** the body has no `capture_engagement`
+
+#### Scenario: A call that names both forms sends nothing
+- **WHEN** the caller sends an email with both a template ID and a template key
+- **THEN** the SDK reports an argument error
+- **AND** no request is made
+
+#### Scenario: A template send refuses a code-form field
+- **WHEN** the caller sends an email with a template ID and a subject
+- **THEN** the SDK reports an argument error
+- **AND** no request is made
+
+#### Scenario: A template send refuses headers
+- **WHEN** the caller sends an email with a template ID and headers
+- **THEN** the SDK reports an argument error
+- **AND** no request is made
+
+#### Scenario: A template send refuses tags
+- **WHEN** the caller sends an email with a template ID and tags
+- **THEN** the SDK reports an argument error
+- **AND** no request is made
+
+#### Scenario: Headers that are not a mapping send nothing
+- **WHEN** the caller sends a code-form email with headers `X-Entity-Ref-ID: order-1234` as a string
+- **THEN** the SDK reports an argument error
+- **AND** no request is made
+
+#### Scenario: Tags that are not a mapping send nothing
+- **WHEN** the caller sends a code-form email with tags `plan=pro` as a string
+- **THEN** the SDK reports an argument error
+- **AND** no request is made
+
 ### Requirement: Argument checks
 
-Before any request, the SDK SHALL check that `to` is one nonempty string, the template ID is a UUID, template data is a mapping, a distinct ID is a nonempty string, an idempotency key is 1 to 255 visible ASCII characters, and a retry limit is a nonnegative integer. A failed check SHALL send no request.
+Before any request, the SDK SHALL check that `to` is one nonempty string, a distinct ID is a nonempty string, an idempotency key is 1 to 255 visible ASCII characters, and a retry limit is a nonnegative integer.
+
+For the template form it SHALL check that the template ID is a UUID and template data is a mapping. For the code form it SHALL check that the template key is 1 to 400 characters of letters, digits, hyphens and underscores, that a subject is present, that at least one of `html` and `text` is present and each given one is a string, and that a capture-engagement value is a boolean.
+
+A failed check SHALL send no request.
 
 #### Scenario: A template ID that is not a UUID sends nothing
 - **WHEN** the caller sends an email with template ID `welcome`
+- **THEN** the SDK reports an argument error
+- **AND** no request is made
+
+#### Scenario: A code-form send without content sends nothing
+- **WHEN** the caller sends an email with template key `password-reset` and a subject, and neither HTML nor text
 - **THEN** the SDK reports an argument error
 - **AND** no request is made
 
@@ -293,7 +391,7 @@ After the client shuts down, it SHALL send no email request and SHALL report the
 
 ### Requirement: Scheduled send request
 
-`send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.
+`send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, in either form, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.
 
 #### Scenario: A scheduled time rounds up to the next millisecond
 - **WHEN** the caller sends an email with scheduled time `2026-11-20T09:00:00.000400Z`
@@ -302,6 +400,10 @@ After the client shuts down, it SHALL send no email request and SHALL report the
 #### Scenario: A time with an offset is sent in UTC
 - **WHEN** the caller sends an email with scheduled time `2026-11-20T10:00:00+01:00`
 - **THEN** the body has `"scheduled_at": "2026-11-20T09:00:00.000Z"`
+
+#### Scenario: A code-form send takes a scheduled time
+- **WHEN** the caller sends to `user@example.com` with template key `password-reset`, subject `Reset your password`, HTML `<p>Hi</p>` and scheduled time `2026-11-20T09:00:00Z`
+- **THEN** the body is `{"template_key": "password-reset", "subject": "Reset your password", "html": "<p>Hi</p>", "to": "user@example.com", "scheduled_at": "2026-11-20T09:00:00.000Z"}`
 
 #### Scenario: A time without an offset sends nothing
 - **WHEN** the caller sends an email with scheduled time `2026-11-20T09:00:00`

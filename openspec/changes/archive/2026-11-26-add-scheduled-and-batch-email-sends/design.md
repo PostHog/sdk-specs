@@ -15,7 +15,7 @@ The reference implementations are posthog-rs and posthog-node. Where they differ
 
 - Cancelling, moving or listing scheduled emails. PostHog doesn't offer them.
 - Scheduling a batch. PostHog refuses `scheduled_at` on a batch.
-- The code-content form (`template_key` with `subject` and a body), for a single send or a batch, as before.
+- The code form (`template_key` with `subject` and a body) on a batch. A later change specifies it. A code-form send takes a scheduled time as a template send does.
 - Reading a recipient's status by its idempotency key. The SDKs read status by message ID only.
 
 ## Decisions

@@ -2,18 +2,23 @@
 
 ### Requirement: Public surface
 
-A server SDK SHALL expose transactional email on its client as `emails`, with three operations: `send`, which queues or schedules one email from a transactional template, `batch`, which sends one email from a transactional template to each of up to 100 recipients, and `get`, which reads the status of an email that `send` or `batch` queued. An SDK MAY also offer a standalone emails client that does not capture events.
+A server SDK SHALL expose transactional email on its client as `emails`, with three operations: `send`, which queues or schedules one email, `batch`, which sends one email from a transactional template to each of up to 100 recipients, and `get`, which reads the status of an email that `send` or `batch` queued. `send` SHALL take two forms on one call: the template form, which names a transactional template made in PostHog by its ID, and the code form, which carries content the caller's code rendered. An SDK MAY also offer a standalone emails client that does not capture events.
 
 #### Scenario: The client exposes send, batch and get
 - **GIVEN** a server SDK client created with a secret key
 - **WHEN** the caller reads `emails` on the client
 - **THEN** it offers `send`, `batch` and `get`
 
+#### Scenario: One send takes either form
+- **GIVEN** a server SDK client created with a secret key
+- **WHEN** the caller reads `send`
+- **THEN** it accepts a template ID, and it accepts a template key with a subject and content
+
 ## ADDED Requirements
 
 ### Requirement: Scheduled send request
 
-`send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.
+`send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, in either form, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.
 
 #### Scenario: A scheduled time rounds up to the next millisecond
 - **WHEN** the caller sends an email with scheduled time `2026-11-20T09:00:00.000400Z`
@@ -22,6 +27,10 @@ A server SDK SHALL expose transactional email on its client as `emails`, with th
 #### Scenario: A time with an offset is sent in UTC
 - **WHEN** the caller sends an email with scheduled time `2026-11-20T10:00:00+01:00`
 - **THEN** the body has `"scheduled_at": "2026-11-20T09:00:00.000Z"`
+
+#### Scenario: A code-form send takes a scheduled time
+- **WHEN** the caller sends to `user@example.com` with template key `password-reset`, subject `Reset your password`, HTML `<p>Hi</p>` and scheduled time `2026-11-20T09:00:00Z`
+- **THEN** the body is `{"template_key": "password-reset", "subject": "Reset your password", "html": "<p>Hi</p>", "to": "user@example.com", "scheduled_at": "2026-11-20T09:00:00.000Z"}`
 
 #### Scenario: A time without an offset sends nothing
 - **WHEN** the caller sends an email with scheduled time `2026-11-20T09:00:00`

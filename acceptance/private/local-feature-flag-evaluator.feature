@@ -560,6 +560,37 @@ Feature: Local Feature Flag Evaluator
     And remote evaluation should remain eligible
 
   @server
+  Scenario Outline: Skipped release conditions don't contribute causes to a holdout without its identity
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "checkout" uses device-id bucketing and has only person-aggregated conditions
+    And local feature flag "checkout" has holdout id 727 with exclusion percentage <percentage>
+    And local feature flag "checkout" requires flag "parent" to evaluate to true
+    And local feature flag "parent" has experience continuity enabled
+    When local feature flag "checkout" is evaluated without a device id
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "<reason>"
+    And remote evaluation should remain eligible
+
+    # A 0% holdout needs no device id, so the release conditions run and the dependency is unresolved.
+    Examples:
+      | percentage | reason                |
+      | 20         | missing_context       |
+      | 0          | unresolved_dependency |
+
+  @server
+  Scenario: A static definition cause in skipped release conditions still outranks a holdout without its identity
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "checkout" uses device-id bucketing and has only person-aggregated conditions
+    And local feature flag "checkout" has holdout id 727 with exclusion percentage 20
+    And local feature flag "checkout" matches person property "plan" with an operator this SDK version does not recognize
+    When local feature flag "checkout" is evaluated without a device id
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "unsupported_definition"
+    And remote evaluation should remain eligible
+
+  @server
   Scenario Outline: Flag dependency filters compare evaluated values
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And local feature flag "checkout" evaluates to <actual>

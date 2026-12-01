@@ -29,7 +29,8 @@ Source: PostHog/posthog-js branch `chore/rn-v5` (the 5.0 changeset `.changeset/r
   `""` flags out of `$active_feature_flags`.
 - `flush`: React Native 5.0 `flush()` resolves when a send fails.
 - `setup`: React Native 5.0 removes the `PostHogProvider` `apiKey` alias.
-- `capture-ai`: allowed variation for a client SDK whose storage backends can't hold large events;
+- `capture-ai`: allowed variation for a client SDK that has no file location it controls for the AI
+  queue;
   React Native 5.0 keeps the AI queue on disk only with Expo's file system.
 
 4.x behavior stays recorded next to each 5.0 row.
@@ -55,4 +56,4 @@ Surface rows and non-requirement prose in `reload-feature-flags`, `get-feature-f
 ## Impact
 
 - **posthog-react-native 5.0**: matches. This should merge when 5.0 is released.
-- Other SDKs: unaffected. No scenario changes.
+- Other SDKs: no SDK has to change. No scenario changes.

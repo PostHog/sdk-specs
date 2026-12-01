@@ -752,9 +752,14 @@ The SDK SHALL advertise each of these arguments that is enabled on every tool in
 the registered tool unchanged: `context` (the agent's reason for the call), `llm_model` (the agent's
 model), and `conversation_id`. The SDK SHALL:
 
-- leave `conversation_id`, and the `_mcp_instructions` output-schema declaration of "Conversation
-  anchoring", out of a listing requested by a handle-free client (see "Client conversation ids"). That
-  client names the conversation in `_meta`, so the argument would only add a second, weaker grouping key;
+- leave `conversation_id` out of a listing requested by a handle-free client (see "Client conversation
+  ids"). That client names the conversation in `_meta`, so the argument would only add a second, weaker
+  grouping key. The SDK SHOULD also leave out the `_mcp_instructions` output-schema declaration of
+  "Conversation anchoring", but MAY keep it where the MCP framework validates every client's result
+  against the tool schema of the latest listing, whichever client requested it: there, a handle-free
+  listing without the declaration would fail the next client's result that mirrors its handle. The
+  property is optional, and the SDK SHALL NOT write `_mcp_instructions` into `structuredContent` for a
+  handle-free client;
 
 - mark `context` required where it removes it before the MCP framework validates arguments, because
   models fill required arguments, and optional otherwise, so no call is rejected for omitting it.

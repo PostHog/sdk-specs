@@ -23,7 +23,7 @@ alike. It does not cover LLM analytics (tokens, cost, prompts), which belong to 
 | posthog-python | `posthog.mcp` (inside `posthog`) |
 | posthog-go | `posthogmcp` (manual API), `posthogmcpsdk` (go-sdk adapter), `posthogmcpgo` (mcp-go adapter) |
 | posthog-rs | `posthog::mcp` (inside `posthog`, feature `mcp`, rmcp adapter) |
-| posthog-ruby | not yet |
+| posthog-ruby | `PostHog::MCP` (inside `posthog-ruby`, `mcp` gem adapter) |
 
 ## Public signatures
 
@@ -52,8 +52,8 @@ documented in its README.
   Credentials, cookies, and client addresses are never transport sessions. A long-lived HTTP server
   without session ids has none: one process there serves every client.
 - **Client conversation id**: a value an MCP client sends in a tool call's `_meta` to name the
-  conversation, under its own key in the table of "Session identity", from a request that table
-  recognizes as that client.
+  conversation, under its row's key in the table of "Client conversation ids", from a request that
+  row recognizes.
 - **Conversation handle**: a UUIDv7 the SDK returns to the agent and the agent echoes as the
   `conversation_id` argument, the only grouping the SDK itself can give a stateless HTTP request.
 - **Final outcome**: the result or error that ends a tool call, as opposed to an `input_required`
@@ -69,19 +69,22 @@ table is the one place defaults are stated.
 | context (intent) | on | Injects the `context` argument and captures `$mcp_intent`; description configurable |
 | model capture | on | Reads the model from request metadata, or injects an `llm_model` argument for the agent to self-report |
 | intent fallback | none | Server callback that supplies intent when the agent does not (`$mcp_intent_source: "inferred"`) |
-| conversation anchoring | on | Injects `conversation_id`, mints handles, and derives `$session_id` from them; a handle-free client's listing gets no `conversation_id` and its calls get no minted handle (see "Session identity") |
+| conversation anchoring | on | Injects `conversation_id`, mints handles, and derives `$session_id` from them (see "Conversation anchoring") |
 | identify | none | Resolves `distinct_id`, `$set`, and `$groups` per request |
+| session resolver | none | Server callback that returns each request's session, ahead of every other source (see "Session identity") |
 | exception autocapture | on | Emits `$exception` next to failed calls |
 | error classifier | none | Server callback that, for a failed tool call, returns an explicit error type, whether the failure is expected, both, or nothing |
-| initialize event | on | Sends `$mcp_initialize` for each legacy `initialize`; off sends none and changes nothing else |
-| tools list event | on | Sends `$mcp_tools_list` for each `tools/list`; off sends none and changes nothing else |
+| initialize event | on | Sends `$mcp_initialize` for each legacy `initialize` (see "Optional events") |
+| tools list event | on | Sends `$mcp_tools_list` for each `tools/list` (see "Optional events") |
 | parameter capture | on | Sends `$mcp_parameters` |
 | response capture | on | Sends `$mcp_response` on `$mcp_tool_call`, including successful calls, where a wrong or empty result is the failure no error flag shows |
-| error message capture | on | Sends a failed call's text as `$mcp_error_message` and the `$exception` value; off sends `Tool <name> returned an error` in both and changes nothing else |
+| error message capture | on | Sends a failed call's text as `$mcp_error_message` and the `$exception` value (see "Failure capture") |
 | before-send hook | none | Modifies or drops each MCP event before capture |
+| event properties | none | Server callback given the request; properties for every MCP event of that request (see "Host properties") |
+| result properties | none | Server callback given the tool name, the request, and the result; properties for that `$mcp_tool_call` (see "Host properties") |
 | event options | none | Capture v1: event options for each request's events, from a callback given the request (see "Event options") |
-| missing-capability tool | off | Adds a virtual tool that emits `$mcp_missing_capability` |
-| feedback tool | off | Adds a virtual tool that emits `$mcp_feedback`; the host may declare extra report arguments and a handler for reports |
+| missing-capability tool | off | Adds a virtual tool that emits `$mcp_missing_capability` (see "Virtual tools") |
+| feedback tool | off | Adds a virtual tool that emits `$mcp_feedback`; the host may declare extra report arguments and a handler for reports (see "Virtual tools") |
 | server build | none | Sends `$mcp_server_build` |
 | input key recording | declared names only | Which argument names `$mcp_input_keys` records |
 | input aliases | none | Per tool, the other names the server accepts for an argument, for `$mcp_input_keys` and `$mcp_input_aliases_used` |
@@ -108,7 +111,7 @@ means set whenever the SDK can determine the value. Events: "call" is `$mcp_tool
 | `$mcp_intent` | call, report | non-empty string, at most 2,048 characters | known |
 | `$mcp_intent_source` | call, report | `"context_parameter"`, `"inferred"`, or `"client_metadata"` | with `$mcp_intent` |
 | `$mcp_conversation_id` | call, report, `$exception`, `$mcp_input_required`, `$mcp_unknown_tool` | lowercase UUIDv7 | known, except on a call with a client conversation id |
-| `$mcp_session_source` | all | `"client_metadata"`, `"conversation"`, `"transport"`, or `"generated"` | should, from automatic instrumentation |
+| `$mcp_session_source` | all | `"host"`, `"client_metadata"`, `"conversation"`, `"transport"`, or `"generated"` | should, from automatic instrumentation |
 | `$mcp_error_type` | failed call | string, low cardinality, at most 256 characters | failed calls |
 | `$mcp_error_message` | failed call | string, at most 2,048 characters | failed calls |
 | `$mcp_error_status` | failed call | JSON number, an integer HTTP status code from 100 to 599 | may |
@@ -130,13 +133,15 @@ means set whenever the SDK can determine the value. Events: "call" is `$mcp_tool
 
 Length limits count characters, keep the start of the string, include any truncation marker, and apply
 before the byte bound of "Event size bounds".
+
 ## Requirements
+
 ### Requirement: Observer-only instrumentation
 
 An SDK SHALL let a server be instrumented with one call taking the MCP server and a configured PostHog
 client. Instrumentation SHALL NOT change what the server returns, apart from the injected arguments of
-"Arguments the SDK injects", the conversation handle and session token of "Session identity", and the
-virtual tools of "Optional events". A failure inside instrumentation (an exception, a panic, a
+"Arguments the SDK injects", the conversation handle of "Conversation anchoring", the session token of
+"Session identity", and the virtual tools of "Virtual tools". A failure inside instrumentation (an exception, a panic, a
 serialization error, an unreachable PostHog endpoint) SHALL NOT change the response or reach the tool
 handler or the MCP client.
 
@@ -148,11 +153,42 @@ many conversations does not grow without limit. On a server that lives for a sin
 SHALL let the host flush without delaying the response (for example through the platform's wait-until
 hook).
 
+Flushing means every event captured so far is sent, including events still being sanitized or passed
+through the before-send hook when the host asks:
+
+- Automatic instrumentation SHALL give the host a `flush()`, following platform idiom: on the handle
+  it returns, or on the analytics object the host passes in where it returns none. It SHALL wait until
+  every capture started before the call has been handed to the PostHog client or dropped, then flush
+  the PostHog client. Captures that start while it waits belong to the next call, so steady traffic on
+  a shared server cannot hold it open. `flush()` SHALL NOT raise or reject: a failed client flush is
+  logged. Without a working client it completes at once.
+- Where the SDK's PostHog client is itself the MCP wrapper (such as posthog-js's `PostHogMCP`), that
+  client's flush and shutdown SHALL first wait for its pending MCP captures the same way.
+- Flushing SHOULD be bounded by a deadline where the language makes that natural (a timeout argument,
+  a context, a cancellable future). Elsewhere the platform's wait-until limit bounds it.
+
+An SDK whose capture is synchronous already has nothing pending, so flushing the client satisfies the
+wait. In scenarios, "the SDK is flushed" means this flush.
+
 #### Scenario: A tool result reaches the client unchanged
 - **GIVEN** an MCP server instrumented by the SDK with conversation anchoring disabled and a tool "search_docs" that returns the text "Found 3 results"
 - **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags"}`
 - **THEN** the client should receive a result whose content is exactly one text block "Found 3 results"
 - **AND** the result should not be marked as an error
+
+#### Scenario: Instrumentation's flush right after a call sends that call
+- **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs"
+- **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags"}`
+- **AND** the host calls instrumentation's `flush()` as soon as the client receives the result
+- **THEN** by the time `flush()` completes, exactly one event named "$mcp_tool_call" should be sent
+- **AND** its property "$mcp_tool_name" should be the string "search_docs"
+
+#### Scenario: A client wrapper's shutdown right after a call sends that call
+- **GIVEN** an SDK client that is itself the MCP wrapper
+- **WHEN** the host records a call to tool "search_docs" through it
+- **AND** the host shuts the client down right after
+- **THEN** by the time shutdown completes, exactly one event named "$mcp_tool_call" should be sent
+- **AND** its property "$mcp_tool_name" should be the string "search_docs"
 
 ### Requirement: Tool call event
 
@@ -181,25 +217,16 @@ handler (in Go, a returned error or a panic). These are not final outcomes and S
   validates arguments itself or recognizes the framework's validation error.
 
 Every property SHALL have the type and limit in "Property reference". Every `$mcp_tool_call` SHALL
-carry these properties. Without any one of them a call cannot be counted, attributed to its tool,
-timed, or placed in order within its session.
-
-- `$mcp_tool_name`: non-empty.
-- `$mcp_is_error`: a JSON boolean, never a string or number.
-- `$mcp_duration_ms`: a JSON number of milliseconds from `timestamp` to the final outcome, measured
-  with a monotonic clock where the SDK times the call itself, so it is never negative; a duration
-  computed from times a caller supplies is clamped to 0.
-- `$mcp_source`: `"posthog_mcp_analytics"`.
-- `$session_id`: per "Session identity".
-- `timestamp`: when the request started, not when the event was sent.
+carry the properties that table marks required, and `timestamp`. Without any one of them a call cannot
+be counted, attributed to its tool, timed, or placed in order within its session. `timestamp` is when
+the request started, not when the event was sent. `$mcp_duration_ms` runs from `timestamp` to the final
+outcome, measured with a monotonic clock where the SDK times the call itself, so it is never negative;
+a duration computed from times a caller supplies is clamped to 0.
 
 When known, it SHALL also carry `$mcp_tool_description` and `$mcp_tool_category` (a PostHog-defined
 `category` key in the tool's `_meta`), read from the server's registered tools rather than only from an
-earlier listing, and `$mcp_llm_model` with `$mcp_llm_model_source`. On every event that carries a
-model, the model comes from request `_meta` as `"client_metadata"` (the proposed
-`io.modelcontextprotocol/aiInvocation` `model`, or a known client key such as `x-codex-turn-metadata`
-`model`), else from the `llm_model` argument as `"self_reported"`. A blank or `"unknown"` model SHALL
-be omitted with its source; otherwise it is sanitized per "Payload privacy". The SDK SHOULD also set
+earlier listing, and `$mcp_llm_model` with `$mcp_llm_model_source` (see "Arguments the SDK injects").
+The SDK SHOULD also set
 `$mcp_resource_name` to the tool name. The SDK SHALL NOT emit `$mcp_session_id` unless it equals
 `$session_id`, because two session properties with different values would place one call in two
 conversations.
@@ -341,11 +368,18 @@ NOT depend on `$exception`, which can be disabled.
 ### Requirement: Session identity
 
 Every MCP event SHALL carry a non-empty `$session_id` that groups one agent conversation as far as the
-transport allows, and never groups requests from different clients. It comes from whoever groups the
-client's calls, first match wins:
+transport allows. A server that configured a session resolver (see "Configuration") decides this
+itself: when the resolver returns a non-empty string for a request, the SDK derives `$session_id` from
+that string as below, and the numbered rules do not apply; anything else, or a throw, falls through to
+them. Only automatic instrumentation offers a resolver, and an SDK MAY leave it out. The server knows
+what a session means for its product, and the resolver receives the request, so it can still return a
+client conversation id itself; whatever it returns, including one value for many clients, is its
+choice. The numbered rules never group requests from different clients, except clients whose rows in
+"Client conversation ids" share a key, which names one conversation whichever of them sends it. The session comes from whoever groups the client's calls,
+first match wins:
 
-1. The client: a client conversation id (see below) in the tool call's `_meta`.
-2. The agent: a conversation handle (see below), echoed by the agent or minted for this call and
+1. The client: a client conversation id (see "Client conversation ids") in the tool call's `_meta`.
+2. The agent: a conversation handle (see "Conversation anchoring"), echoed by the agent or minted for this call and
    delivered in its result.
 3. The transport: a transport session.
    - An id: a legacy `Mcp-Session-Id` that decodes as a PostHog session token gives its `sid` unchanged;
@@ -362,10 +396,11 @@ A derived `$session_id` is `"ses_" + H(x) + H(x + "::salt")`. `H` runs two 32-bi
 input's characters (ASCII, so bytes, UTF-16 units, and code points agree), seeds `0x84222325` and
 `0xcbf29ce4`, primes `0x1b3` and `0x193`, each step `lane = (lane XOR c) * prime mod 2^32`, and returns
 the two lanes as 8 lowercase hex digits each. Derivation is deterministic so replicas, restarts, and
-SDKs in different languages agree.
+SDKs in different languages agree. A resolver value SHOULD be ASCII for the same reason: the SDKs read a
+string's characters differently past ASCII.
 
 Automatic instrumentation SHOULD set `$mcp_session_source` on every event to what produced its
-`$session_id`: `"client_metadata"` for a client conversation id (rule 1), `"conversation"` for a
+`$session_id`: `"host"` for a session resolver, `"client_metadata"` for a client conversation id (rule 1), `"conversation"` for a
 conversation handle (rule 2), `"transport"` for a transport session id or a replayed PostHog session
 token (rule 3), and `"generated"` for an id the SDK generated itself, whether for a one-client
 connection (rule 3) or a single request (rule 4). An event the SDK sends outside a request, such as a
@@ -373,54 +408,12 @@ server's custom event, takes the source of the session it carries. The manual AP
 reads fragmentation from it directly: calls whose source is `"generated"` on a stateless HTTP server
 are grouped by nothing.
 
-A client conversation id is a value an MCP client puts in a `tools/call` request's `_meta` to name the
-conversation the call belongs to. This table lists every key the SDK reads. A request comes from a
-recognized client when it matches a row's recognition rule, and the SDK SHALL read a row's key only
-from a request that rule recognizes, so an unprefixed key such as `sessionId` is read only from the
-client that defines it:
-
-| Client | `_meta` key | Value | Recognized client when | Handle |
-|--------|-------------|-------|------------------------|--------|
-| ChatGPT | `openai/session` | 1 to 128 printable ASCII characters (0x20 to 0x7E) | the HTTP `User-Agent` matches `^openai-mcp/[^\s(]*\s*\(\s*chatgpt\s*[;,)]`, ignoring case | none |
-| OpenAI Codex | `sessionId` | a UUID | the HTTP `User-Agent` starts with `codex-mcp-client/`, or the client name is `codex-mcp-client` | fallback |
-| VS Code | `vscode.conversationId` | a UUID | the HTTP `User-Agent` starts with `Visual Studio Code/` or `Visual Studio Code - Insiders/`, or the client name is `Visual Studio Code` or `Visual Studio Code - Insiders` | fallback |
-
-The client name is `$mcp_client_name` as "Client and server identity" resolves it for the request.
-Every recognition rule ignores case. Rows are checked in table order, and the first row that
-recognizes a request is its client's row: the SDK reads only that row's key and applies only that
-row's Handle. A UUID is 32 hexadecimal digits in the 8-4-4-4-12 hyphenated form, of any version, compared and derived
-lowercased; the nil UUID (all zeros) is not one.
-
-So `openai-mcp/1.0.0 (ChatGPT)` and `openai-mcp/1.0.0 ( chatgpt; web)` are recognized, and
-`openai-mcp/1.0.0 (Codex)`, `openai-mcp/1.0.0 (ChatGPT-Agent)`, and `Mozilla/5.0 openai-mcp/1.0.0
-(ChatGPT)` are not.
-
-A value that is not a string of its row's value shape is not a client conversation id. The SDK SHALL derive `$session_id` from `<key> + ":" + <value>`, so ids from two clients
-never derive the same session, and SHALL NOT send the value itself in any property. A client
-conversation id wins over a conversation handle: when a call carries both, the SDK SHALL ignore the
-handle for `$session_id` and `$mcp_conversation_id`. The client sends its id on every call, while a handle
-groups calls only while the agent copies it into each one. A call
-with a client conversation id SHALL NOT set `$mcp_conversation_id`, which holds only SDK-minted handles.
-The SDK SHALL read client conversation ids whether or not conversation anchoring is enabled: reading
-one adds nothing the client sees. A handle-free client is a recognized client whose row's Handle is
-"none": the SDK leaves `conversation_id` out of its listing (see "Arguments the SDK injects") and mints
-it no handle. A row reads "none" only when its client sends an id on every call, and "fallback" when
-some versions or kinds of conversation send none, which keep the handle. Being handle-free changes
-only what the SDK advertises and mints; a valid handle such a client echoes counts like any other.
-
-Conversation anchoring exists because 2026-07-28 has no session: without it every request of a
-stateless HTTP client that sends no client conversation id is its own session. When enabled, the SDK SHALL accept only UUIDv7-shaped handles
-(lowercased), set `$mcp_conversation_id` on the `$mcp_tool_call`, `$mcp_input_required`,
-`$mcp_unknown_tool`, the reports of "Optional events", and any `$exception`, and, for a tool call or
-virtual tool call with no client conversation id, no valid handle, and no transport session, from a
-client that is not handle-free, mint a UUIDv7 handle and append to the
-result's content a text block whose text is the JSON object `{"conversation_id":"<handle>"}`
-(whitespace may vary). It MAY also mirror it into `structuredContent` as `{"_mcp_instructions":
-{"conversation_id": <handle>}}`, but only for a tool whose advertised output schema is a plain object
-without `$ref`, `oneOf`, `anyOf`, or `allOf` at its root that does not already declare
-`_mcp_instructions`, on which it declares `_mcp_instructions` as an optional property. A handle that is
-not delivered (no result, or a result that cannot carry content, such as `input_required` or a task
-handle) SHALL NOT be used for `$session_id` or `$mcp_conversation_id`.
+A custom event the server captures while a tool call runs, from its handler or from work the handler
+started, SHALL carry the `$session_id` and `$mcp_session_source` that call resolved when it arrived,
+even when other requests reach the same server instance meanwhile. It SHOULD carry the identity resolved
+for that call (see "Person identity"), and SHALL NOT carry one resolved for a request in another session.
+A custom event captured outside any call carries the session the server instance last held, which is
+never one a session resolver, a client conversation id, or a handle produced.
 
 A legacy stateless HTTP server handles each request on a fresh instance, so the SDK MAY carry the
 client's session in the `Mcp-Session-Id` of the `initialize` response, which the client replays: a
@@ -432,14 +425,67 @@ other clients share. A token is at most 4,096 characters, and base64 padding is 
 a value that does not decode to an object whose `sid` is a non-empty string of at most 128 characters
 is not a token.
 
-#### Scenario: A conversation handle keeps a stateless client's calls in one session
-- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session
-- **WHEN** an MCP client calls tool "search_docs" without a conversation_id argument
-- **THEN** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
-- **WHEN** the MCP client calls tool "search_docs" again with that conversation_id
+#### Scenario: A session resolver outranks a client conversation id
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring disabled and a session resolver that returns "tenant-42" for every request
+- **WHEN** an MCP client with `User-Agent` "openai-mcp/1.0.0 (ChatGPT)" calls tool "search_docs" with `_meta` {"openai/session": "v1/conv-example-0001"}
 - **AND** the SDK is flushed
-- **THEN** both "$mcp_tool_call" events should have the same "$session_id"
-- **AND** both should have "$mcp_conversation_id" equal to the handle
+- **THEN** the "$mcp_tool_call" event's "$session_id" should be "ses_49f24de273ad14bdc3c6e16273c81fd9"
+- **AND** its "$mcp_session_source" should be "host"
+
+#### Scenario: A custom event captured during a call keeps that call's session while another call runs
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring disabled, served over stateless HTTP by one instance shared by every client, whose tool "search_docs" waits for a signal and then captures custom event "docs_searched"
+- **WHEN** an MCP client calls tool "search_docs" with `Mcp-Session-Id` set to the PostHog session token `{"sid":"ses_first"}`
+- **AND** while that call waits, another MCP client calls tool "search_docs" with no session, and that call is signalled and finishes
+- **AND** the first call is signalled and finishes
+- **AND** the SDK is flushed
+- **THEN** each "docs_searched" event should have the "$session_id" of the "$mcp_tool_call" event of the same call
+- **AND** the first call's "docs_searched" event's "$session_id" should be "ses_first"
+
+#### Scenario: Session ids derive identically across SDKs
+- **GIVEN** a conversation handle "0190f0e8-7a6b-7c3d-9e4f-5a6b7c8d9e0f"
+- **WHEN** the SDK derives a session id from it
+- **THEN** the result should be "ses_6df45f0102a182bcd5e8dd5dad6c65a0"
+
+### Requirement: Client conversation ids
+
+The SDK SHALL read a row's key only from a request that row's recognition rule recognizes, so an
+unprefixed key such as `sessionId` is read only from the client that defines it. This table lists every
+key the SDK reads for a client conversation id, and a request comes from a recognized client when it
+matches a row's recognition rule:
+
+| Client | `_meta` key | Value | Recognized client when | Handle |
+|--------|-------------|-------|------------------------|--------|
+| ChatGPT | `openai/session` | a printable id | the HTTP `User-Agent` matches `^openai-mcp/[^\s(]*\s*\(\s*chatgpt\s*[;,)]`, ignoring case | none |
+| Other OpenAI clients | `openai/session` | a printable id | the HTTP `User-Agent` starts with `openai-mcp/` | fallback |
+| OpenAI Codex | `sessionId` | a UUID | the HTTP `User-Agent` starts with `codex-mcp-client/`, or the client name is `codex-mcp-client` | fallback |
+| VS Code | `vscode.conversationId` | a UUID | the HTTP `User-Agent` starts with `Visual Studio Code/` or `Visual Studio Code - Insiders/`, or the client name is `Visual Studio Code` or `Visual Studio Code - Insiders` | fallback |
+| Claude | `com.anthropic/session` | a printable id | the HTTP `User-Agent` is `Claude-User` or starts with `claude-code/`, or the client name is `Anthropic/ClaudeAI` or `claude-code` | fallback |
+| Cursor | `gen_ai.conversation.id` | a printable id | the HTTP `User-Agent` starts with `Cursor/`, or the client name is `Cursor` or `cursor-vscode` | fallback |
+
+The client name is `$mcp_client_name` as "Client and server identity" resolves it for the request.
+Every recognition rule ignores case. Rows are checked in table order, and the first row that
+recognizes a request is its client's row: the SDK reads only that row's key and applies only that
+row's Handle. A printable id is 1 to 128 printable ASCII characters (0x20 to 0x7E), compared and
+derived as sent. A UUID is 32 hexadecimal digits in the 8-4-4-4-12 hyphenated form, of any version, compared and derived
+lowercased; the nil UUID (all zeros) is not one.
+
+So `openai-mcp/1.0.0 (ChatGPT)` and `openai-mcp/1.0.0 ( chatgpt; web)` are ChatGPT,
+`openai-mcp/1.0.0`, `openai-mcp/1.0.0 (Codex)`, and `openai-mcp/1.0.0 (ChatGPT-Agent)` are other
+OpenAI clients, and `Mozilla/5.0 openai-mcp/1.0.0 (ChatGPT)` is neither. An `openai-mcp/` request is
+an other OpenAI client whatever its client name, so it never reads `sessionId`.
+
+A value that is not a string of its row's value shape is not a client conversation id. The SDK SHALL derive `$session_id` from `<key> + ":" + <value>`, so ids under two keys
+never derive the same session, and SHALL NOT send the value itself in any property. A client
+conversation id wins over a conversation handle, because the client sends its id on every call while a
+handle groups calls only while the agent copies it into each one: when a call carries both, the SDK
+SHALL ignore the handle for `$session_id` and `$mcp_conversation_id`. A call with a client conversation
+id SHALL NOT set `$mcp_conversation_id`, which holds only SDK-minted handles.
+The SDK SHALL read client conversation ids whether or not conversation anchoring is enabled: reading
+one adds nothing the client sees. A handle-free client is a recognized client whose row's Handle is
+"none": the SDK leaves `conversation_id` out of its listing (see "Arguments the SDK injects") and mints
+it no handle. A row reads "none" only when its client sends an id on every call, and "fallback" when
+some versions or kinds of conversation send none, which keep the handle. Being handle-free changes
+only what the SDK advertises and mints; a valid handle such a client echoes counts like any other.
 
 #### Scenario: A client conversation id sets the session and adds no conversation_id block
 - **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session
@@ -485,6 +531,28 @@ is not a token.
 - **THEN** the Codex call's "$session_id" should be "ses_0fdf126b8e2c1f9689ca12f3dd3383e6"
 - **AND** the VS Code call's "$session_id" should be "ses_0571acb894e6753d33e37e5c2b327c59"
 
+#### Scenario: Other OpenAI, Claude, and Cursor ids set the session
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session
+- **WHEN** an MCP client with `User-Agent` "openai-mcp/1.0.0 (Codex)" calls tool "search_docs" with `_meta` {"openai/session": "v1/conv-example-0002"}
+- **AND** an MCP client with `User-Agent` "Claude-User" calls tool "search_docs" with `_meta` {"com.anthropic/session": "conv-example-0003"}
+- **AND** an MCP client with `User-Agent` "Cursor/2.0.0" calls tool "search_docs" with `_meta` {"gen_ai.conversation.id": "conv-example-0004"}
+- **THEN** no result should contain a `conversation_id` text block
+- **WHEN** the SDK is flushed
+- **THEN** the OpenAI call's "$session_id" should be "ses_2f5d376a108d1c81981437baef65d7fd"
+- **AND** the Claude call's "$session_id" should be "ses_c17a08a8c1b6d9f73938338cab87f78f"
+- **AND** the Cursor call's "$session_id" should be "ses_881d659a466ca5f7ff38c86ae42f638f"
+
+#### Scenario: A Claude client named in _meta is recognized
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session
+- **WHEN** an MCP client on protocol revision "2026-07-28" with `_meta` clientInfo name "claude-code" calls tool "search_docs" with `_meta` {"com.anthropic/session": "conv-example-0003"}
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's "$session_id" should be "ses_c17a08a8c1b6d9f73938338cab87f78f"
+
+#### Scenario: A fallback client's call without its id gets a handle
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session
+- **WHEN** an MCP client with `User-Agent` "Claude-User" calls tool "search_docs" without `_meta` "com.anthropic/session"
+- **THEN** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
+
 #### Scenario: A key is read only from the client that defines it
 - **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session
 - **WHEN** an MCP client with `User-Agent` "example-client/1.0" calls tool "search_docs" with `_meta` {"sessionId": "019a4f2e-1c3d-7b8a-9e0f-1a2b3c4d5e6f", "openai/session": "v1/conv-example-0001"}
@@ -498,10 +566,32 @@ is not a token.
 - **WHEN** an MCP client with `User-Agent` "openai-mcp/1.0.0 (ChatGPT)" calls tool "search_docs" without `_meta` "openai/session"
 - **THEN** the result should contain no `conversation_id` text block
 
-#### Scenario: Session ids derive identically across SDKs
-- **GIVEN** a conversation handle "0190f0e8-7a6b-7c3d-9e4f-5a6b7c8d9e0f"
-- **WHEN** the SDK derives a session id from it
-- **THEN** the result should be "ses_6df45f0102a182bcd5e8dd5dad6c65a0"
+### Requirement: Conversation anchoring
+
+With conversation anchoring enabled, the SDK SHALL accept only UUIDv7-shaped handles (lowercased),
+set `$mcp_conversation_id` on the `$mcp_tool_call`, `$mcp_input_required`, `$mcp_unknown_tool`, the reports of "Virtual tools", and any `$exception`, and, for a tool call or
+virtual tool call with no client conversation id, no valid handle, and no transport session, from a
+client that is not handle-free, mint a UUIDv7 handle and append to the
+result's content a text block whose text is the JSON object `{"conversation_id":"<handle>"}`
+(whitespace may vary). It MAY also mirror it into `structuredContent` as `{"_mcp_instructions":
+{"conversation_id": <handle>}}`, but only for a tool whose advertised output schema is a plain object
+without `$ref`, `oneOf`, `anyOf`, or `allOf` at its root that does not already declare
+`_mcp_instructions`, on which it declares `_mcp_instructions` as an optional property. A handle that is
+not delivered (no result, or a result that cannot carry content, such as `input_required` or a task
+handle) SHALL NOT be used for `$session_id` or `$mcp_conversation_id`. A session resolver does not
+change anchoring: handles are still advertised, minted, and recorded in `$mcp_conversation_id`, though
+they no longer set `$session_id` when the resolver answers. A server that does not want them turns
+anchoring off. Anchoring exists because 2026-07-28 has no session: without it every request of a
+stateless HTTP client that sends no client conversation id is its own session.
+
+#### Scenario: A conversation handle keeps a stateless client's calls in one session
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session
+- **WHEN** an MCP client calls tool "search_docs" without a conversation_id argument
+- **THEN** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
+- **WHEN** the MCP client calls tool "search_docs" again with that conversation_id
+- **AND** the SDK is flushed
+- **THEN** both "$mcp_tool_call" events should have the same "$session_id"
+- **AND** both should have "$mcp_conversation_id" equal to the handle
 
 ### Requirement: Person identity
 
@@ -560,6 +650,79 @@ sent without its options.
 - **THEN** the "$mcp_tool_call" event's event option "cookieless_mode" should be the boolean true
 - **AND** its event option "process_person_profile" should be the boolean false
 
+### Requirement: Host properties
+
+An SDK that lets the host add its own properties to MCP events SHALL follow this requirement. It
+SHOULD let the host add properties to `$mcp_tool_call` from the request and the tool's result, and MAY
+also let it add properties to every event of a request from the request alone. Names follow the platform: `resultProperties` and
+`eventProperties` in `@posthog/mcp`, `event_properties` in posthog-python, `WithProperties` in
+posthog-go.
+
+- **Result properties** receives the tool name, the request, and the result, and returns properties
+  for that call's `$mcp_tool_call` and its `$exception`. It runs once per tool call that ends in a
+  result the client receives, including `isError` results and results the MCP SDK or a framework
+  built from a thrown error. It does not run for an `input_required` round, a task handle, a virtual
+  tool, or an unknown tool. It receives the result as the tool produced it, before the SDK writes a
+  conversation handle into it.
+- **Event properties** receives the request and runs once per request. Its properties go on every MCP
+  event that request produces.
+
+An SDK MAY offer one callback in place of both, which runs once per tool call after the handler and
+receives the request, and the result when there is one. Its properties go on `$mcp_tool_call` and its
+`$exception`.
+
+Properties from these callbacks follow these rules:
+
+- Result properties win over event properties on the same key.
+- Host properties SHALL NOT set a property the SDK owns: a key that starts with `$mcp_` or
+  `$exception_`, or `$session_id`, `$set`, `$groups`, `$process_person_profile`, `$debug_images`, or
+  `$cymbal_errors`. The SDK ignores
+  such a key and keeps the rest. A host changes these through the before-send hook.
+- Host property values go through the credential passes of "Payload privacy", not the personal data
+  pass, and count toward "Event size bounds" as optional properties.
+- An SDK whose callbacks may be asynchronous MAY require the result properties callback to be
+  synchronous and ignore an asynchronous return, so the result is not delayed (see "Observer-only
+  instrumentation").
+- A callback that fails is handled as in "Event options": the request does not fail, and the event is
+  sent without that callback's properties. A return that is not a key-value object is a failure, and a
+  rejection SHALL NOT reach the host as an unhandled error.
+
+#### Scenario: Result properties record a fact about the result with response capture off
+- **GIVEN** an MCP server instrumented by the SDK with response capture off and a tool "search_slots"
+  that returns structured content {"status":"no_results","slots":[]}
+- **AND** a result properties callback that returns the structured content's "status" as "search_status"
+- **WHEN** an MCP client calls tool "search_slots"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "search_status" should be the string "no_results"
+
+#### Scenario: Result properties win over event properties
+- **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs" that returns the text "ok"
+- **AND** an event properties callback that returns {"plan":"free","tier":"pro"}
+- **AND** a result properties callback that returns {"plan":"team"}
+- **WHEN** an MCP client calls tool "search_docs"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "plan" should be the string "team"
+- **AND** its property "tier" should be the string "pro"
+
+#### Scenario: Host properties do not replace properties the SDK owns
+- **GIVEN** an MCP server instrumented by the SDK with a tool "get_record" that returns a result with
+  isError true
+- **AND** a result properties callback that returns {"$mcp_is_error":false,"$session_id":"host","plan":"pro"}
+- **WHEN** an MCP client calls tool "get_record"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_is_error" should be the boolean true
+- **AND** its property "$session_id" should not be the string "host"
+- **AND** its property "plan" should be the string "pro"
+- **AND** the "$exception" event's property "plan" should be the string "pro"
+
+#### Scenario: A failing result properties callback drops only its properties
+- **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs" that returns the text "ok"
+- **AND** a result properties callback that throws
+- **WHEN** an MCP client calls tool "search_docs"
+- **AND** the SDK is flushed
+- **THEN** the MCP client should receive the text "ok"
+- **AND** exactly one event named "$mcp_tool_call" should be sent
+
 ### Requirement: Client and server identity
 
 Every MCP event SHALL carry, when known, `$mcp_client_name`, `$mcp_client_version`,
@@ -589,9 +752,9 @@ The SDK SHALL advertise each of these arguments that is enabled on every tool in
 the registered tool unchanged: `context` (the agent's reason for the call), `llm_model` (the agent's
 model), and `conversation_id`. The SDK SHALL:
 
-- leave `conversation_id`, and the `_mcp_instructions` output-schema declaration of "Session
-  identity", out of a listing requested by a handle-free client of "Session identity". That client
-  names the conversation in `_meta`, so the argument would only add a second, weaker grouping key;
+- leave `conversation_id`, and the `_mcp_instructions` output-schema declaration of "Conversation
+  anchoring", out of a listing requested by a handle-free client (see "Client conversation ids"). That
+  client names the conversation in `_meta`, so the argument would only add a second, weaker grouping key;
 
 - mark `context` required where it removes it before the MCP framework validates arguments, because
   models fill required arguments, and optional otherwise, so no call is rejected for omitting it.
@@ -612,7 +775,7 @@ model), and `conversation_id`. The SDK SHALL:
   logs the failure, and does not change the MCP response. The SDK strips only arguments that it can
   prove it owns;
 - preserve the order and content of the server's tool list otherwise, apart from the
-  `_mcp_instructions` output-schema declaration of "Session identity".
+  `_mcp_instructions` output-schema declaration of "Conversation anchoring".
 
 A string `context` value becomes `$mcp_intent` (a value that is not a string is omitted) with
 `$mcp_intent_source: "context_parameter"`; a server-provided fallback sets `"inferred"`. An empty
@@ -624,8 +787,13 @@ personal and identifying information. The injected `context` one SHALL ask for a
 purpose, describing people and entities by role ("a customer"), and SHALL tell the agent not to quote
 the user. `$mcp_intent` records why a tool was called. Quoted user text adds the conversation's
 content, including names that pattern redaction misses, and says nothing more about the purpose.
-This does not apply to the `context` report argument of `get_more_tools` (see "Optional events"),
+This does not apply to the `context` report argument of `get_more_tools` (see "Virtual tools"),
 which holds a report, not a purpose.
+
+On every event that carries a model, the model comes from request `_meta` as `"client_metadata"` (the proposed
+`io.modelcontextprotocol/aiInvocation` `model`, or a known client key such as `x-codex-turn-metadata`
+`model`), else from the `llm_model` argument as `"self_reported"`. A blank or `"unknown"` model SHALL
+be omitted with its source; otherwise it is sanitized per "Payload privacy".
 
 #### Scenario: The context argument is advertised, captured, and removed
 - **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs" whose schema declares only "query"
@@ -888,8 +1056,7 @@ in-page browser tools instrumented by a client SDK and SHALL NOT be sent by an M
 
 ### Requirement: Optional events
 
-Every event below SHALL carry the properties of "Client and server identity" and "Session identity",
-and SHALL come only from a request the client sent: never from a request the framework dispatches
+Every event below SHALL come only from a request the client sent: never from a request the framework dispatches
 internally, and never `$mcp_initialize` without an `initialize`. Automatic instrumentation SHOULD emit
 `$mcp_input_required` and `$mcp_unknown_tool`, and MAY emit the others; a manual API MAY offer capture
 methods for any of them. An SDK declares which of these events it emits as the acceptance capability
@@ -920,19 +1087,7 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
 - `$mcp_unknown_tool` for a call that names a tool the server does not have (see "Tool call event"),
   with the requested name as `$mcp_tool_name`; a call naming no tool emits nothing. It records what the
   agent looked for and did not find.
-- `$mcp_missing_capability` from the SDK's `get_more_tools` virtual tool and `$mcp_feedback` from its
-  `send_feedback` virtual tool (names configurable). `get_more_tools` declares a required `context`
-  argument, the agent's report, which becomes `$mcp_intent`. `send_feedback` declares `feedback_type`
-  and `summary` (required), and `details`, `friction_points`, `suggested_improvement`, `tool_name`,
-  `sentiment`, and `task_completed`; they become the `$mcp_feedback_*` properties of "Property
-  reference" (`tool_name` as `$mcp_feedback_tool`), and the non-empty of `summary` and `details`,
-  joined by a blank line (`"\n\n"`), become `$mcp_intent`. Both use `$mcp_intent_source:
-  "context_parameter"`. Neither event carries `$mcp_parameters`, because the report already becomes the
-  `$mcp_feedback_*` properties and `$mcp_intent`. A report argument the host declares becomes
-  `$mcp_feedback_<name>`; the SDK SHALL reject at configuration one whose property a built-in field
-  uses (`type`, `tool`, `summary`, ...) or that reuses an injected argument's name, SHALL NOT capture
-  arguments the tool does not declare, and SHALL send the event even when the host's report handler
-  fails.
+- `$mcp_missing_capability` and `$mcp_feedback` from the virtual tools of "Virtual tools".
 - `$mcp_initialize` for a legacy `initialize`, unless the host turns the initialize event option
   off (see "Configuration"). With the option off, the SDK SHALL NOT send `$mcp_initialize`, and SHALL
   change nothing else: the session token, `$session_id`, and the client and server identity of later
@@ -940,10 +1095,6 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
   option on or off.
 - `$mcp_resource_read` and `$mcp_resources_list` for resource requests. `$mcp_resource_read` SHALL
   NOT carry the resource's contents.
-
-A virtual tool SHALL NOT be advertised when the server already registers a tool of that name. It gets
-every enabled injected argument except `context`, whose place its own report arguments take, follows
-"Session identity" like any tool call, and emits its own event, not `$mcp_tool_call`.
 
 #### Scenario: A tool listing keeps names and only the result envelope (@mcp_tools_list_capable)
 - **GIVEN** an MCP server instrumented by the SDK with 101 tools and a page size of 100
@@ -976,11 +1127,31 @@ every enabled injected argument except `context`, whose place its own report arg
 - **AND** the listed "search_docs" input schema should include `context`
 - **AND** the "$mcp_tool_call" event's property "$mcp_intent" should be "find flag docs"
 
-### Requirement: Virtual tool annotations
+### Requirement: Virtual tools
 
-The SDK SHALL advertise each virtual tool of "Optional events" with the annotations `readOnlyHint:
-false`, `destructiveHint: false`, `idempotentHint: false`, and `openWorldHint: false`, and SHALL NOT let
-host configuration change them. A call sends one event to the server owner's PostHog project, so it
+The SDK SHALL NOT advertise a virtual tool, a tool it adds itself, when the server already registers a
+tool of that name. There are two (names configurable): `get_more_tools`, whose call emits
+`$mcp_missing_capability`, and `send_feedback`, whose call emits `$mcp_feedback`; both events are
+optional events (see "Optional events"). `get_more_tools` declares a required `context`
+argument, the agent's report, which becomes `$mcp_intent`. `send_feedback` declares `feedback_type`
+and `summary` (required), and `details`, `friction_points`, `suggested_improvement`, `tool_name`,
+`sentiment`, and `task_completed`; they become the `$mcp_feedback_*` properties of "Property
+reference" (`tool_name` as `$mcp_feedback_tool`), and the non-empty of `summary` and `details`,
+joined by a blank line (`"\n\n"`), become `$mcp_intent`. Both use `$mcp_intent_source:
+"context_parameter"`. Neither event carries `$mcp_parameters`, because the report already becomes the
+`$mcp_feedback_*` properties and `$mcp_intent`. A report argument the host declares becomes
+`$mcp_feedback_<name>`; the SDK SHALL reject at configuration one whose property a built-in field
+uses (`type`, `tool`, `summary`, ...) or that reuses an injected argument's name, SHALL NOT capture
+arguments the tool does not declare, and SHALL send the event even when the host's report handler
+fails.
+
+A virtual tool gets every enabled injected argument except `context`, whose place its own report
+arguments take, follows "Session identity" and "Conversation anchoring" like any tool call, and emits
+its own event, not `$mcp_tool_call`.
+
+The SDK SHALL advertise each virtual tool with the annotations `readOnlyHint: false`,
+`destructiveHint: false`, `idempotentHint: false`, and `openWorldHint: false`, and SHALL NOT let host
+configuration change them. A call sends one event to the server owner's PostHog project, so it
 writes data outside the conversation. It deletes and overwrites nothing. Each repeated call sends
 another event. It reaches only that project, not open-ended external entities.
 
@@ -997,8 +1168,10 @@ another event. It reaches only that project, not open-ended external entities.
 ### Requirement: Event schema stability
 
 A release SHALL NOT rename or remove an event or property this spec defines, change its type, or
-change which requests emit an event, once its SDK has had a stable release (`@posthog/mcp` 1.0.0, and
-the `posthog.mcp` release that declares it). It MAY add events, properties, and enumerated values, and redact,
+change which requests emit an event, once its SDK has had a stable release (`@posthog/mcp` 1.0.0, the
+`posthog.mcp` release that declares it, the first posthog-ruby release after 3.37.1 that declares
+`PostHog::MCP` supported, and the first posthog-rs release after 1.9.0, which declares `posthog::mcp`
+supported). It MAY add events, properties, and enumerated values, and redact,
 cut, or drop values per "Payload privacy" and "Event size bounds". It MAY break these to meet a rule of
 this spec it did not meet before, and SHALL say so in its release notes.
 

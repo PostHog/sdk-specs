@@ -6,6 +6,8 @@ An SDK that requests the version 2 definitions feed (`flag-rules-v2-local-evalua
 
 When it reads cached data, such an SDK SHALL load the entries of both fields and choose each entry's evaluator by that entry's own `filters.version`, as "The config version selects the evaluator" in `local-feature-flag-evaluator` defines, whichever field holds it. Cached data without `flags_v2` loads as a snapshot without config version 2 flags: those keys have no local definition, so a single read fetches them remotely, as it does any key without a local definition. The reader SHALL treat a `flags_v2` that is `null`, or that is not a list, as omitted, because a cache provider's serializer can write an absent list as `null`. Cached data with an empty `flags` and a non-empty `flags_v2` is a loaded snapshot of those entries, not an empty cache.
 
+When such an SDK installs definitions that it read from the cache, and they are not the definitions that its stored ETag validates, it SHALL drop that ETag, so that its next definitions request carries no `If-None-Match`. It MAY keep the ETag when it installs the definitions that the ETag validates. If it kept the ETag of other definitions, a `304` would keep the cached ones, such as a snapshot without config version 2 flags that an older release wrote, until the project's flags next change.
+
 An SDK that does not request the version 2 feed reads only `flags`. It therefore never receives a config version 2 document from data that a newer SDK wrote, and a provider that drops fields it does not know loses only the config version 2 flags.
 
 Why: several SDK releases can share one cache. An SDK without a config version 2 evaluator that found a config version 2 document in `flags` would return `false` for that flag as a local result, with no fallback.
@@ -38,6 +40,12 @@ Why: several SDK releases can share one cache. An SDK without a config version 2
   | flags_v2 |
   | no `flags_v2`, as an older SDK writes it |
   | `flags_v2` set to `null` |
+
+#### Scenario: Definitions read from the cache drop the ETag of other definitions (@server)
+- **GIVEN** an SDK with `flag-rules-v2-local-evaluation` fetched a version 2 feed with ETag `W/"definitions-v2"` that holds "legacy-banner" and "layout-preview"
+- **AND** it then read cached data with "legacy-banner" in `flags` and no `flags_v2`, with the fetch-decision operation returning false
+- **WHEN** it sends its next definitions request
+- **THEN** the request carries no `If-None-Match`
 
 #### Scenario: Cached data with only config version 2 entries is loaded (@server)
 - **GIVEN** cached data with an empty `flags` list and "layout-preview" in `flags_v2`

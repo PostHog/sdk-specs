@@ -151,6 +151,7 @@ A payload read with a caller's match value uses that value, as `get-feature-flag
 
 - Several SDK releases can share one cache. An older release reads only `flags`, so it never sees a config version 2 document. That is why a config version 3 entry goes to `flags_v2` as well.
 - A provider that drops unknown fields loses only the config version 2 flags, which then fall back.
+- A cache read that installs other definitions drops the stored ETag. In a rolling upgrade, a `v=2` SDK that loads what an older release wrote would otherwise send the ETag of its own version 2 feed, get `304`, and keep the snapshot without config version 2 flags until the project's flags change.
 - The name follows the existing snake_case fields and the feed it comes from.
 
 **Alternatives.** `versioned_flags`, `flags_config_v2`. Rejected: `flags_v2` says what the field holds and sits next to `flags`.

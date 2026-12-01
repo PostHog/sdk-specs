@@ -249,7 +249,7 @@ apply.
 | 57 | Remote Config | ✅ | |
 | 58 | Retry Queue | ✅ | capture v1 status set; jitter factor `[0.75, 1.25)`, capped at 30 s, `Retry-After` floor applied after jitter, also on 2xx retries (`PostHog/PostHogQueue.swift:14-43`, `:247-256`); no attempt limit (client allowance); retries exclude new events (#180) |
 | 59 | Session Manager | ✅ | |
-| 60 | Session Replay Ingestion Controls | ✅ | |
+| 60 | Session Replay Ingestion Controls | ✅ | the V1 linked flag is reported as called, after the `/flags` state is committed since [#1140](https://github.com/PostHog/posthog-ios/pull/1140) (4.2.3); a `{ flag, variant }` linked flag with a boolean value sends nothing, a listed exception (`PostHog/PostHogRemoteConfig.swift:429-432` at `b31b041e2`); the V2 flag-leg report (`session-replay-trigger-groups`) is in progress on branch `fix/replay-linked-flag-called`, not pushed |
 | 61 | Session Replay Privacy | 🟡 | was ❌; 4.0 removes wireframe mode, the only path that leaked; SwiftUI `postHogMask()` wins over an enclosing `postHogNoMask()` (over-masks, not a leak) — [n24] |
 | 62 | Surveys | ✅ | popup-delay (#121) and wait-period (#102) SHALLs met since #1049; `survey-targeting-` reads send no event (#181) and surveys default on (#226); the SHOULD eligibility re-check when the delay elapses is not met and not scored — [n29] |
 | 63 | Bootstrap | ✅ | [n25] |

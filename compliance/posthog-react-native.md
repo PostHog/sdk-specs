@@ -1,9 +1,9 @@
 # posthog-react-native — SDK Compliance
 
 **Repo:** [PostHog/posthog-react-native](https://github.com/PostHog/posthog-react-native) (archived; code lives in `packages/react-native` + `packages/react-native-plugin` of the `posthog-js` monorepo)
-**Audited commit:** `3ddaa65402896c91dcb7b04cfe433e0b1d2f3313` ([commit](https://github.com/PostHog/posthog-js/commit/3ddaa65402896c91dcb7b04cfe433e0b1d2f3313)) — audited on 2026-10-19. **Nine rows re-audited on 2026-11-10 for `@posthog/react-native-plugin` 3.0** at `210bf35d8c19a15003d0643999ae63bcc2102fb6` ([commit](https://github.com/PostHog/posthog-js/commit/210bf35d8c19a15003d0643999ae63bcc2102fb6), head of [PostHog/posthog-js#5194](https://github.com/PostHog/posthog-js/pull/5194)) — see [react-native-plugin 3.0](#react-native-plugin-30-re-audit-2026-11-10)
-**Audited against sdk-specs commit:** `c72e367` (2026-10-19 rows); `752f899` plus [#146](https://github.com/PostHog/sdk-specs/pull/146) at `d387ab79`, treated as merged, for the nine plugin 3.0 rows
-**Summary:** 28 ✅ · 29 🟡 · 2 ❌ · 5 ➖ · 0 ❓ (64 rows; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
+**Audited commit:** `3ddaa65402896c91dcb7b04cfe433e0b1d2f3313` ([commit](https://github.com/PostHog/posthog-js/commit/3ddaa65402896c91dcb7b04cfe433e0b1d2f3313)) — audited on 2026-10-19. **Nine rows re-audited on 2026-11-10 for `@posthog/react-native-plugin` 3.0** at `210bf35d8c19a15003d0643999ae63bcc2102fb6` ([commit](https://github.com/PostHog/posthog-js/commit/210bf35d8c19a15003d0643999ae63bcc2102fb6), head of [PostHog/posthog-js#5194](https://github.com/PostHog/posthog-js/pull/5194)) — see [react-native-plugin 3.0](#react-native-plugin-30-re-audit-2026-11-10). **Thirteen rows re-audited on 2026-12-01 for posthog-react-native 5.0** at `7a0cc8b847e7a5ae4278b6c9f3f089abbeb8860b` ([commit](https://github.com/PostHog/posthog-js/commit/7a0cc8b847e7a5ae4278b6c9f3f089abbeb8860b), head of the unreleased `chore/rn-v5` branch, [PostHog/posthog-js#5534](https://github.com/PostHog/posthog-js/issues/5534)) — see [posthog-react-native 5.0](#posthog-react-native-50-re-audit-2026-12-01)
+**Audited against sdk-specs commit:** `c72e367` (2026-10-19 rows); `752f899` plus [#146](https://github.com/PostHog/sdk-specs/pull/146) at `d387ab79`, treated as merged, for the nine plugin 3.0 rows; `a023592` plus [#259](https://github.com/PostHog/sdk-specs/pull/259) at `634db5ed` and [#271](https://github.com/PostHog/sdk-specs/pull/271) at `f4b96c9e`, both treated as merged, for the 5.0 rows
+**Summary:** 33 ✅ · 25 🟡 · 2 ❌ · 4 ➖ · 0 ❓ (64 rows; before the 5.0 re-audit 28/29/2/5/0; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
 
 **Repo layout (unchanged, re-confirmed):** `PostHog/posthog-react-native` is archived; the SDK lives at
 `packages/react-native/src` (`PostHog extends PostHogCore`, `posthog-rn.ts`, now 3,345 lines — up from
@@ -22,6 +22,53 @@ MCP Analytics) were audited from scratch. Every previously non-Pass row was re-r
 code at this commit; the Pass rows were re-checked against the spec text that has merged since
 2026-08-06 (PRs #103, #108, #110, #114, and the payload-decoding requirement), which is where all
 four new downgrades come from.
+
+## posthog-react-native 5.0 re-audit (2026-12-01)
+
+posthog-react-native 5.0 ([PostHog/posthog-js#5534](https://github.com/PostHog/posthog-js/issues/5534), not yet
+released) sends JavaScript events to capture v1 (`/i/v1/analytics/events`) from a durable queue, adds `captureAi()`
+with its own lane to `/i/v1/ai/events`, aligns the feature flag API with posthog-ios 4.0 and posthog-android 4.0,
+captures `Application Opened` with `from_background`, and removes the `PostHogProvider` `apiKey` prop. Source
+references in this section and in the notes it updates are at posthog-js `7a0cc8b8` (`chore/rn-v5`) unless they say
+otherwise. The spec baseline is `a023592` with [#259](https://github.com/PostHog/sdk-specs/pull/259) (React Native 5.0
+surface rows and known gaps) and [#271](https://github.com/PostHog/sdk-specs/pull/271) (byte-target flush trigger)
+treated as merged. Merge this section after 5.0 ships and after #259.
+
+**Scope.** Thirteen rows were re-audited: the rows whose recorded gap 5.0 touches, plus Capture AI and Event Batcher,
+which 5.0 brings under capture v1 rules. Identify, Group, Shutdown and HTTP Client were re-read for their recorded
+gaps, which 5.0 doesn't change (see below). Every other row carries forward. Rows 5.0 also touches that this run
+didn't re-verify, and the next full audit must:
+
+- **Capture:** the capture v1 requirements beyond the ones named in [n5](#n5) — request headers, distinct id
+  fallbacks, timestamps, GeoIP control, rate limiting, per-event options — were not each re-read.
+- **Bootstrap, Feature Flag Called Tracker, Register, Session Manager:** 5.0 changes `$used_bootstrap_value`,
+  string bootstrap payloads, registered-property precedence and caller `$session_id`. Whether a bootstrapped
+  string payload is decoded again when read was not checked.
+- **Logs, Remote Config, Surveys:** unchanged by the 5.0 changeset as far as this run read; not re-verified.
+
+| Contract | Before | 5.0 | Why |
+|---|---|---|---|
+| Application Lifecycle | 🟡 | ✅ | `Application Opened` carries `from_background` (`false` at launch, `true` on return), and repeated `AppState` callbacks for the state the app is already in emit nothing ([n2](#n2)) |
+| Capture | 🟡 | 🟡 | Both recorded gaps are closed: an empty event name is dropped before sending, and null-valued members are removed recursively. New gap: a `Set` property value serializes as `{}` ([n5](#n5)) |
+| Capture AI | ➖ | 🟡 | `captureAi()` ships, so the client applicability now covers RN. The AI lane conforms to the parts read; it inherits Capture's `Set` gap ([n35](#n35)) |
+| Event Batcher | ✅ | 🟡 | Defaults are 50 events / 30 s, batches close before 5 MiB, and 5 MiB queued triggers a flush (#271). Gap: that trigger serializes each event for its own size cache, which the flush doesn't reuse, against #271's "no event is serialized a second time only to run this check" ([n36](#n36)) |
+| Flush | 🟡 | ✅ | A retryable failure (`404`, `408`, `429`, `5xx`, no response) keeps the batch queued ([n9](#n9)) |
+| Retry Queue | 🟡 | ✅ | Retryable failures are kept with no attempt limit, resent after 1 s doubling to 30 s with jitter and `Retry-After` as a floor; terminal ones are dropped and reported ([n22](#n22)) |
+| Get Feature Flag Payload | 🟡 | ✅ | `getFeatureFlagPayload()` is removed, as #170 permits; `getFeatureFlagResult(key, { sendFeatureFlagEvent: false })?.payload` reads a malformed payload as `null` and logs it ([n10](#n10)) |
+| Get Feature Flag Result | 🟡 | ✅ | Payload decoding fixed; `sendFeatureFlagEvent` per-call option; `""` reads as `enabled: false` ([n11](#n11)) |
+| Get Feature Flags | ✅ | 🟡 | `getFeatureFlags()` is removed; `getAllFeatureFlags()` returns the result list #259 records, which carries payloads that Behavior step 4 leaves out — scored like posthog-ios 4.0 ([n37](#n37)) |
+| Get Feature Flags And Payloads | 🟡 | 🟡 | The decoding gap is closed; the shape is the recorded `getAllFeatureFlags()` variant, not the paired maps ([n12](#n12)) |
+| On Feature Flags | 🟡 | ✅ | A listener registered after flags loaded is called once with the current values; failed loads reach listeners with `errorsLoading: true`; a load across `reset()` reaches no listener; `""` flags are left out ([n20](#n20)) |
+| Setup | 🟡 | ✅ | `PostHogProvider` takes `projectToken`; 5.0 removes `apiKey` ([n27](#n27)) |
+| HTTP Client | 🟡 | 🟡 | Unchanged gap: `/flags` retries still wait a fixed `fetchRetryDelay`. Capture requests now gzip on iOS and Android through `@posthog/react-native-plugin` 3.0, and go uncompressed without it ([n15](#n15)) |
+
+**Re-read, unchanged.** Identify ([n16](#n16)): `identify()` now requires a distinct id in its type, but
+`idWasSupplied = !!distinctId` (`packages/core/src/posthog-core.ts:629`) still treats `identify('')` as a
+property-only update. Group ([n13](#n13)): `group()` (`packages/core/src/posthog-core.ts:804`) still doesn't
+validate `groupType` or `groupKey`. Shutdown ([n28](#n28)): `_captureShuttingDown` (`packages/react-native/src/posthog-rn.ts:1029`) stops resend
+and byte-check timers but `enqueue()` doesn't check it, so a capture after `shutdown()` is still queued.
+Get Feature Flag and Is Feature Enabled stay ✅ on #259's 5.0 rows: `getFeatureFlag()` returns `undefined` for a
+missing key (`packages/react-native/src/posthog-rn.ts:2434`) and `isFeatureEnabled()` falls back to `false` (`packages/react-native/src/posthog-rn.ts:2406-2408`).
 
 ## react-native-plugin 3.0 re-audit (2026-11-10)
 
@@ -123,32 +170,32 @@ on its pre-existing empty-event-name gap.
 | # | Contract | Status | Note |
 |---|----------|--------|------|
 | 1 | Alias | 🟡 | [n1] |
-| 2 | Application Lifecycle | 🟡 | [n2] |
+| 2 | Application Lifecycle | ✅ | [n2]; was 🟡 before 5.0 |
 | 3 | Autocapture | 🟡 | [n3] |
 | 4 | Before Send Hook | ✅ | |
 | 5 | Bootstrap | 🟡 | [n4] |
-| 6 | Capture | 🟡 | [n5] |
-| 7 | Capture AI | ➖ | |
+| 6 | Capture | 🟡 | [n5]; 5.0 closes both earlier gaps, `Set` values serialize as `{}` |
+| 7 | Capture AI | 🟡 | [n35]; was ➖ before 5.0 |
 | 8 | Capture Exception | 🟡 | [n33] |
 | 9 | Consent Gating | ✅ | |
 | 10 | Create Person Profile | ✅ | |
 | 11 | Debug | ✅ | |
 | 12 | Device ID Generator | 🟡 | [n6] |
 | 13 | Evaluate Flags | ➖ | |
-| 14 | Event Batcher | ✅ | |
+| 14 | Event Batcher | 🟡 | [n36]; was ✅ before 5.0 |
 | 15 | Exception Event Metadata | 🟡 | [n7] |
 | 16 | Exception Steps | ✅ | |
 | 17 | Feature Flag Cache | ✅ | |
 | 18 | Feature Flag Called Tracker | ✅ | [n8] |
 | 19 | Flag Definition Loader | ➖ | |
-| 20 | Flush | 🟡 | [n9] |
+| 20 | Flush | ✅ | [n9]; was 🟡 before 5.0 |
 | 21 | Get Anonymous ID | ✅ | |
 | 22 | Get Distinct ID | ✅ | |
 | 23 | Get Feature Flag | ✅ | |
-| 24 | Get Feature Flag Payload | 🟡 | [n10] |
-| 25 | Get Feature Flag Result | 🟡 | [n11] |
-| 26 | Get Feature Flags | ✅ | |
-| 27 | Get Feature Flags And Payloads | 🟡 | [n12] |
+| 24 | Get Feature Flag Payload | ✅ | [n10]; was 🟡 before 5.0 |
+| 25 | Get Feature Flag Result | ✅ | [n11]; was 🟡 before 5.0 |
+| 26 | Get Feature Flags | 🟡 | [n37]; was ✅ before 5.0 |
+| 27 | Get Feature Flags And Payloads | 🟡 | [n12]; recorded variant in 5.0 |
 | 28 | Get Session ID | ✅ | |
 | 29 | Group | 🟡 | [n13] |
 | 30 | Group Identify | 🟡 | [n14] |
@@ -160,7 +207,7 @@ on its pre-existing empty-event-name gap.
 | 36 | Local Feature Flag Evaluator | ➖ | |
 | 37 | Logs | 🟡 | [n19] |
 | 38 | MCP Analytics | ➖ | |
-| 39 | On Feature Flags | 🟡 | [n20] |
+| 39 | On Feature Flags | ✅ | [n20]; was 🟡 before 5.0 |
 | 40 | Opt In | ✅ | [n32] |
 | 41 | Persistent Storage | 🟡 | [n21] |
 | 42 | Register | ✅ | |
@@ -169,7 +216,7 @@ on its pre-existing empty-event-name gap.
 | 45 | Reset | ✅ | |
 | 46 | Reset Group Properties For Flags | ✅ | |
 | 47 | Reset Person Properties For Flags | ✅ | |
-| 48 | Retry Queue | 🟡 | [n22] |
+| 48 | Retry Queue | ✅ | [n22]; was 🟡 before 5.0 |
 | 49 | Screen | 🟡 | [n23] |
 | 50 | Session Manager | ✅ | |
 | 51 | Session Replay Debug Properties | 🟡 | [n24] |
@@ -178,7 +225,7 @@ on its pre-existing empty-event-name gap.
 | 54 | Set Group Properties For Flags | ✅ | |
 | 55 | Set Person Properties | ✅ | |
 | 56 | Set Person Properties For Flags | ✅ | |
-| 57 | Setup | 🟡 | [n27] |
+| 57 | Setup | ✅ | [n27]; was 🟡 before 5.0 |
 | 58 | Shutdown | 🟡 | [n28] |
 | 59 | Start Session Recording | 🟡 | [n34] |
 | 60 | Stop Session Recording | 🟡 | [n29] |
@@ -195,7 +242,8 @@ on its pre-existing empty-event-name gap.
 - **Backwards compatibility:** Backward-compatible — an early return with a warning only changes calls that today enqueue a malformed event.
 - **Remediation:** Add a presence/emptiness guard in `posthog-core.ts`'s `alias()`. One fix in `@posthog/core` remediates react-native, browser, and node.
 
-### n2 — Application Lifecycle (🟡 Partial)
+### n2 — Application Lifecycle (✅ Pass in 5.0; was 🟡)
+- **5.0 (`7a0cc8b8`):** Both gaps below are closed. `captureAppLifecycleEvents()` (`packages/react-native/src/posthog-rn.ts:4907-4994`) captures the launch `Application Opened` with `from_background: false` and, on a return from the background, `Application Opened` with `from_background: true`; an in-memory `isBackgrounded` flag makes a repeated `background` or `active` callback emit nothing, so `Application Backgrounded` fires once per trip. A launch in the background holds its `Application Opened` until the first foreground. `$react_native_version` rides `Application Installed` and `Application Updated` only (`:4929-4932`), `persistAppVersion()` stores the markers after the check (`:918`), and no un-prefixed `version`/`build` is added. The listener is still never removed, the documented tradeoff noted below.
 - **Spec requires:** Install/update detection against persisted version/build with `previous_version`/`previous_build`; `Application Opened` commonly carrying a `from_background` flag; no repeated `Application Backgrounded` while already backgrounded; install/update markers survive `reset()`.
 - **SDK currently:** `captureAppLifecycleEvents()` (`packages/react-native/src/posthog-rn.ts:3290-3340`). Install/update detection and the `reset()` preservation of the installed markers are correct. Two of the three previously-recorded gaps persist at this commit: (1) `Application Opened` (`:3325`) still carries no `from_background` — grep for `from_background` across `packages/react-native/src` returns zero hits; (2) the `AppState` listener that fires `Application Backgrounded` (`:3334`) still has no "already backgrounded" de-dup guard. The listener-leak observation from the previous audit is unchanged and remains a documented, deliberate tradeoff rather than a spec violation, so it is no longer counted as a gap.
 - **Backwards compatibility:** Backward-compatible — adding a boolean property and a de-dup flag are additive/internal.
@@ -214,6 +262,7 @@ on its pre-existing empty-event-name gap.
 - **Remediation:** Swap the merge order so bootstrap wins; add a conflict warning; add an optional UUIDv7 `sessionId` to the bootstrap config.
 
 ### n5 — Capture (🟡 Partial)
+- **5.0 (`7a0cc8b8`):** Both gaps below are closed, and one new one is found. An empty or non-string event name is dropped locally before sending: `sendBatch()` (`packages/react-native/src/posthog-rn.ts:1154`) runs `wireProblem()` (`packages/core/src/capture-v1/serialize.ts:64`), logs the drop and reports it on `posthog.on('error')` with `details: 'invalid event'`, never to the caller, as capture's serialization requirement allows. Null and undefined members are removed after `before_send` by `withoutNullProperties` (`packages/react-native/src/posthog-rn.ts:161`, run from `normalizeMessage()`), recursively through `withoutNullMembers` (`packages/core/src/utils/json-utils.ts:199`), keeping `$set`, `$set_once` and `$group_set` nulls. Also read: a `phx_` or blank token disables the client with an always-on `console.error` (`packages/react-native/src/posthog-rn.ts:653-663`), `$lib`/`$lib_version` fill as a pair (`fillLibraryIdentity`, `packages/core/src/posthog-core.ts:92-101`), and a passed `uuid` is canonicalized or replaced (`_serializeForCapture`, `packages/react-native/src/posthog-rn.ts:1260`). **New gap:** "Capture serializes set-like and listed sequence property values as arrays" requires a JavaScript `Set` to serialize as an array. Neither `withoutNullMembers` nor `safeJsonStringify` (`packages/core/src/utils/string-utils.ts`) converts it, so `{ tags: new Set(['a', 'b']) }` is sent as `"tags":{}` — confirmed by running `serializeV1Event` from `7a0cc8b8` on that property. Remediation: convert `Set` to an array in `withoutNullMembers` or the serializer's replacer, in `@posthog/core`.
 - **Spec requires:** `both`. Enrich with distinct id/timestamp/uuid/`$lib`/super properties/`$groups`; silent drop on opt-out with no network call; validate that `event` is non-empty; run the `before_send` chain with exceptions logged; drop null-valued custom object properties, including nested ones, keeping null array elements in place.
 - **SDK currently:** Enrichment, opt-out gating, and the before-send chain are all correct and were re-read at this commit. **Property precedence is now correct** per PR [#114](https://github.com/PostHog/sdk-specs/pull/114): `enrichProperties` (`packages/core/src/posthog-core.ts:229-238`) spreads `...userProperties` after persisted props, session props, and SDK context, and `mergeCommonEventProperties` is overridden on the client (`:242-247`) to fill gaps rather than overwrite the caller — the opposite of the stateless base's server order. RN's `getCommonEventProperties()` override (`posthog-rn.ts:763-770`) layers screen/app properties without breaking that. **Remaining gap, unchanged:** nothing in `capture()`, `captureStateless()`, or `buildPayload()` validates that `event` is a non-empty string — an empty-string event name is enqueued and sent. Same shared-core gap as posthog-node n5. **Gap, missed on 2026-10-19:** null-valued custom properties are sent as JSON `null`. At `210bf35d8`, `normalizeMessage` (`packages/core/src/posthog-core-stateless.ts:1355-1377`) doesn't drop them, and `sendBatch` serializes with `safeJsonStringify` (`:1615`), whose replacer returns `null` unchanged (`packages/core/src/utils/string-utils.ts:27-65`). So `{"test":null,"nested":{"drop":null}}` is sent as is, against "Capture drops null-valued object properties". The serializer is the same at `3ddaa654`; JS-captured exceptions share this gap ([n33](#n33)).
 - **Backwards compatibility:** Backward-compatible — rejecting an empty event name with a warning is additive, and an omitted property and a `null` one read the same in PostHog.
@@ -237,13 +286,15 @@ on its pre-existing empty-event-name gap.
 - **Backwards compatibility:** No change needed.
 - **Remediation:** None.
 
-### n9 — Flush (🟡 Partial)
+### n9 — Flush (✅ Pass in 5.0; was 🟡)
+- **5.0 (`7a0cc8b8`):** The gap below is closed for analytics events. RN's `sendBatch()` (`packages/react-native/src/posthog-rn.ts:1154-1229`) sends one capture v1 attempt per flush with `keepUnsent`; the sender defers the batch on a retryable status (`RETRYABLE_STATUSES`, `packages/core/src/capture-v1/sender.ts:65`, `404 408 429 500 502 503 504`) or a transport failure, and `sendBatch()` returns those indices, which `_flushRoute()` keeps queued (`persistQueueChange(keepIndices)`, `packages/core/src/posthog-core-stateless.ts:1826`, `:1908-1918`). The 503 scenario's batch stays queued, and `flush()` resolves (#259's 5.0 surface row). `flush()` signals the analytics and AI lanes before waiting on either (`packages/react-native/src/posthog-rn.ts:2050-2056`).
 - **Spec requires:** `both`. No-op on an empty queue; bypass batching timers; **on delivery failure the failed batch must remain queued for a later retry, not silently dropped** (the acceptance scenario simulates an HTTP 503 explicitly).
 - **SDK currently:** `flush()` → `flushInternal(false)` (`packages/core/src/posthog-core-stateless.ts`), correct on the empty-queue and multi-batch-drain paths. **Gap, re-confirmed verbatim at this commit:** in the send catch handler (`posthog-core-stateless.ts:1735-1739`) the guard is `if (!(err instanceof PostHogFetchNetworkError)) { await persistQueueChange() }` — `persistQueueChange()` (`:1683-1708`) evicts the just-sent batch. A persistent 503 that exhausts the retry budget throws a `PostHogFetchHttpError`, not a network error, so the batch is evicted **as if delivered**. Only genuine network-level failures preserve the queue. The code comment explains the intent (avoid an endless loop on a permanently-malformed batch) but the classification is too coarse: it cannot distinguish "terminal 4xx" from "retryable-but-exhausted 5xx". RN's `flush()` drains the events pipeline only; logs are a separate pipeline (see [n19](#n19)).
 - **Backwards compatibility:** Backward-compatible — narrowing the eviction condition to terminal (non-retryable) errors is internal.
 - **Remediation:** In the catch handler, call `persistQueueChange()` only when the error is **not** retryable (`isPostHogFetchRetryableError` already exists at `posthog-core-stateless.ts:268`); keep the batch queued otherwise, bounded by the existing queue-size cap.
 
-### n10 — Get Feature Flag Payload (🟡 Partial)
+### n10 — Get Feature Flag Payload (✅ Pass in 5.0; was 🟡)
+- **5.0 (`7a0cc8b8`):** `getFeatureFlagPayload()` is removed; #259's surface row and #170's "Payload reads through the flag result getter" make `getFeatureFlagResult(key, { sendFeatureFlagEvent: false })?.payload` the read. RN overrides `decodeFeatureFlagPayload()` (`packages/react-native/src/posthog-rn.ts:2593-2607`): a string that isn't valid JSON, including `""` and whitespace, reads as `null` and is logged once per distinct payload; a non-string payload is returned as is.
 - **Spec requires:** `openspec/specs/get-feature-flag-payload/spec.md:163-169` — when a payload is serialized JSON the SDK SHALL decode it; **if decoding fails (including empty or whitespace-only input) the SDK SHALL return the known-flag/no-payload sentinel and MUST NOT return the raw string**, and parse failures SHALL be logged through SDK diagnostics. For JavaScript the malformed-payload result SHALL be `null`, not `undefined`.
 - **SDK currently:** **Downgraded from ✅ this run on new spec text; the code is unchanged.** `getFeatureFlagPayload(key)` (`packages/core/src/posthog-core.ts:1110-1113`) reads `.payload` off the flag result, which is decoded by the shared `parsePayload` (`packages/core/src/featureFlagUtils.ts:109-119`):
   ```ts
@@ -253,13 +304,15 @@ on its pre-existing empty-event-name gap.
 - **Backwards compatibility:** Needs deprecation path — a caller currently receiving the raw string back (and parsing it themselves, or treating it as a string payload) would start receiving `null`. The spec is explicit that the raw string is not a permitted result, so the change should land with a release note and ideally one release of a logged warning before the return value changes.
 - **Remediation:** In `parsePayload`, return `null` on `JSON.parse` failure and log through the SDK logger; keep the non-string early return so already-decoded payloads are not double-parsed.
 
-### n11 — Get Feature Flag Result (🟡 Partial)
+### n11 — Get Feature Flag Result (✅ Pass in 5.0; was 🟡)
+- **5.0 (`7a0cc8b8`):** The payload comes from the same `decodeFeatureFlagPayload()` as [n10](#n10). The per-call option is `sendFeatureFlagEvent` (`resolveSendFeatureFlagEvent`, `packages/core/src/posthog-core.ts:61`), and a `""` variant reads as `enabled: false` (`isEnabledFlagValue`, `packages/core/src/featureFlagUtils.ts:169`, used because `usesLegacyFlagValues()` is `false` for RN).
 - **Spec requires:** The structured result's `payload` field follows the same decoding contract as the standalone payload getter.
 - **SDK currently:** **Downgraded from ✅ this run on new spec text; the code is unchanged.** `_getFeatureFlagResult` builds its `payload` from the same `parsePayload` helper described in [n10](#n10), so a malformed serialized payload surfaces on the result object as the raw string. The flag value, reason, and `$feature_flag_called` reporting on the result path are all correct.
 - **Backwards compatibility:** Needs deprecation path — same reasoning and same single fix as [n10](#n10).
 - **Remediation:** Fixing `parsePayload` closes this row, [n10](#n10), and [n12](#n12) together.
 
 ### n12 — Get Feature Flags And Payloads (🟡 Partial)
+- **5.0 (`7a0cc8b8`):** `getFeatureFlagsAndPayloads()` is removed. `getAllFeatureFlags()` (`packages/core/src/posthog-core.ts:1356-1367`) carries each flag's payload, decoded per entry by `decodeFeatureFlagPayload()`, so a malformed payload is `null` without touching the flag value or other entries. The decoding gap below is closed; the row stays 🟡 because the shape is the recorded variant #259 names, not the paired maps, as for posthog-ios 4.0 n10.
 - **Spec requires:** The bulk map's payload values follow the same decoding contract, and SHALL agree with the single-key accessor.
 - **SDK currently:** **Downgraded from ✅ this run on new spec text; the code is unchanged.** The bulk getter is correctly present and correctly shaped — the row's previous ✅ was about surface, which still holds — but it fills payload values through the same `parsePayload`, so a malformed payload appears as a raw string here too. The bulk map and the single-key accessor are at least *consistent* with each other, which is better than posthog-ruby's confirmed disagreement, but both are consistently wrong.
 - **Backwards compatibility:** Needs deprecation path — same reasoning and same single fix as [n10](#n10).
@@ -278,6 +331,7 @@ on its pre-existing empty-event-name gap.
 - **Remediation:** One shared validation helper used by both `group()` and `groupIdentify()`.
 
 ### n15 — HTTP Client (🟡 Partial)
+- **5.0 (`7a0cc8b8`):** Unchanged gap: `retriable()` (`packages/core/src/utils/index.ts:88-109`) still waits a fixed `retryDelay`, so `/flags` retries don't back off. The statement below that gzip is off for react-native no longer holds for capture: capture v1 and log requests are gzipped by `@posthog/react-native-plugin` 3.0 on iOS and Android, by `CompressionStream` on react-native-web, and sent uncompressed when neither is available (`compressCaptureBody`, `packages/react-native/src/compression.ts:38-48`), logged once in debug mode. Compression's #81 requirements were not re-read.
 - **Spec requires:** Platform-appropriate transport; gzip where supported; a `/flags` retry policy that retries transient transport conditions but **not** a refused connection (PR [#110](https://github.com/PostHog/sdk-specs/pull/110)); and an exponential retry schedule whose first retry is not sent before 300 ms and whose second is not sent before 600 ms after the first.
 - **SDK currently:** RN's transport override is a one-line passthrough to global `fetch`. gzip is correctly gated off for react-native (`packages/core/src/gzip.ts`, `isGzipSupported()` notes RN lacks `CompressionStream`). **Refused-connection classification is correct and passes on first contact:** `isRetryableFlagsFetchError` (`posthog-core-stateless.ts:208-221`) returns `code !== 'ECONNREFUSED'` for network errors and otherwise retries only 502/504. **Gap, re-confirmed verbatim:** `retriable()` (`packages/core/src/utils/index.ts`) waits a **fixed** `props.retryDelay` on every attempt — there is no backoff multiplier in the loop at all — and the `/flags` call site (`posthog-core-stateless.ts:852`) overrides only `retryCount`/`retryCheck`, so it inherits the constructor's fixed `fetchRetryDelay ?? 3000` ms. RN adds no override, so it fails the same two timing scenarios posthog-node n20 fails.
 - **Backwards compatibility:** Backward-compatible — changing a fixed delay to an exponential schedule is internal; the only observable effect is earlier first retries.
@@ -307,7 +361,8 @@ on its pre-existing empty-event-name gap.
 - **Backwards compatibility:** Backward-compatible — correcting the encoder is internal; making `flush()` also drain logs only adds work to a call that already awaits I/O.
 - **Remediation:** Emit int64 as a string and add recursive `kvlistValue` encoding in `packages/core/src/logs`; have `flush()` await `flushLogs()` alongside the events drain (keeping `flushLogs()` as the narrow variant).
 
-### n20 — On Feature Flags (🟡 Partial)
+### n20 — On Feature Flags (✅ Pass in 5.0; was 🟡)
+- **5.0 (`7a0cc8b8`):** The gap below is closed. RN's `onFeatureFlags()` (`packages/react-native/src/posthog-rn.ts:2635-2661`) passes `{ flags, variants, errorsLoading }` and, when flags have already loaded, calls the new listener once on a microtask. A failed load stores `requestError` and emits, so listeners get the last known flags with `errorsLoading: true` (`packages/core/src/posthog-core.ts:1138-1151`, `didLatestFeatureFlagsLoadFail`). A load that completes after `reset()` is discarded (`isForPreviousIdentity`, `:1137`), and `reset()` clears `_featureFlagsLoaded` (`packages/react-native/src/posthog-rn.ts:1915`), so it is neither delivered nor replayed. `""` and `false` flags are left out (`_currentFeatureFlagsLoaded`). The unsubscribe stops only that registration. RN has no `close()`/`setup()` cycle on one instance, so the registration-lifetime scenario doesn't arise.
 - **Spec requires:** Multi-subscriber registration, working unsubscribe, and — the scenario this row fails — a listener registered **after** flags have already loaded SHALL still be invoked with the already-known flags.
 - **SDK currently:** Re-read verbatim at this commit: `onFeatureFlags()` (`packages/core/src/posthog-core.ts`) is `this.on('featureflags', async () => { const flags = this.getFeatureFlags(); if (flags) cb(flags) })`. The emitter fires only on future `emit()` calls — there is no replay-last-known-value path anywhere in `onFeatureFlags` or `SimpleEventEmitter`. A listener registered on a later screen is not invoked until the next reload. RN's own internal use happens to work only because it registers during init.
 - **Backwards compatibility:** Backward-compatible — firing the callback once on registration when flags are already available is additive (a caller that registers before load sees no change).
@@ -319,7 +374,8 @@ on its pre-existing empty-event-name gap.
 - **Backwards compatibility:** Backward-compatible — emitting an additional diagnostic event does not change any existing behaviour.
 - **Remediation:** Emit a typed storage-failure diagnostic (the existing `_events` emitter) alongside the log line on each failure path.
 
-### n22 — Retry Queue (🟡 Partial)
+### n22 — Retry Queue (✅ Pass in 5.0; was 🟡)
+- **5.0 (`7a0cc8b8`):** The gap below is closed: retryable failures stay queued as in [n9](#n9), with no attempt limit, as the client branch of "Capture v1 status classification and attempt budget" allows; terminal statuses drop the batch and report it. The resend waits 1 s doubling to 30 s, multiplied by a factor in `[0.75, 1.25]`, capped at 30 s, with a `Retry-After` (capped at 30 s) as the floor after jitter (`_scheduleCaptureResend`, `packages/react-native/src/posthog-rn.ts:1276-1301`). `maxQueueSize` evicts the oldest event on enqueue, and post-flush removal stays identity-based. RN can't positively detect offline, so it attempts and keeps the events, as the known-offline requirement allows.
 - **Spec requires:** Retryable failures keep the same events queued for a later attempt; non-retryable failures drop them; bounded queue with oldest-first eviction.
 - **SDK currently:** Re-read at this commit. Retryable classification (`isPostHogFetchRetryableError`, `posthog-core-stateless.ts:268-272`), the 413 batch-halving path (`:1724-1732`), and overflow eviction are all correct, and post-flush removal is identity-based (UUID first, object identity as a legacy fallback, `:1683-1703`) — correctly avoiding the "concurrently captured events mistaken for the just-sent batch" failure mode. **Gap:** the same catch-handler classification described in [n9](#n9) — a retryable-but-exhausted 5xx/429 is evicted rather than retained.
 - **Backwards compatibility:** Backward-compatible — as [n9](#n9).
@@ -360,7 +416,8 @@ on its pre-existing empty-event-name gap.
 - **Backwards compatibility:** Backward-compatible; no JS API change.
 - **Remediation:** After the native release, raise the plugin's native version pins to it.
 
-### n27 — Setup (🟡 Partial)
+### n27 — Setup (✅ Pass in 5.0; was 🟡)
+- **5.0 (`7a0cc8b8`):** `PostHogProviderProps` declares `projectToken?: string` (`packages/react-native/src/PostHogProvider.tsx:25`), used at `:157`, and 5.0 removes `apiKey`, as #259's setup row records. The token is read from code only, which meets #214's environment-variable requirement.
 - **Spec requires:** `openspec/specs/setup/spec.md:163` and `:179` — the configuration option carrying the project token SHALL be named `projectToken` (platform-cased). An SDK still naming it `apiKey` SHALL **add `projectToken` and keep `apiKey` as a deprecated alias in the same release**, so the rename needs no major version; where a surface accepts both at once, `projectToken` SHALL win. The spec names React Native's `PostHogProvider` `apiKey` prop explicitly as one of two client SDKs that have not adopted it.
 - **SDK currently:** **Downgraded from ✅ this run on new spec text (PR [#108](https://github.com/PostHog/sdk-specs/pull/108)); the code is unchanged.** `PostHogProvider`'s props still declare only `apiKey?: string` (`packages/react-native/src/PostHogProvider.tsx:25`), consumed at `:132` and `:157` (`new PostHog(apiKey ?? '', parsedOptions)`), with the JSDoc example at `:85` still showing `apiKey`. Grep for `projectToken` across `packages/react-native/src` returns zero hits. The positional `new PostHog(apiKey, options?)` constructor is explicitly **out** of scope per the spec ("their parameter name is not part of the contract"), so the provider prop is the whole of this finding.
 - **Backwards compatibility:** Backward-compatible — the spec itself prescribes the non-breaking shape: add `projectToken`, keep `apiKey` as a deprecated alias in the same release, `projectToken` wins when both are passed.
@@ -416,3 +473,21 @@ audit, and node is the one package that wires it. See the matching entry in
 - **SDK currently (plugin 3.0, `210bf35d8`):** a start while opted out is not recorded as what opt-in restores (`packages/react-native/src/posthog-rn.ts:2134-2151`). But a direct `startSessionRecording()` builds its request without `awaitEventTrigger` (`:2140`), the JS trigger hold only applies when that flag is set (`:2171-2182`), and the call goes straight to native `startRecording` (`:2275`). Native doesn't hold it either: both native SDKs ignore event triggers for RN (posthog-ios `e27cbe4cb` `PostHog/Replay/PostHogReplayIntegration.swift:1573-1576`; posthog-android `aaa23d39` `PostHogRemoteConfig.kt:1494`). So with an unfired trigger configured, a direct start records. Only the opt-in restore waits for the trigger (`_restoreAppRecording`, `:3685`). The RN test that shows a direct start held (`packages/react-native/test/session-replay-opt-out.spec.ts:333-344`) does so with a native mock that holds the start, which the real SDKs don't.
 - **Backwards compatibility:** Backward-compatible — holding a direct start until the trigger fires matches what the spec already requires.
 - **Remediation:** Set `awaitEventTrigger: true` on the direct start request too.
+
+### n35 — Capture AI (🟡 Partial; was ➖)
+- **Spec requires:** client SDKs on capture v1 that ship an AI method: the same event building as `capture`, its own lane to `POST /i/v1/ai/events` with a durable queue started at launch (memory allowed on storage that can't hold large events, per #259), no rerouting by name, lane-scoped compression, queue capacity and timeout, a per-event cap that can only be lowered, 8 MiB properties ceiling with a whole-event measure plus headroom, a 5 MiB batch target checked before appending, and null cleanup as in `capture`.
+- **SDK currently (`7a0cc8b8`):** `captureAi()` (`packages/react-native/src/posthog-rn.ts:2099-2116`) rejects an empty name with a warning, logs a non-`$ai_` name at debug level and sends it anyway, and returns the event uuid. `_enqueueAi()` (`:1496-1520`) runs `before_send` and `normalizeMessage()` (so `withoutNullProperties` applies) and hands the event to `CaptureAiLane` (`packages/react-native/src/capture-ai-lane.ts:57`), which has its own queue, timers, resend wait and sender. The lane drops an event over `maxEventBytes` (default 8 MiB + 64 KiB, whole-event measure), logging its name and size only (`enqueue`, `:108-144`), batches with the 5 MiB target before appending (`:312-320`), and evicts the oldest past `captureAiMaxQueueSize` (default 100) or 50 MiB. `_createCaptureAiLane()` (`packages/react-native/src/posthog-rn.ts:1388`) accepts `captureAiCompression` `'gzip'` or `'none'` (warns and uses gzip otherwise), `captureAiRequestTimeoutMs` (default 60 s), and clamps `captureAiMaxEventBytes` above the ceiling with a warning. `flush()` signals both lanes before waiting. The queue is on disk with Expo's file system and in memory otherwise, the variation #259 records. RN ships no AI wrapper or OpenTelemetry bridge, so the full-capture flag and context-attribution requirements don't apply; `captureTraceFeedback()` and `captureTraceMetric()` send through `captureAi()` (`:2131`, `:2150`). **Gap:** inherits Capture's `Set` serialization ([n5](#n5)).
+- **Backwards compatibility:** New API in 5.0.
+- **Remediation:** As [n5](#n5).
+
+### n36 — Event Batcher (🟡 Partial; was ✅)
+- **Spec requires:** count and interval triggers, FIFO batches, capture v1 batches closed before the 5 MiB target, and (#271) a client flush once a lane's queued bytes reach the target, "evaluated against the per-event byte sizes the batcher already tracks for the byte-aware batch boundary, so no event is serialized a second time only to run this check".
+- **SDK currently (`7a0cc8b8`):** defaults are `flushInterval` 30 s and `maxBatchSize` 50 (`packages/react-native/src/posthog-rn.ts:237-238`); `countWithinBatchByteTarget()` (`packages/core/src/posthog-core-stateless.ts:1429-1443`) closes each batch before 5 MiB, an oversize event going alone. `_scheduleQueuedBytesCheck()` (`packages/react-native/src/posthog-rn.ts:1455-1481`) runs on a zero-delay timer after `enqueue()` and flushes once queued bytes reach 5 MiB, as #271 allows. **Gap:** the check sizes events with `_queuedEventBytes()` (`:1483`), which serializes each queued message into its own `_queuedEventSizes` cache; the flush then normalizes the stored message into a new object and serializes it again in `_serializeForCapture()` (`:1260`) for `batchEventBytes()` and `sendBatch()`. So an event the check sized is serialized twice, which #271's wording rules out.
+- **Backwards compatibility:** Internal.
+- **Remediation:** Have the flush reuse the check's size (or the check reuse the flush's serialization), or relax the clause in #271 before it merges.
+
+### n37 — Get Feature Flags (🟡 Partial; was ✅)
+- **Spec requires:** a cache-only bulk read of flag values without payloads (Behavior step 4), tracking suppressible. #259 records React Native 5.0's `getAllFeatureFlags()` result list, `undefined` when flags are unavailable, each entry matching `getFeatureFlagResult`.
+- **SDK currently (`7a0cc8b8`):** `getFeatureFlags()` is removed. `getAllFeatureFlags()` (`packages/core/src/posthog-core.ts:1356-1367`) builds every entry with the same decoder and `isFlagValueEnabled()` as `getFeatureFlagResult`, makes no request and sends no `$feature_flag_called`, and returns `undefined` while no flags are cached. The shape is the recorded variant and carries payloads, so the row is 🟡, as posthog-ios 4.0 n9.
+- **Backwards compatibility:** Breaking in 5.0 by design (in the changeset and `MIGRATION.md`).
+- **Remediation:** None required beyond the recorded variant.

@@ -34,8 +34,8 @@ Names below use posthog-node spelling, then posthog-python spelling.
 |---|---|---|
 | `send`, template form | `POST {app host}/api/messaging/send/email/` with `{"template_id", "to", "message_data", "distinct_id"}` | `2xx` with `{"message_id", "replayed", "warnings"}` |
 | `send`, code form | the same route, with `{"template_key", "subject", "html" and/or "text", "to", "capture_engagement", "from", "reply_to", "cc", "bcc", "sensitive", "tracking", "headers", "tags", "attachments", "distinct_id"}` | `2xx` with `{"message_id", "replayed", "warnings"}` |
-| Upload URLs for attachments, before a send | `POST {app host}/api/messaging/attachments/uploads/` with `{"files": [{"sha256", "size"}]}` | `2xx` with `{"files": [{"sha256", "status", "url", "headers"}]}` |
-| Upload of one file | `PUT {url}` with the answer's `headers` and the file's bytes, to PostHog's file storage | `2xx` |
+| Upload URLs for attachments, before a send | `POST {app host}/api/messaging/attachments/uploads/` with `{"files": [{"sha256", "size"}]}` | `2xx` with `{"files": [{"sha256", "status", "url", "method", "headers"}]}` |
+| Upload of one file | `{method} {url}` (`PUT` today) with the answer's `headers` and the file's bytes, to PostHog's file storage | `2xx` |
 | `get` | `GET {app host}/api/messaging/emails/{message_id}/` | `200` with `{"id", "status", "created_at", "status_at", "reason"}` |
 
 These routes take the project from the secret key, so the path names no project. They accept project secret API keys only. The upload of a file goes to the storage URL that PostHog signed, without the secret key.
@@ -58,7 +58,7 @@ The status is one of `queued`, `sent`, `failed`, `delivered`, `bounced`, or `com
 | Other `429`, such as `upload_quota_exceeded` | `rate_limit_exceeded` |
 | `503`, or a network error | `service_unavailable` |
 | `attachment_upload_failed` with a storage `429` | `rate_limit_exceeded` |
-| `attachment_upload_failed` with a storage `500`, `502`, `503` or `504` | `service_unavailable` |
+| `attachment_upload_failed` with a storage `5xx` | `service_unavailable` |
 | `attachment_upload_failed` with a redirect, or another storage `4xx` | `application_error` |
 | A local `invalid_*`, `too_many_attachments` or `message_too_large` error, with no HTTP status | `validation_error` |
 | Another SDK error with no HTTP status, such as `client_disabled`, `client_closed`, `missing_app_host` or `unexpected_error` | `application_error` |
@@ -363,11 +363,11 @@ An error from a PostHog response SHALL carry the response's `code` unchanged, or
 
 ### Requirement: Error names
 
-An error SHALL carry a `name`, a coarse category for callers that branch on the kind of failure rather than the exact code. The name SHALL follow the mapping in the Error names table of this spec, which keys on the HTTP status and, for `409`, `422` and `429`, on the code.
+An error SHALL carry a `name`, a coarse category for callers that branch on the kind of failure rather than the exact code. The name SHALL follow the mapping in the Error names table of this spec, which keys on the HTTP status, on the code for `409`, `422` and `429`, and on the code `attachment_upload_failed`, whose status is the storage's.
 
 An error without an HTTP status SHALL be named `service_unavailable` for `network_error`; `validation_error` for a local argument error with an `invalid_*` code, `too_many_attachments` or `message_too_large`; and `application_error` for every other SDK code, such as `client_disabled`, `client_closed`, `missing_app_host` or `unexpected_error`. An SDK MAY report codes of its own for failures that only it can have, such as an unusable HTTP transport or a response too large to read, and SHALL name them by the same rules.
 
-An `attachment_upload_failed` error carries the storage's status, not PostHog's, so the SDK SHALL name it from that status instead: `rate_limit_exceeded` for a `429`, `service_unavailable` for a `500`, `502`, `503` or `504`, and `application_error` for a redirect or any other `4xx`.
+An `attachment_upload_failed` error carries the storage's status, not PostHog's, so the SDK SHALL name it from that status instead: `rate_limit_exceeded` for a `429`, `service_unavailable` for any `5xx`, and `application_error` for a redirect or any other `4xx`.
 
 #### Scenario: A quota error has the quota name
 - **WHEN** the response is `429` with code `quota_limited`
@@ -475,8 +475,10 @@ The code form SHALL take an optional list of attachments. Each attachment SHALL 
 Before any request, the SDK SHALL refuse:
 
 - more than 10 attachments, with the error `too_many_attachments`;
-- an email whose estimated size after Base64 encoding, with its files, bodies and headers, is over 40,000,000 bytes, with the error `message_too_large`. That is about 29 MB of files;
-- an attachment without a filename or without at least one byte of content, with the error `invalid_attachment` or the language's argument error, as "Argument error channel" allows.
+- an email whose estimated size is over 40,000,000 bytes, with the error `message_too_large`. That is about 29 MB of files;
+- an attachment whose filename is empty or only whitespace, or whose content has no bytes, with the error `invalid_attachment` or the language's argument error, as "Argument error channel" allows.
+
+The estimate SHALL be PostHog's: each part of `n` bytes counts `ceil(ceil(n / 3) * 4 * 78 / 76)` bytes, which is Base64 with line breaks every 76 characters. The parts are each file, the UTF-8 HTML (or nothing), and the UTF-8 text, or the HTML again when there is no text. To their sum add 65,536 bytes for headers and MIME boundaries, and 75 bytes for each started 42 bytes of the UTF-8 subject.
 
 An email error for one of these refusals SHALL name `attachments`, or the attachment it is about, as its field.
 
@@ -490,6 +492,11 @@ An email error for one of these refusals SHALL name `attachments`, or the attach
 - **THEN** the SDK reports the error code `message_too_large`
 - **AND** no request is made
 
+#### Scenario: A whitespace-only filename sends nothing
+- **WHEN** the caller sends a code-form email with an attachment named `"  "` and one byte of content
+- **THEN** the SDK reports an argument error
+- **AND** no request is made
+
 #### Scenario: An empty file sends nothing
 - **WHEN** the caller sends a code-form email with an attachment named `invoice.pdf` and no bytes
 - **THEN** the SDK reports an argument error
@@ -501,17 +508,22 @@ A send with attachments SHALL upload the files before it sends the email:
 
 1. The SDK SHALL hash each file's bytes with SHA-256, as lowercase hex.
 2. It SHALL send `POST {app host}/api/messaging/attachments/uploads/` with `{"files": [{"sha256", "size"}]}`, naming each distinct hash once with its size in bytes. This request SHALL use the authentication, host rules and retry policy of a send, with no idempotency key.
-3. PostHog answers with `files`, one item per hash. An item with `status` `present` means PostHog already has the file, so the SDK SHALL NOT upload it. An item with `status` `upload` carries a `url` and `headers`. An answer that does not say where to upload each file PostHog lacks SHALL produce the error `api_error`.
-4. The SDK SHALL `PUT` each file PostHog lacks to its `url`, with the answer's `headers` and without the secret key. It SHALL NOT follow a redirect. When the app host uses https, an upload URL that does not use https SHALL produce the error `api_error` before any upload.
+3. PostHog answers with `files`, one item per hash. An item with `status` `present` means PostHog already has the file, so the SDK SHALL NOT upload it. An item with `status` `upload` carries a `url`, a `method` and `headers`; PostHog answers `PUT` as the method. An answer that does not give a `url`, a `method` and `headers` for each file PostHog lacks SHALL produce the error `api_error`.
+4. The SDK SHALL send each file PostHog lacks to its `url` with the answer's `method` and `headers`, and without the secret key. It SHALL NOT follow a redirect. When the app host uses https, an upload URL that does not use https SHALL produce the error `api_error` before any upload.
 5. When every upload succeeds, the SDK SHALL send the email with `attachments` in the body: one reference per attachment, in the caller's order, with `sha256`, `filename`, and `content_type` and `content_id` when set.
 
 Each upload SHALL have at least the client's request timeout. An SDK MAY give an upload more time in proportion to the file's size, such as 10 more seconds for each MB.
 
 #### Scenario: A file PostHog lacks is uploaded before the send
 - **GIVEN** a code-form send with one attachment `invoice.pdf` whose SHA-256 is `9f86...`
-- **WHEN** PostHog answers the upload request with `{"files": [{"sha256": "9f86...", "status": "upload", "url": "https://storage.example.com/signed", "headers": {"Content-Type": "application/pdf"}}]}`
-- **THEN** the SDK sends `PUT https://storage.example.com/signed` with the file's bytes and `Content-Type: application/pdf`, and no `Authorization` header
+- **WHEN** PostHog answers the upload request with `{"files": [{"sha256": "9f86...", "status": "upload", "url": "https://storage.example.com/signed", "method": "PUT", "headers": {"Content-Length": "4", "x-amz-checksum-sha256": "n4bQ..."}}]}`
+- **THEN** the SDK sends `PUT https://storage.example.com/signed` with the file's bytes, `Content-Length: 4` and `x-amz-checksum-sha256: n4bQ...`, and no `Authorization` header
 - **AND** the send body then holds `"attachments": [{"sha256": "9f86...", "filename": "invoice.pdf"}]`
+
+#### Scenario: An upload item without a method sends nothing
+- **WHEN** PostHog answers the upload request with an `upload` item that has a `url` and `headers` but no `method`
+- **THEN** the SDK reports the error code `api_error`
+- **AND** no upload and no send request are made
 
 #### Scenario: A file PostHog has is not uploaded
 - **WHEN** PostHog answers the upload request with `status` `present` for every file
@@ -530,12 +542,23 @@ Each upload SHALL have at least the client's request timeout. An SDK MAY give an
 
 ### Requirement: Attachment upload failure
 
-When the storage answers an upload with a status outside `2xx`, including a redirect, once retries end, the SDK SHALL report the error `attachment_upload_failed` with the storage's status and the attachment as its field, and SHALL NOT send the email. A `404` from the upload request means PostHog has no upload route or the project cannot send email from code; the SDK SHALL report it with the field `attachments`, and with the code `not_found` when the response has no code.
+When the storage answers an upload with a status outside `2xx`, including a redirect, once retries end, the SDK SHALL report the error `attachment_upload_failed` with the storage's status and the attachment as its field, and SHALL NOT send the email. When an upload gets no answer, such as a connection failure or a timeout, once retries end, the SDK SHALL report the error `network_error` with the attachment as its field, and SHALL NOT send the email.
+
+An error from the upload request names fields of that request. The SDK SHALL report the field `files` as `attachments`, and the field `files__N`, or a field under it such as `files__N__size`, as the field of the attachment that entry `N` of the request names. A `404` from the upload request means PostHog has no upload route or the project cannot send email from code; the SDK SHALL report it with the field `attachments`, and with the code `not_found` when the response has no code.
 
 #### Scenario: A storage refusal sends no email
 - **WHEN** the storage answers the upload of a file with `403`
 - **THEN** the SDK reports the error code `attachment_upload_failed` with status 403
 - **AND** no send request is made
+
+#### Scenario: An upload without an answer is a network error
+- **WHEN** every upload attempt of a file fails to connect
+- **THEN** the SDK reports the error code `network_error` with the attachment as its field
+- **AND** no send request is made
+
+#### Scenario: A field of the upload request names the attachment
+- **WHEN** the upload request fails with a `400` whose `attr` is `files__0__size`
+- **THEN** the error names the attachment of entry 0 as its field, not `files__0__size`
 
 #### Scenario: A storage redirect is not followed
 - **WHEN** the storage answers the upload of a file with `307` and a `Location`

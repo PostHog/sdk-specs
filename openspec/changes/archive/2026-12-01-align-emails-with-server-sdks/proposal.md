@@ -24,9 +24,9 @@ behavior that most of them share, and the PR lists each SDK that diverges.
   `sensitive` is a boolean, and `tracking` is a boolean or a mapping.
 - **New Attachments**: the item shape, and the local refusals for more than 10 files
   (`too_many_attachments`), an email over 40 MB after Base64 encoding (`message_too_large`), and
-  a file without a filename or bytes (`invalid_attachment`).
+  a blank filename or an empty file (`invalid_attachment`). The size estimate is PostHog's formula.
 - **New Attachment upload**: hash each file, ask PostHog which files it lacks, upload those to
-  the URL PostHog signed, then send SHA-256 references. An upload uses at least the request
+  the URL and method PostHog signed, then send SHA-256 references. A failed upload with no answer is `network_error`. An upload uses at least the request
   timeout.
 - **New Attachment upload failure**: a storage refusal or redirect is
   `attachment_upload_failed`, and a `404` from the upload route is `not_found` on `attachments`.

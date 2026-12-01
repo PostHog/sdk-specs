@@ -133,6 +133,8 @@ This covers config version 2 entries. An inactive entry of an unknown config ver
 
 **Why.** The getters, snapshots and the event step already handle that record. With one shape, the local path changes nothing downstream, and the events that `feature-flag-called-tracker` and `experiment-exposure` define follow with `locally_evaluated` true. The exposure's dedupe key leaves out the source, so a remote fallback that repeats a local assignment is not a second exposure.
 
+A payload read with a caller's match value uses that value, as `get-feature-flag-payload` defines. A config version 2 definition has no payload table, so a match value has no payload and the flag is not evaluated for it, except `true` on a number or object flag: legacy getters render that flag's value as `true` and return the value as its payload, so the SDK evaluates the flag for it. Evaluating for any other match value would send a remote request, or leave a local-only read without a result, for a payload that the value does not have.
+
 ### 8. Dates in UTC
 
 **Choice.** A date or date-time without an offset, and the current time for a relative date, are read in UTC. The SDK passes UTC to the evaluator, never the host's timezone.

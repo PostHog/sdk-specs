@@ -227,6 +227,8 @@ The SDK SHALL hold a conclusive local result as the record that a `/flags?v=4` r
 
 The record SHALL NOT carry an experiment ID, a holdout ID or an assignment seed, and SHALL NOT be marked `failed`. Legacy getters SHALL render it as they render a `/flags?v=4` record: a boolean as it is, a string as the string, `null` as `false`, and a number or an object as `true`, with the value as its payload, which payload getters return decoded. A change that a caller makes to a returned object SHALL NOT change the definition or a later result.
 
+A payload getter that takes a match value from the caller SHALL use that value for a config version 2 flag, as `get-feature-flag-payload` defines, and SHALL NOT replace it with the evaluated value. A config version 2 definition has no payloads to look the value up in: only a number or object value has a payload, the value itself, which legacy getters render as `true`. For a config version 2 definition that is inactive or whose document is supported, a match value therefore has no payload, and the SDK SHALL return no payload without evaluating the flag and without a remote evaluation request. The one exception is the match value `true` on a flag whose `return_type` is `number` or `object`: the SDK SHALL evaluate the flag as for a read without a match value, and SHALL return the evaluated value as the payload only when the legacy getters render that value as `true`. A definition of an unknown config version, or with a document that the SDK cannot read, falls back as any read of that flag does.
+
 #### Scenario Outline: Legacy getters render each return type (@server)
 - **GIVEN** the config version 2 flag <flag> evaluates locally to <value> for distinct id "person-example"
 - **WHEN** the legacy flag getter and the legacy payload getter read it
@@ -237,6 +239,22 @@ The record SHALL NOT carry an experiment ID, a holdout ID or an assignment seed,
   | "checkout-copy" | `"short"` | `"short"` | no payload |
   | "results-per-page" | `20` | `true` | `20` |
   | "search-ranking" | `{"model": "semantic", "boost": 1.5}` | `true` | `{"model": "semantic", "boost": 1.5}` |
+
+#### Scenario Outline: A match value without a payload is not evaluated (@server)
+- **GIVEN** the config version 2 flag <flag>
+- **WHEN** the legacy payload getter reads it for distinct id "person-example" with the match value <match_value> and no person properties
+- **THEN** it returns no payload
+- **AND** no remote evaluation request is sent
+
+  | flag | match_value |
+  | "checkout-copy", a string flag whose first rule needs the person property "plan" | `"green"` |
+  | "results-per-page", a number flag | `false` |
+
+#### Scenario: The match value true reads a number flag's evaluated value (@server)
+- **GIVEN** the number flag "results-per-page" evaluates locally to `20` for distinct id "person-example"
+- **WHEN** the legacy payload getter reads it for distinct id "person-example" with the match value `true`
+- **THEN** it returns the payload `20`
+- **AND** no remote evaluation request is sent
 
 ### Requirement: Events of locally evaluated config version 2 flags
 

@@ -8,7 +8,7 @@ Send one transactional email, such as a password reset or a receipt, to one reci
 
 Server SDKs only. Both operations need a secret key (a project secret API key), which must never reach a client. The reference surfaces are `posthog.emails` in posthog-node and `client.emails`, `Emails` and `AsyncEmails` in posthog-python's `posthog.emails`. Other SDKs can use native names, async conventions, and error channels, as the requirements allow.
 
-Not covered: local templates (template data on a code send, the content hash, the upload by key), `cc`, `bcc`, custom headers, tags and attachments, which the send API does not accept yet.
+Not covered: local templates (template data on a code send, the content hash, the upload by key), `cc`, `bcc`, attachments, custom headers, tags, and the `tracking` and `sensitive` options. A later change specifies each.
 
 ## Public surface
 
@@ -17,7 +17,7 @@ Names below use posthog-node spelling, then posthog-python spelling.
 | Operation | Inputs and defaults | Result |
 |---|---|---|
 | `send`, template form | Required `to`, `templateId` / `template_id`; optional `templateData` / `template_data`, `distinctId` / `distinct_id`, `idempotencyKey` / `idempotency_key` (default: a UUID v4 for the call), `maxRetries` (default: the client's) | Send result: `id`, `replayed`, `warnings` |
-| `send`, code form | Required `to`, `templateKey` / `template_key`, `subject`, and `html`, `text` or both; optional `from` / `from_`, `replyTo` / `reply_to`, `captureEngagement` / `capture_engagement` (default: true), plus the same `distinctId`, `idempotencyKey` and `maxRetries` | Send result: `id`, `replayed`, `warnings` |
+| `send`, code form | Required `to`, `templateKey` / `template_key`, `subject`, and `html`, `text` or both; optional `from` / `from_`, `replyTo` / `reply_to`, `captureEngagement` / `capture_engagement` (deprecated), plus the same `distinctId`, `idempotencyKey` and `maxRetries` | Send result: `id`, `replayed`, `warnings` |
 | `get` | Message ID from a send result | Status record: `id`, `status`, `createdAt` / `created_at`, `statusAt` / `status_at`, `reason` |
 
 | Client option | posthog-node | posthog-python | Default |
@@ -132,7 +132,7 @@ For a client host that is not PostHog Cloud and no caller-set app host, the SDK 
 
 The template form SHALL hold `template_id` (the template ID in lowercase), `to`, `message_data` (the template data, or an empty object), and `distinct_id` only when the caller passed a distinct ID.
 
-The code form SHALL hold `template_key`, `subject`, `to`, `capture_engagement`, and `html`, `text` or both. It SHALL hold `from`, `reply_to` and `distinct_id` only when the caller passed them. A reply-to given as one address SHALL be sent as a one-item list, and an empty reply-to list SHALL be left out of the body.
+The code form SHALL hold `template_key`, `subject`, `to`, and `html`, `text` or both. It SHALL hold `capture_engagement`, `from`, `reply_to` and `distinct_id` only when the caller passed them. A reply-to given as one address SHALL be sent as a one-item list, and an empty reply-to list SHALL be left out of the body.
 
 #### Scenario: The template and its data reach the send route
 - **WHEN** the caller sends to `user@example.com` with template ID `0190F6D2-7C1E-7B3A-9F5E-1C2D3E4F5A6B`, template data `{"name": "Ada"}` and distinct ID `user_123`
@@ -141,7 +141,7 @@ The code form SHALL hold `template_key`, `subject`, `to`, `capture_engagement`, 
 
 #### Scenario: Rendered content reaches the same send route
 - **WHEN** the caller sends to `user@example.com` with template key `password-reset`, subject `Reset your password`, HTML `<p>Hi</p>` and distinct ID `user_123`
-- **THEN** the body is `{"template_key": "password-reset", "subject": "Reset your password", "html": "<p>Hi</p>", "capture_engagement": true, "to": "user@example.com", "distinct_id": "user_123"}`
+- **THEN** the body is `{"template_key": "password-reset", "subject": "Reset your password", "html": "<p>Hi</p>", "to": "user@example.com", "distinct_id": "user_123"}`
 
 #### Scenario: One reply-to address is sent as a list
 - **WHEN** the caller sends a code-form email with reply-to `support@example.com`
@@ -162,15 +162,15 @@ A send SHALL carry `Content-Type: application/json`, `Accept: application/json`,
 
 ### Requirement: Send code form
 
-The code form SHALL take a required template key and subject, with `html`, `text` or both, and SHALL take an optional sender address, an optional reply-to of one address or a list of addresses, and an optional capture-engagement flag that defaults to true. The template key names the email so PostHog can group its metrics, logs and status under it; it is not a template stored in PostHog. PostHog sends the content as given and does not store it.
+The code form SHALL take a required template key and subject, with `html`, `text` or both, and SHALL take an optional sender address, an optional reply-to of one address or a list of addresses, and an optional capture-engagement flag, deprecated in favor of the `tracking` option. When the caller leaves it out, PostHog captures engagement. The template key names the email so PostHog can group its metrics, logs and status under it; it is not a template stored in PostHog. PostHog sends the content as given and does not store it.
 
 The shared send inputs — the recipient, the distinct ID, the idempotency key and the per-send retry limit — apply to both forms.
 
 One call SHALL carry exactly one form. The SDK SHALL refuse, before any request, a call that names neither form, a call that names both, and a call that sets a field belonging to the other form, such as template data on a code send or a subject on a template send. Capture engagement belongs to the code form only: a template made in PostHog follows the project's engagement setting.
 
-#### Scenario: Capture engagement defaults to true
+#### Scenario: An unset capture engagement is left out
 - **WHEN** the caller sends a code-form email without a capture-engagement value
-- **THEN** the body holds `"capture_engagement": true`
+- **THEN** the body has no `capture_engagement`
 
 #### Scenario: A call that names both forms sends nothing
 - **WHEN** the caller sends an email with both a template ID and a template key

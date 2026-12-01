@@ -265,14 +265,16 @@ Feature: Capture
 
   # The value "" is the empty string, a variant PostHog no longer accepts for new flags.
   @client
-  Scenario: Empty variant flag is left out of active feature flags
+  Scenario: A client event carries flag values but no flag list or payloads
     Given the SDK is initialized with token "test-token"
     And cached feature flags are:
-      | key       | value |
-      | beta-ui   | true  |
-      | legacy-ui | ""    |
+      | key       | value | payload           |
+      | beta-ui   | true  |                   |
+      | checkout  | blue  | {"cta":"Try now"} |
+      | legacy-ui | ""    |                   |
     When capture is called with event "Signed Up"
     Then one event named "Signed Up" should be enqueued
-    And the enqueued event property "$active_feature_flags" should contain "beta-ui"
-    And the enqueued event property "$active_feature_flags" should not contain "legacy-ui"
+    And the enqueued event property "$feature/checkout" should equal "blue"
     And the enqueued event property "$feature/legacy-ui" should equal ""
+    And the enqueued event should not include property "$active_feature_flags"
+    And the enqueued event should not include property "$feature_flag_payloads"

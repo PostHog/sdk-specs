@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `44fe27a`
 **Summary:** 42 ✅ · 16 🟡 · 1 ❌ · 11 ➖ · 0 ❓ (70 rows; previous 42/16/1/10/0 on 69 rows at `c5e788bd` + `aaa23d39`; 2026-10-19 at `c5e788bd` scored 37/16/5/6/0; previous full audit 2026-08-10 at `8659a7b4` scored 31/16/9/3/0 on 59 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`). This note rescores no row. The next audit scores it. Ship the fix only after every PostHog project stores its events in the event store that drops these properties. This SDK must stop adding `$active_feature_flags` (`posthog/src/main/java/com/posthog/PostHog.kt:934`, `posthog/src/main/java/com/posthog/PostHogStateless.kt:199` at `f7c80566f`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`PostHog.kt:2874`). The empty-variant requirement for `$active_feature_flags` is removed.
+
 **Why the 2026-10-19 run:** rotation priority 3 — the pointer was ten weeks old, and android carries the
 mobile reference for Session Replay Debug Properties. It was also the cheapest third slot available:
 this run already had the repository cloned to resolve posthog-flutter's Unknown cells, since Flutter

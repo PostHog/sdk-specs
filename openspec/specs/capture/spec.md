@@ -100,7 +100,7 @@ The following steps are the canonical flow for a single capture call. Client and
      1. Properties the SDK sets itself, such as SDK environment and feature flag properties, `$groups` from registered groups (the event's group wins per group type), `$is_identified`, and person processing (on capture v1 the `process_person_profile` option; on legacy capture the `$process_person_profile` property).
      2. Super/registered properties and registered options, except a registered `$process_person_profile` property or registered `process_person_profile` option on identity events (see **Caller-supplied event properties take precedence**). On capture v1 an option set by any layer wins over a legacy option property (see **Per-event options replace the legacy option properties**).
      3. Caller-supplied `properties` and `options`. These win over everything above, and `before_send` (step 6) can change the result (see **Caller-supplied event properties take precedence**).
-   - **Server, capture v1:** the call's `properties` and `options` win. The ambient request context, then the SDK-level default properties and options, then the values the SDK adds itself (`$is_server`, `$geoip_disable` from the client setting, system context, the `$feature/<key>` and `$active_feature_flags` properties derived from a flags snapshot or `send_feature_flags`, `$release_id`, and `$trace_id` with `$span_id` where the SDK derives them) fill only the keys the layers above left unset. A built-in integration's library label fills before the ambient context, and the SDK's own `$lib` and `$lib_version` fill last (see **Events name their own library**). `$groups` comes from the `groups` option, merged key by key over a `$groups` property. See **Server SDKs build every event in one layer order**.
+   - **Server, capture v1:** the call's `properties` and `options` win. The ambient request context, then the SDK-level default properties and options, then the values the SDK adds itself (`$is_server`, `$geoip_disable` from the client setting, system context, the `$feature/<key>` properties derived from a flags snapshot or `send_feature_flags`, `$release_id`, and `$trace_id` with `$span_id` where the SDK derives them) fill only the keys the layers above left unset. A built-in integration's library label fills before the ambient context, and the SDK's own `$lib` and `$lib_version` fill last (see **Events name their own library**). `$groups` comes from the `groups` option, merged key by key over a `$groups` property. See **Server SDKs build every event in one layer order**.
    - **Server, legacy capture:** request-context properties, then caller-supplied `properties`, then SDK-stamped properties. Server SDKs on legacy capture stamp `$lib` and `$lib_version` over the caller's values, and posthog-python 7.x, posthog-go 1.x, dotnet (`SuperProperties`) and elixir (`global_properties`) apply their SDK-level default properties after the caller's properties too.
 5. **Attach envelope fields.** Assign `timestamp` (caller override or `now()`, serialized in ISO 8601 and normalized to its equivalent UTC instant regardless of the input's original timezone/offset, preserving sub-second precision when the input carries it), `uuid` (caller override or a freshly generated UUIDv7; server SDKs normalize it to canonical lowercase hyphenated form), `distinct_id`, and `event` to the message. Server SDKs on legacy capture additionally stamp `$lib` / `$lib_version` onto properties here if not already present. On capture v1 the SDK fills `$lib` and `$lib_version` from its own identity as a pair, after every other layer, and only where the event does not already name its library (see **Events name their own library**).
 6. **Run `before_send` hook.** If the SDK has been configured with a `before_send` callback (Python, Go, Rust, posthog-js, .NET), invoke it with the fully-assembled message. The callback may return a modified message, or return `null`/`None` to drop the event. If the callback throws, log a warning, stop the hook chain, and drop the event. Never enqueue the original or partially processed message after a hook failure. Server SDKs re-normalize the message `uuid` after the hook returns, because the hook may have replaced it with another accepted form. On capture v1 the legacy option properties are hoisted into `options` after the hook returns (see **Per-event options replace the legacy option properties**). The SDK sends the message the callback returns as it is, with one allowance: when the returned message has no `options`, the SDK either sends no options, dropping even the SDK's personless `process_person_profile: false`, or keeps the pre-hook options (see **Server SDKs build every event in one layer order**). An empty `options` map always clears them. SDK docs and migration guides SHALL tell callers to keep `options` when a hook builds a new message, and to change a setting through `options`, because a legacy option property the hook adds does not replace an option that is already set. An SDK that keeps the pre-hook options SHALL also tell callers to return an empty `options` map to clear them.
@@ -112,7 +112,7 @@ The following steps are the canonical flow for a single capture call. Client and
 ## State & lifecycle
 
 - **Ambient state read** (client only): current distinct id, `$device_id`, `$session_id`/`$window_id`, super properties, registered groups, opt-out flag, person-processing flag.
-- **Ambient state written** (client only): session timers (event activity resets session expiry), initial campaign/referrer props on first capture per session, persisted super properties when survey/tour events are captured, `set_once` sent-tracking to avoid re-sending initial props.
+- **Ambient state written** (client only): session timers (event activity resets session expiry), initial campaign/referrer props on first capture per session, persisted survey and tour activation state when survey/tour events are captured (kept off events, see **Events omit the properties PostHog does not store**), `set_once` sent-tracking to avoid re-sending initial props.
 - **Server:** no per-user state is read or written. The only shared state touched is the outgoing queue, the global `before_send` callback, and (optionally) the feature flag cache for `send_feature_flags`.
 - **Bookkeeping:** `capture` does not persist the event locally beyond the in-flight queue. Once the background flush succeeds, the queue entry is removed. On a failed flush, events return to the front of the queue (see the retry queue spec).
 
@@ -138,7 +138,7 @@ The following steps are the canonical flow for a single capture call. Client and
 - **`register` / `unregister`** (client) — mutate the super properties that capture merges into every event.
 - **`group` / `group_identify`** — populate the `$groups` property that capture attaches to each event.
 - **`alias`** — internally dispatches a `capture` call with event name `$create_alias`.
-- **Feature flags** — when `send_feature_flags` is enabled, capture calls into the flag evaluator (local or remote) to stamp `$feature/<key>` and `$active_feature_flags` onto the event.
+- **Feature flags** — when `send_feature_flags` is enabled, capture calls into the flag evaluator (local or remote) to stamp `$feature/<key>` onto the event. Capture never adds `$active_feature_flags` or flag payloads (see **Events omit the properties PostHog does not store**).
 - **Session replay** — on client SDKs that support replay, capture updates session state so that replay snapshots remain attached to the same `$session_id`.
 - **Autocapture / pageview / heatmaps** — these features internally call capture with reserved event names (`$autocapture`, `$pageview`, `$pageleave`, `$heatmap`, `$web_vitals`).
 - **Exception capture** — `captureException` wraps `capture` with event name `$exception` and a normalized stacktrace property. Calling `capture('$exception', ...)` directly produces a warning in SDKs that ship `captureException` (posthog-js, posthog-python).
@@ -937,7 +937,7 @@ A server SDK that delivers events through capture v1 SHALL build each event in t
 
 1. **Identity resolves first.** The distinct id comes from the call, then the ambient request context, then a generated personless id (or the SDK's existing error for a missing id). A context session id becomes `$session_id` unless the event has its own.
 2. **The call's own values.** The call's `properties` and `options`, and typed call values (`groups`, a typed `$set` or `$set_once`), which win key by key over the same key in `properties`. On an identify-style event this step also sets `process_person_profile` from the call alone: the call's option, else its `$process_person_profile` property moved into the option, else `true` unless step 1 generated a personless id (see **Distinct ids and identity fallbacks on capture v1**).
-3. **Fill-only defaults**, each layer filling only what the layers above left unset: a built-in integration's library label (`$lib` with `$lib_version`, see **Events name their own library**), then the ambient request context, then the SDK-level default properties and options, then the values the SDK adds itself (`$is_server`, `$geoip_disable` from the client setting, system context, the `$feature/<key>` and `$active_feature_flags` properties derived from a flags snapshot or `send_feature_flags`, `$release_id`, the `process_person_profile: false` option for a personless event, `$trace_id` with `$span_id` from an active OpenTelemetry span, added as a pair only when no layer set either key, and last the SDK's own `$lib` and `$lib_version`, filled as a pair by the rule in **Events name their own library**). A property is unset only when its key is missing, so a `null` property blocks the fill; an option is unset when it is missing or `null`. `$lib` and `$lib_version` merge key by key like other properties. An SDK MAY also treat a `$lib` or `$lib_version` that is not a non-empty string as unset while merging layers; the SDK's own pair fill always does. `$set`, `$set_once`, `$groups` and `$group_set` fill one level deep when both values are objects.
+3. **Fill-only defaults**, each layer filling only what the layers above left unset: a built-in integration's library label (`$lib` with `$lib_version`, see **Events name their own library**), then the ambient request context, then the SDK-level default properties and options, then the values the SDK adds itself (`$is_server`, `$geoip_disable` from the client setting, system context, the `$feature/<key>` properties derived from a flags snapshot or `send_feature_flags`, `$release_id`, the `process_person_profile: false` option for a personless event, `$trace_id` with `$span_id` from an active OpenTelemetry span, added as a pair only when no layer set either key, and last the SDK's own `$lib` and `$lib_version`, filled as a pair by the rule in **Events name their own library**). A property is unset only when its key is missing, so a `null` property blocks the fill; an option is unset when it is missing or `null`. `$lib` and `$lib_version` merge key by key like other properties. An SDK MAY also treat a `$lib` or `$lib_version` that is not a non-empty string as unset while merging layers; the SDK's own pair fill always does. `$set`, `$set_once`, `$groups` and `$group_set` fill one level deep when both values are objects.
 4. **`before_send`** runs on an isolated copy of the assembled event, including `options`, and has the final say. On an identify-style event whose option is set, the SDK removes any `$process_person_profile` property first, so the hook sees one value. The SDK SHALL NOT add or re-add any value after the hook, with two allowances: it MAY re-impose the uuid it generated before the hook, because a hook must not resend an SDK-generated uuid (see **Event uuid is sent in canonical form**), and it MAY treat a returned event whose `options` is absent as keeping the pre-hook options, while an empty `options` map still clears them. Where a minimized `$feature_flag_called` event is built, its allowlist SHALL be applied after step 3 and before step 4, and SHALL keep the legacy option properties, `$session_id` and `$window_id`.
 5. **Hoisting**, once, in the wire builder: the legacy option properties move into `options`, `$session_id` and `$window_id` move to their top-level fields. `$lib` and `$lib_version` stay in `properties`.
 
@@ -1337,28 +1337,6 @@ Constructing an SDK client that delivers events through capture v1 SHALL never t
 - **THEN** the initialization should not throw
 - **AND** no capture request should have been received
 
-### Requirement: Empty variant is not an active feature flag
-
-When a client SDK stamps cached feature flags onto a captured event, a flag whose value is the empty string `""` SHALL NOT be listed in `$active_feature_flags`. Its `$feature/<key>` property SHALL still carry `""`.
-
-Known gap: posthog-js core and react-native list every cached flag key in `$active_feature_flags`, including one whose value is `""`. A follow-up should leave it out there.
-
-#### Scenario: Empty variant flag is left out of active feature flags (@client)
-- **GIVEN** a fresh SDK acceptance test harness
-- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
-- **AND** persistent storage is empty
-- **AND** the mock PostHog server is reset
-- **GIVEN** the SDK is initialized with token "test-token"
-- **AND** cached feature flags are:
-  | key       | value |
-  | beta-ui   | true  |
-  | legacy-ui | ""    |
-- **WHEN** capture is called with event "Signed Up"
-- **THEN** one event named "Signed Up" should be enqueued
-- **AND** the enqueued event property "$active_feature_flags" should contain "beta-ui"
-- **AND** the enqueued event property "$active_feature_flags" should not contain "legacy-ui"
-- **AND** the enqueued event property "$feature/legacy-ui" should equal ""
-
 ### Requirement: Capture serializes set-like and listed sequence property values as arrays
 
 When the SDK serializes a captured event for wire delivery or a disk-backed event queue, a custom property value in one of the following categories SHALL serialize as a JSON array of its elements. The SDK MUST NOT serialize such a value as an empty object, as JSON `null`, or as a string representation of the container, and MUST NOT drop the property or the event because of it.
@@ -1414,4 +1392,86 @@ This is a serialization rule. It does not require an SDK's public property types
 - **AND** the SDK is flushed
 - **THEN** one event named "Nested Set" should be received
 - **AND** its custom property "outer" should equal JSON `[{"inner":["a"]}]`
+
+### Requirement: Events omit the properties PostHog does not store
+
+PostHog does not store the following top-level event properties: its event store drops them when it writes an event. The SDK SHALL NOT add any of them to an event it builds, whether the value comes from its flag cache, a flags snapshot, `send_feature_flags`, bootstrap data, persisted state, or a property the SDK registers itself.
+
+| Property | What it holds |
+| --- | --- |
+| `$active_feature_flags` | The keys of the enabled flags. |
+| `$feature_flag_payloads` | The payload of every cached flag, on every event. |
+| `$feature_flag_payload` | The payload of the flag that a `$feature_flag_called` or `$experiment_exposure` event reports. |
+| `$feature_flag_bootstrapped_payload` | The bootstrapped payload of the flag that a `$feature_flag_called` event reports. |
+| `$feature_flag_original_payload` | The payload that a local flag override replaced. |
+| `$surveys_activated` | The ids of the surveys that an event activated. |
+| `$product_tours_activated` | The ids of the product tours that an event activated. |
+| `ph_product_tours` | The cached product tour definitions. |
+| `$product_tours_enabled_server_side` | The product tours switch from remote config. |
+
+The rule applies to every event the SDK builds, including `$feature_flag_called`, `$experiment_exposure` and a minimized `$feature_flag_called` event. The SDK MAY keep these values in memory or in persistent storage for its own use, such as payload reads and survey or tour display. It keeps them off the event.
+
+`$feature/<key>` is not on the list. Capture SHALL attach `$feature/<key>` wherever the other requirements call for it, including for a flag whose value is the empty string `""`. The event store keeps those values.
+
+A value that the caller supplies under one of these names, in a capture call's properties, in a property the caller registers, or from a `before_send` hook, belongs to the caller. The SDK SHALL NOT remove it, as with any other caller property (see **Caller-supplied event properties take precedence**). The one exception is a minimized `$feature_flag_called` event, whose allowlist in `feature-flag-called-tracker` strips it like any other caller property. The event store still drops it.
+
+The SDK SHALL NOT offer a configuration option that puts these properties back on events.
+
+> Note (non-normative): an SDK release that stops sending these properties ships only after every PostHog project stores its events in the event store that drops them. Until then, a project on the older store can still query the properties.
+
+AI properties such as `$ai_input` and `$ai_output_choices` are not on the list. PostHog stores them with AI events, and `capture-ai` governs when SDKs send them.
+
+#### Scenario: A client event carries flag values but no flag list or payloads (@client)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** cached feature flags are:
+  | key       | value | payload           |
+  | beta-ui   | true  |                   |
+  | checkout  | blue  | {"cta":"Try now"} |
+  | legacy-ui | ""    |                   |
+- **WHEN** capture is called with event "Signed Up"
+- **THEN** one event named "Signed Up" should be enqueued
+- **AND** the enqueued event property "$feature/checkout" should equal "blue"
+- **AND** the enqueued event property "$feature/legacy-ui" should equal ""
+- **AND** the enqueued event should not include property "$active_feature_flags"
+- **AND** the enqueued event should not include property "$feature_flag_payloads"
+
+#### Scenario: A server event built from a flags snapshot carries no flag list (@server)
+- **GIVEN** a snapshot contains "checkout" with variant "blue" and "new-nav" with value `false`
+- **WHEN** an event is captured with the snapshot
+- **THEN** the event has `$feature/checkout` equal to "blue"
+- **AND** the event has `$feature/new-nav` equal to `false`
+- **AND** the event has no `$active_feature_flags` property
+
+#### Scenario: A server event with send_feature_flags carries no flag list (@server)
+- **GIVEN** remote evaluation for distinct id "user-123" returns "checkout" with variant "blue"
+- **WHEN** an event is captured for "user-123" with `send_feature_flags` enabled
+- **THEN** the event has `$feature/checkout` equal to "blue"
+- **AND** the event has no `$active_feature_flags` property
+
+#### Scenario: A flag-called event carries no payload (@both)
+- **GIVEN** the SDK has the value "blue" and the payload `{"cta":"Try now"}` for the flag "checkout"
+- **WHEN** "checkout" is read and `$feature_flag_called` is captured
+- **THEN** the event has `$feature_flag` "checkout" and `$feature_flag_response` "blue"
+- **AND** the event has no `$feature_flag_payload` property
+
+#### Scenario: An overridden payload stays off the flag-called event (@client)
+- **GIVEN** the SDK has the payload `{"cta":"Try now"}` for the flag "checkout"
+- **AND** a local override replaced that payload with `{"cta":"Override"}`
+- **WHEN** "checkout" is read and `$feature_flag_called` is captured
+- **THEN** the event has neither `$feature_flag_payload` nor `$feature_flag_original_payload`
+
+#### Scenario: Survey and tour state stays off events (@client)
+- **GIVEN** a survey and a product tour that the event "Clicked Buy" activates
+- **AND** the SDK has loaded survey and product tour definitions from remote config
+- **WHEN** capture is called with event "Clicked Buy" and then with event "Viewed Cart"
+- **THEN** neither event has `$surveys_activated`, `$product_tours_activated`, `ph_product_tours` or `$product_tours_enabled_server_side`
+
+#### Scenario: A caller-supplied value is sent unchanged (@both)
+- **GIVEN** the SDK has cached or evaluated flags
+- **WHEN** capture is called with properties `{"$active_feature_flags": ["custom"]}`
+- **THEN** the event has `$active_feature_flags` equal to `["custom"]`
 

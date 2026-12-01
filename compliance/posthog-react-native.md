@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `c72e367` (2026-10-19 rows); `752f899` plus [#146](https://github.com/PostHog/sdk-specs/pull/146) at `d387ab79`, treated as merged, for the nine plugin 3.0 rows
 **Summary:** 28 ✅ · 29 🟡 · 2 ❌ · 5 ➖ · 0 ❓ (64 rows; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`). This note rescores no row. The next audit scores it. Ship the fix only after every PostHog project stores its events in the event store that drops these properties. This SDK must stop adding `$active_feature_flags` (`packages/core/src/posthog-core.ts:258` at posthog-js `4d7ccd3be`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`posthog-core.ts:1197`). The empty-variant requirement for `$active_feature_flags`, recorded here as a known gap, is removed, so that gap closes when the list goes.
+
 **Repo layout (unchanged, re-confirmed):** `PostHog/posthog-react-native` is archived; the SDK lives at
 `packages/react-native/src` (`PostHog extends PostHogCore`, `posthog-rn.ts`, now 3,345 lines — up from
 2,900 at the last audit) and shares `packages/core/src` with `packages/browser` and `packages/node`.

@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `513d94c`
 **Summary:** 9 ✅ · 21 🟡 · 4 ❌ · 29 ➖ · 1 ❓ (64 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`). This note rescores no row. The next audit scores it. Ship the fix only after every PostHog project stores its events in the event store that drops these properties. This SDK must stop adding `$active_feature_flags` (`packages/node/src/client.ts:417` and `packages/node/src/feature-flag-evaluations.ts:299` at posthog-js `4d7ccd3be`). `$feature/<key>` stays.
+
 **2026-10-19 correction (not a re-audit):** the Traces row moved ❌→❓. The 2026-10-12 audit recorded
 "no OTLP `/i/v1/traces` pipeline anywhere in the monorepo"; the pipeline had in fact merged on
 2026-09-10 and posthog-node is the package that wires it. See [n2](#n2). Every other row on this

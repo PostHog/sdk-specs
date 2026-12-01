@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `795b69f`; re-checked at `44fe27a`, whose one later spec change (#233, local flag evaluation) is server-only and moves no row
 **Summary:** 15 ✅ · 36 🟡 · 8 ❌ · 11 ➖ · 0 ❓ (70 rows; first audit). On the shared 69-row basis (without Get Remote Config Payload, ➖): 15 ✅ · 36 🟡 · 8 ❌ · 10 ➖.
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`). This note rescores no row. The next audit scores it. posthog-kmp's events come from posthog-android, posthog-ios and posthog-js, so it conforms once they stop adding `$active_feature_flags` and the payload properties. Its `MIGRATION.md` describes `$active_feature_flags` on captured events, which a docs update should drop.
+
 **Why this run:** posthog-kmp has no compliance file yet. 1.0.0 is its first stable release.
 
 **Row count.** The root `README.md` table at `795b69f` lists **70** capabilities: Get Remote Config Payload

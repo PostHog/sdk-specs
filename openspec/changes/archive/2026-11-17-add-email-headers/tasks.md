@@ -1,7 +1,7 @@
 ## 1. Spec delta
 
 - [x] 1.1 Modify **Send code form** in `emails` so the code form takes optional headers and tags mappings, sent as given, and a template send refuses them
-- [x] 1.2 Modify **Send request** so the code-form body holds `headers` and `tags` only when the caller passed them
+- [x] 1.2 Modify **Send request** so the code-form body holds `headers` and `tags` only when the caller passed a nonempty mapping
 
 ## 2. Prose alignment (applied at archive, outside the requirement delta)
 

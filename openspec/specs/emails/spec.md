@@ -8,7 +8,7 @@ Send one transactional email, such as a password reset or a receipt, to one reci
 
 Server SDKs only. Both operations need a secret key (a project secret API key), which must never reach a client. The reference surfaces are `posthog.emails` in posthog-node and `client.emails`, `Emails` and `AsyncEmails` in posthog-python's `posthog.emails`. Other SDKs can use native names, async conventions, and error channels, as the requirements allow.
 
-Not covered: local templates (template data on a code send, the content hash, the upload by key), `cc`, `bcc`, tags and attachments, which the send API does not accept yet.
+Not covered: local templates (template data on a code send, the content hash, the upload by key), `cc`, `bcc` and attachments, which the send API does not accept yet.
 
 ## Public surface
 
@@ -132,7 +132,7 @@ For a client host that is not PostHog Cloud and no caller-set app host, the SDK 
 
 The template form SHALL hold `template_id` (the template ID in lowercase), `to`, `message_data` (the template data, or an empty object), and `distinct_id` only when the caller passed a distinct ID.
 
-The code form SHALL hold `template_key`, `subject`, `to`, `capture_engagement`, and `html`, `text` or both. It SHALL hold `from`, `reply_to`, `headers`, `tags` and `distinct_id` only when the caller passed them. A reply-to given as one address SHALL be sent as a one-item list, and an empty reply-to list SHALL be left out of the body.
+The code form SHALL hold `template_key`, `subject`, `to`, `capture_engagement`, and `html`, `text` or both. It SHALL hold `from`, `reply_to`, `headers`, `tags` and `distinct_id` only when the caller passed them. A reply-to given as one address SHALL be sent as a one-item list. An empty reply-to list, and an empty or unset headers or tags mapping, SHALL be left out of the body.
 
 #### Scenario: The template and its data reach the send route
 - **WHEN** the caller sends to `user@example.com` with template ID `0190F6D2-7C1E-7B3A-9F5E-1C2D3E4F5A6B`, template data `{"name": "Ada"}` and distinct ID `user_123`
@@ -150,6 +150,10 @@ The code form SHALL hold `template_key`, `subject`, `to`, `capture_engagement`, 
 #### Scenario: An empty reply-to list is left out
 - **WHEN** the caller sends a code-form email with an empty reply-to list
 - **THEN** the body has no `reply_to`
+
+#### Scenario: Empty headers are left out
+- **WHEN** the caller sends a code-form email with headers `{}`
+- **THEN** the body has no `headers`
 
 #### Scenario: Headers reach the body as given
 - **WHEN** the caller sends a code-form email with headers `{"X-Entity-Ref-ID": "order-1234"}`
@@ -170,7 +174,7 @@ A send SHALL carry `Content-Type: application/json`, `Accept: application/json`,
 
 ### Requirement: Send code form
 
-The code form SHALL take a required template key and subject, with `html`, `text` or both, and SHALL take an optional sender address, an optional reply-to of one address or a list of addresses, an optional capture-engagement flag that defaults to true, optional headers, a mapping of header names to values, and optional tags, a mapping of tag names to values that PostHog adds to the email's events. The template key names the email so PostHog can group its metrics, logs and status under it; it is not a template stored in PostHog. PostHog sends the content as given and does not store it.
+The code form SHALL take a required template key and subject, with `html`, `text` or both, and SHALL take an optional sender address, an optional reply-to of one address or a list of addresses, an optional capture-engagement flag that defaults to true, optional email headers, a mapping of header names to string values that PostHog puts on the email itself, not on the HTTP request, and optional tags, a mapping of tag names to string values that PostHog adds to the email's events. The template key names the email so PostHog can group its metrics, logs and status under it; it is not a template stored in PostHog. PostHog sends the content as given and does not store it.
 
 The SDK SHALL check only that headers and tags are each a mapping, and SHALL send them as given. PostHog decides which header names, tag names and values a send takes, and refuses the rest, so the SDK SHALL NOT check them.
 

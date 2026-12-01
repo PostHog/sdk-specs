@@ -8,9 +8,7 @@ Feature: Local evaluation of config version 2 flags
   # The mixed feed is fixtures/wire/definitions_feed.json of the rules v2 contract
   # (contract 12.0.0, posthog-sdk-test-harness 1.39.0), read with its context: distinct id
   # "person-example" and person properties {"plan": "pro"}. The "example-display-key"
-  # documents come from corpus/v2_local_evaluation.json of the same contract. A document
-  # names the project's timezone in "timezone" where a scenario needs one; the definitions
-  # service serves each document as given.
+  # documents come from corpus/v2_local_evaluation.json of the same contract.
   #
   # Seven steps need harness bindings that the local evaluation suite adds
   # (posthog-sdk-test-harness#123):
@@ -211,8 +209,9 @@ Feature: Local evaluation of config version 2 flags
       | inactive-unsupported-document   | {"version":2,"return_type":"boolean","default_value":true,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"scheduled_release","targeting":{"properties":[]},"value":true}]}                                                                                                                                                                                                                                                  |
 
   # Dates: the feed names the project's timezone in its top-level "timezone" (contract
-  # 12.1.0, posthog-sdk-test-harness#126). The documents without a known timezone are the
-  # unknown_timezone cases of corpus/v2_local_evaluation.json of that contract.
+  # 12.1.0, posthog-sdk-test-harness#126), and the definitions service serves each document
+  # as given. The documents without a known timezone are the unknown_timezone cases of
+  # corpus/v2_local_evaluation.json of that contract.
 
   @case:<case_id>
   Scenario Outline: A filter date without an offset is midnight in the project's timezone
@@ -248,12 +247,12 @@ Feature: Local evaluation of config version 2 flags
 
   @case:<case_id>
   Scenario Outline: Without a known timezone a date that needs one has no local value
-    A missing, null or empty timezone, and a name that the runtime cannot resolve, are an
-    unknown timezone. The feed still loads: "layout-preview" keeps its local value.
+    The feed still loads, and its other flags decide locally: "layout-preview", dates with
+    an offset, epoch seconds, and a rule that matches before a date rule.
 
     Given the definitions service serves this typed document for v=2 requests:
       """application/json
-      {"definitions":{<timezone>"flags":[{"id":601,"key":"launch-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"<operator>","value":<value>,"negation":false}]},"value":true}]}},{"id":302,"key":"layout-preview","active":true,"version":7,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"exact","value":["pro"],"negation":false}]},"value":true}]}}],"group_type_mapping":{},"cohorts":{}}}
+      {"definitions":{<timezone>"flags":[{"id":601,"key":"launch-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"<operator>","value":<value>,"negation":false}]},"value":true}]}},{"id":302,"key":"layout-preview","active":true,"version":7,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"exact","value":["pro"],"negation":false}]},"value":true}]}},{"id":604,"key":"offset-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"offset_at","type":"person","operator":"is_date_after","value":"2024-03-31T00:00:00+01:00","negation":false}]},"value":true}]}},{"id":605,"key":"epoch-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"epoch_at","type":"person","operator":"is_date_before","value":"2024-03-31T00:00:00Z","negation":false}]},"value":true}]}},{"id":606,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"default","rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"exact","value":["pro"],"negation":false}]},"value":"first"},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"is_date_before","value":"2024-03-31","negation":false}]},"value":"second"}]}}],"group_type_mapping":{},"cohorts":{}}}
       """
     And the SDK is initialized for native local evaluation with JSON arguments:
       """application/json
@@ -261,11 +260,11 @@ Feature: Local evaluation of config version 2 flags
       """
     When evaluate flags and read is called with JSON arguments:
       """application/json
-      {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"person_properties":{"plan":"pro","signed_up_at":"<signed_up_at>"}},"reads":[{"method":"get_flag","key":"launch-window"},{"method":"get_flag","key":"layout-preview"}]}
+      {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"person_properties":{"plan":"pro","signed_up_at":"<signed_up_at>","offset_at":"2024-03-30T23:30:00Z","epoch_at":1711841400}},"reads":[{"method":"get_flag","key":"launch-window"},{"method":"get_flag","key":"layout-preview"},{"method":"get_flag","key":"offset-window"},{"method":"get_flag","key":"epoch-window"},{"method":"get_flag","key":"example-display-key"}]}
       """
     Then the public snapshot outcomes should have these semantics:
       """application/json
-      {"results":[{"missing":true},{"value":true}]}
+      {"results":[{"missing":true},{"value":true},{"value":true},{"value":true},{"value":"first"}]}
       """
     And no remote flag evaluation path should have been requested
 
@@ -308,50 +307,6 @@ Feature: Local evaluation of config version 2 flags
       """
     Then the public flag getter should return exactly JSON false
     And exactly 1 requests containing /flags should have been received
-
-  @case:<case_id>
-  Scenario Outline: Without a known timezone dates with an offset and epoch seconds decide locally
-    Given the definitions service serves this typed document for v=2 requests:
-      """application/json
-      {"definitions":{"flags":[{"id":604,"key":"launch-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"<operator>","value":<value>,"negation":false}]},"value":true}]}}],"group_type_mapping":{},"cohorts":{}}}
-      """
-    And the SDK is initialized for native local evaluation with JSON arguments:
-      """application/json
-      {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
-      """
-    When the local flag getter is called with JSON arguments:
-      """application/json
-      {"key":"launch-window","distinct_id":"person-example","person_properties":{"signed_up_at":<signed_up_at>}}
-      """
-    Then the local flag getter should return JSON true
-    And no remote flag evaluation path should have been requested
-
-    Examples:
-      | case_id                    | operator       | value                       | signed_up_at           |
-      | no-timezone-offset-dates   | is_date_after  | "2024-03-31T00:00:00+01:00" | "2024-03-30T23:30:00Z" |
-      | no-timezone-epoch-property | is_date_before | "2024-03-31T00:00:00Z"      | 1711841400             |
-
-  Scenario: Without a known timezone a rule before a date rule decides the flag
-    Given the definitions service serves this typed document for v=2 requests:
-      """application/json
-      {"definitions": {
-        "flags": [
-          {"id":606,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"default","rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"exact","value":["pro"],"negation":false}]},"value":"first"},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"is_date_before","value":"2024-03-31","negation":false}]},"value":"second"}]}}
-        ],
-        "group_type_mapping": {},
-        "cohorts": {}
-      }}
-      """
-    And the SDK is initialized for native local evaluation with JSON arguments:
-      """application/json
-      {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
-      """
-    When the local flag getter is called with JSON arguments:
-      """application/json
-      {"key":"example-display-key","distinct_id":"person-example","person_properties":{"plan":"pro","signed_up_at":"2024-03-30T23:30:00Z"}}
-      """
-    Then the local flag getter should return JSON "first"
-    And no remote flag evaluation path should have been requested
 
   # Exact matching: corpus cases v2_boolean.property.exact_false and
   # v2_boolean.property.legacy_exact_setting

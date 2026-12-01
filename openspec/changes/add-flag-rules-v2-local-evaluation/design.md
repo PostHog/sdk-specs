@@ -137,16 +137,11 @@ A payload read with a caller's match value uses that value, as `get-feature-flag
 
 ### 8. Dates in the project's timezone
 
-**Choice.** The definitions feed names the project's timezone in a top-level `timezone`, the IANA name the flags service evaluates with, in the legacy and the version 2 feed. The field is optional, because older servers, self-hosted installs and older cache entries leave it out.
-
-- The SDK knows the timezone when `timezone` is a non-empty string that its runtime resolves (Python `zoneinfo.ZoneInfo`, Node `Intl.DateTimeFormat`). Anything else is unknown, and an unknown timezone is never an error for the load.
-- Config version 2, known: the evaluator reads dates without an offset and relative dates in it. Unknown: the evaluator gets no timezone, so a predicate that needs one is `missing_context` and that flag falls back. Nothing else changes.
-- Config version 1, known: dates without an offset and relative dates are read in it, as the flags service reads them, in the condition value and the property value. Unknown: today's behavior. Config version 1 does not decline.
-- The shared definition cache keeps the feed's `timezone` in a field named `timezone`, omitted when the feed had none, and a change of timezone alone is a definition-state change.
+**Choice.** The definitions feed names the project's timezone in an optional top-level `timezone`, the IANA name the flags service evaluates with, in the legacy and the version 2 feed; older servers, self-hosted installs and older cache entries leave it out. The SDK knows it when its runtime resolves the name (Python `zoneinfo.ZoneInfo`, Node `Intl.DateTimeFormat`). Known, both config versions read dates without an offset and relative dates in it. Unknown, config version 2 declines with `missing_context` and the flag falls back, and config version 1 is unchanged. The shared cache keeps the field, and a change of timezone alone is a definition-state change.
 
 **Why.** A date read in the wrong timezone is a wrong value, not a fallback: in Europe/Oslo, `is_date_exact "2024-03-31"` matches `2024-03-30T23:00:00Z`, and a reader in UTC does not. Both evaluators already take the timezone as an input and decline without one, so the feed field is all they need. Falling back without the timezone keeps config version 2 correct against an older server; config version 1 keeps its results, because it has no fallback for this and a project's date flags would all go remote.
 
-**Order.** Safe in any deploy order: without the field, config version 2 falls back on these predicates and config version 1 is unchanged. The useful order is the contract release, then the flags service, then the SDK releases.
+**Order.** Safe in any deploy order: without the field, config version 2 falls back on these predicates and config version 1 is unchanged.
 
 **Alternative.** Read every date in UTC, as this change first proposed. Rejected: it gives wrong values in every project that is not on UTC, near each date boundary.
 
@@ -189,8 +184,7 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 ## Risks / Trade-offs
 
 - [An SDK ports the evaluator from prose and differs from the flags service] → The corpora are the definition. The SDK replays them in process, and the black-box suite runs the mixed feed. The contract still leaves some behaviors of the flags service unpinned (some date and semantic-version forms, very large regular expressions). An SDK declines what it cannot reproduce and falls back.
-- [A server that does not send `timezone` yet] → Config version 2 date predicates that need it fall back, one `/flags` request per read of such a flag, and config version 1 dates read as before. Both end once the server sends the field.
-- [An SDK runtime that cannot resolve the project's timezone] → The timezone is unknown for that SDK, with the same outcome.
+- [A server that does not send `timezone` yet, or an SDK runtime that cannot resolve it] → Config version 2 date predicates that need it fall back, one `/flags` request per read of such a flag, and config version 1 dates read as before.
 - [Group, cohort and dependency flags always fall back] → One `/flags` request per single read for such a flag, as today. They become local when the contract covers them.
 - [An SDK requests `v=2` before its evaluator is complete] → Decision 1, and the capability is declared only with the request, after both suites pass.
 - [A shared cache provider drops `flags_v2`] → Only config version 2 flags are lost locally; they fall back.

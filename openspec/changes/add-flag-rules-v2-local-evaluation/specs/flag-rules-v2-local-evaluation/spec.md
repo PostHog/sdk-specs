@@ -296,14 +296,12 @@ A read of a locally evaluated config version 2 flag SHALL send the events that a
 
 ### Requirement: Dates are read in the project's timezone
 
-The config version 2 evaluator SHALL read a date, or a date and time, without an offset, in a filter value and in a property value, and a relative date, in the project's timezone when the SDK knows it, and SHALL leave a predicate that needs the timezone undecided when the SDK does not. The flags service reads such dates in the project's timezone, and counts a relative date back from the current time on the wall clock of that timezone. The definitions feed names the timezone in its top-level `timezone`: the IANA name that the flags service evaluates with, such as `Europe/Oslo`. Older servers and older cached data leave it out.
-
-The SDK knows the project's timezone when `timezone` is a non-empty string that its runtime resolves to a timezone. A missing `timezone`, `null`, another JSON type, an empty string, or a name that the runtime cannot resolve is an unknown timezone. An unknown timezone SHALL NOT fail the load and SHALL NOT change any other flag.
+The config version 2 evaluator SHALL read a date, or a date and time, without an offset, in a filter value and in a property value, and a relative date, in the project's timezone when the SDK knows it, as "Definition snapshots retain the project's timezone" in `flag-definition-loader` defines. The flags service reads such dates in the project's timezone, and counts a relative date back from the current time on the wall clock of that timezone.
 
 - With a known timezone, the SDK SHALL pass it to the config version 2 evaluator, which reads dates without an offset and relative dates in it, as contract 12.1.0 of the public rules v2 contract defines (`v2_boolean.property.timezone`, `v2_boolean.property.wall_clock_no_offset` and the `relative_dst` cases).
 - With an unknown timezone, the SDK SHALL pass no timezone. A predicate that compares a date without an offset, in its filter value or in the supplied property value, or a relative date, cannot be decided: the evaluation ends there as inconclusive with the reason `missing_context`, as "Local outcomes use the existing fallback paths" defines.
 
-Nothing else depends on the timezone. A value with `Z` or an offset denotes that instant, Unix epoch seconds denote theirs, and a rule that ends the evaluation before a date that needs the timezone decides the flag, with or without one. The local corpus of contract 12.1.0 pins these outcomes with its `unknown_timezone` cases. The SDK SHALL NOT use the host's timezone, and SHALL NOT assume UTC for an unknown timezone. The only exception is the in-process replay of "Evidence for the harness capability", which passes each case's own timezone, and none for a case whose timezone is `null`.
+A value with `Z` or an offset denotes that instant, and Unix epoch seconds denote theirs, with or without a timezone. The local corpus of contract 12.1.0 pins these outcomes with its `unknown_timezone` cases. The SDK SHALL NOT use the host's timezone. The only exception is the in-process replay of "Evidence for the harness capability", which passes each case's own timezone.
 
 Why: a date read in the wrong timezone gives a wrong value with no fallback. Without the timezone the SDK cannot tell a right reading from a wrong one, so it asks the flags service, which can.
 
@@ -324,14 +322,12 @@ Why: a date read in the wrong timezone gives a wrong value with no fallback. Wit
 - **AND** the boolean flag "recent-signup" has one rule that targets persons whose "signed_up_at" `is_date_after` "-1d"
 - **WHEN** it is read locally with person property "signed_up_at" equal to "2024-03-30T12:30:00Z"
 - **THEN** the result is `false`, because one day before is 14:00 on March 30 in Oslo, "2024-03-30T13:00:00Z"
-- **AND** the result does not depend on the host's timezone
 
 #### Scenario Outline: Without a known timezone a date that needs one is not decided locally (@server)
 - **GIVEN** the definitions feed has <timezone>
 - **AND** the boolean flag "launch-window" has one rule that targets persons whose "signed_up_at" <predicate>
 - **WHEN** it is read locally with person property "signed_up_at" equal to <signed_up_at>
 - **THEN** local evaluation is inconclusive with the reason `missing_context`
-- **AND** in auto mode the SDK asks `/flags` for "launch-window" alone, and in local-only mode the flag is unresolved
 - **AND** the other flags of the feed load and evaluate as before
 
   | timezone | predicate | signed_up_at |
@@ -350,13 +346,6 @@ Why: a date read in the wrong timezone gives a wrong value with no fallback. Wit
   | predicate | signed_up_at |
   | `is_date_after` "2024-03-31T00:00:00+01:00" | "2024-03-30T23:30:00Z" |
   | `is_date_before` "2024-03-31T00:00:00Z" | `1711841400` |
-
-#### Scenario: Without a known timezone a rule before a date rule decides the flag (@server)
-- **GIVEN** the definitions feed has no `timezone`
-- **AND** the string flag "example-display-key" has two rules in this order: "plan" is "pro" returns "first"; "signed_up_at" `is_date_before` "2024-03-31" returns "second"
-- **WHEN** it is read locally with person properties `{"plan": "pro", "signed_up_at": "2024-03-30T23:30:00Z"}`
-- **THEN** the result is "first" with the reason code `targeting_match` and the first rule
-- **AND** no remote evaluation request is sent
 
 ### Requirement: Evidence for the harness capability
 

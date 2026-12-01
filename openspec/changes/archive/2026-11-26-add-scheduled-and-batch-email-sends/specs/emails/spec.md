@@ -18,7 +18,7 @@ A server SDK SHALL expose transactional email on its client as `emails`, with th
 
 ### Requirement: Scheduled send request
 
-`send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, in either form, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.
+`send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, in either form, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A scheduled code-form send SHALL take every field of the code form, `cc`, `bcc`, attachments, `sensitive` and `tracking` included, and SHALL upload its attachments as "Attachment upload" describes before it sends the email. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.
 
 #### Scenario: A scheduled time rounds up to the next millisecond
 - **WHEN** the caller sends an email with scheduled time `2026-11-20T09:00:00.000400Z`
@@ -44,13 +44,19 @@ A server SDK SHALL expose transactional email on its client as `emails`, with th
 
 ### Requirement: Scheduling only on PostHog Cloud
 
-Only PostHog Cloud schedules emails. A PostHog that doesn't schedule would send the email at once, and no check of its answer can undo that. So a send with a scheduled time SHALL fail with `scheduling_requires_cloud`, naming the scheduled time field and without sending any request, unless the app host it sends to, after the rules of "App host", is exactly `https://us.posthog.com` or `https://eu.posthog.com`. A reverse proxy or custom domain in front of PostHog Cloud SHALL be refused too. The error's message SHALL name only the host, never a credential in the app host URL. A client with no app host MAY report `missing_app_host` instead.
+Only PostHog Cloud schedules emails. A PostHog that doesn't schedule would send the email at once, and no check of its answer can undo that. So a send with a scheduled time SHALL fail with `scheduling_requires_cloud`, naming the scheduled time field and without sending any request, the request for upload URLs included, unless the app host it sends to, after the rules of "App host", is exactly `https://us.posthog.com` or `https://eu.posthog.com`. A reverse proxy or custom domain in front of PostHog Cloud SHALL be refused too. The error's message SHALL name only the host, never a credential in the app host URL. A client with no app host MAY report `missing_app_host` instead.
 
 #### Scenario: A custom app host can't schedule
 - **GIVEN** a client whose app host is `https://posthog.example.com`
 - **WHEN** the caller sends an email with a scheduled time
 - **THEN** the SDK reports the error code `scheduling_requires_cloud`
 - **AND** no request is made
+
+#### Scenario: A custom app host uploads no attachments for a scheduled send
+- **GIVEN** a client whose app host is `https://posthog.example.com`
+- **WHEN** the caller sends a code-form email with one attachment and a scheduled time
+- **THEN** the SDK reports the error code `scheduling_requires_cloud`
+- **AND** no upload request and no send request are made
 
 #### Scenario: A Cloud ingestion host can schedule
 - **GIVEN** a client whose host is `https://eu.i.posthog.com` and that sets no app host
@@ -78,7 +84,7 @@ For a send with a scheduled time, a `2xx` with a message ID SHALL count as a suc
 
 ### Requirement: Grace window for a passed time
 
-PostHog answers `"status": "queued"` with `"scheduled_at": null` when the time had passed by its clock, and sends the email now. Because the two clocks can drift apart, the SDK SHALL accept that answer as an immediate send when the scheduled time, rounded up to the millisecond, is at most 60 seconds after the send's first attempt, by the client's clock. The first attempt is the moment the SDK sends the first request of the send to the send route. The SDK SHALL NOT measure the window from when the answer arrives or from a retry. A later time with that answer SHALL fail with `schedule_not_confirmed`.
+PostHog answers `"status": "queued"` with `"scheduled_at": null` when the time had passed by its clock, and sends the email now. Because the two clocks can drift apart, the SDK SHALL accept that answer as an immediate send when the scheduled time, rounded up to the millisecond, is at most 60 seconds after the send's first attempt, by the client's clock. The first attempt is the moment the SDK sends the first request of the send to the send route; requests that upload attachments before it don't count. The SDK SHALL NOT measure the window from when the answer arrives or from a retry. A later time with that answer SHALL fail with `schedule_not_confirmed`.
 
 #### Scenario: A slow answer doesn't stretch the window
 - **GIVEN** a send whose scheduled time is 62 seconds after its first attempt

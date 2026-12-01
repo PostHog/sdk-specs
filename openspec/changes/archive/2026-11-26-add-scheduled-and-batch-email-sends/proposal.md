@@ -4,7 +4,7 @@ PostHog now takes a `scheduled_at` on a single send and serves `POST /api/messag
 
 ## What Changes
 
-- **Scheduled sends.** `send` takes an optional scheduled time. The SDK rounds it up to the next millisecond and sends it as `scheduled_at`. Only PostHog Cloud schedules emails, so any other app host fails with `scheduling_requires_cloud` before any request.
+- **Scheduled sends.** `send` takes an optional scheduled time. The SDK rounds it up to the next millisecond and sends it as `scheduled_at`. A scheduled code-form send takes `cc`, `bcc`, attachments, `sensitive` and `tracking`, and uploads its files first. Only PostHog Cloud schedules emails, so any other app host fails with `scheduling_requires_cloud` before any request, uploads included.
 - **Confirming a schedule.** A `202` confirms the schedule only when it answers `status: "scheduled"` with the same time, or `status: "queued"` with `scheduled_at: null` for a time at most 60 seconds after the send's first attempt. Any other acceptance fails with `schedule_not_confirmed` and the email's message ID.
 - **Scheduled status.** A status read can return `scheduled` until the email goes out.
 - **Batch sends.** A new `batch` operation sends all of a call's recipients, at most 100, in one request per attempt, each with its own idempotency key that every retry reuses. Each recipient ends `queued`, `failed` or `unconfirmed`.

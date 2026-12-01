@@ -36,7 +36,7 @@ Feature: Local evaluation of config version 2 flags
   #   If-None-Match header of the latest definitions request. <etag> is everything between
   #   the outer quotes, so If-None-Match "W/"definitions-v2"" expects W/"definitions-v2".
   # - "every flag definitions request after the first should have been answered with 304"
-  #   needs at least one definitions request and a 304 for every later one.
+  #   needs a definitions request after the first, and a 304 for every one after the first.
 
   Background:
     Given an isolated SDK with empty persistent storage

@@ -24,7 +24,8 @@ including the in-memory AI queue.
   react-native-web `redirect: 'manual'` hides a `307` or `308` behind status `0`.
 - `capture`: a client SDK MAY halve a batch of more than one event whose request timed out, and the
   halves start new requests with a new `PostHog-Request-Id` and `PostHog-Attempt: 1`, as after a
-  `413` halving. posthog-react-native 5.0 does this.
+  `413` halving. posthog-react-native 5.0 does this. Its AI lane also moves a single timed-out AI
+  event behind the other queued AI events and sends it later in a new request, an allowed variation.
 
 ## Capabilities
 

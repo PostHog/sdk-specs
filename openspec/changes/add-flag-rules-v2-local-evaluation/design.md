@@ -44,6 +44,7 @@ The existing specs this change builds on:
 - Group, cohort and flag-dependency targeting in config version 2 documents.
 - The project's timezone in the feed.
 - Typed accessors (#104), and any change to `/flags`, the event schemas or bootstrap.
+- The team setting `null_counts_as_not_set`, which local evaluation of neither config version reads yet. A later change specifies it for both.
 
 ## Decisions
 
@@ -154,7 +155,7 @@ This covers config version 2 entries. An inactive entry of an unknown config ver
 
 ### 10. The harness capability `feature_flags_local_evaluation_v2`
 
-**Choice.** The capability follows the harness's `feature_flags_local_evaluation_v1`, and its suffix is the definitions feed version the SDK requests, as `flags_response_v4` names `/flags?v=4`. An SDK declares it only in a release that requests `v=2`, after the in-process replay and the black-box suite pass. The in-process replay covers the cases that a public API cannot reach: complete property maps, timezones other than UTC and the white-box hash cases.
+**Choice.** The capability follows the harness's `feature_flags_local_evaluation_v1`, and its suffix is the definitions feed version the SDK requests, as `flags_response_v4` names `/flags?v=4`. An SDK declares it only in a release that requests `v=2`, after the in-process replay and the black-box suite pass. The in-process replay covers the cases that a public API cannot reach: complete property maps, timezones other than UTC and the white-box hash cases. It also covers the contract's config fixtures, because some parser rules, such as an empty `exact` list or an object value, have a fixture and no corpus case.
 
 **Alternative.** `flag_rules_v2`. Rejected: it is shorter but does not say "local", although remote-only SDKs also read rules v2 results.
 
@@ -183,6 +184,7 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 - [Group, cohort and dependency flags always fall back] → One `/flags` request per single read for such a flag, as today. They become local when the contract covers them.
 - [An SDK requests `v=2` before its evaluator is complete] → Decision 1, and the capability is declared only with the request, after both suites pass.
 - [A shared cache provider drops `flags_v2`] → Only config version 2 flags are lost locally; they fall back.
+- [A team has `null_counts_as_not_set` on] → The flags service then reads a `null` property value as not set, and the SDK reads it as set, so `is_set` or `is_not_set` on a `null` that the caller supplies can give a local result that the service contradicts. Accepted for now, as for config version 1 local evaluation today; a later change specifies the setting for both config versions.
 
 ## Migration Plan
 

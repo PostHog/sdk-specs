@@ -50,5 +50,6 @@ No breaking change. Config version 1 flags, their evaluator and their events do 
 
 - Group aggregation, cohort predicates and flag predicates in config version 2 documents. They stay unsupported locally until the contract adds their evaluation.
 - The project's timezone in the definitions feed.
+- The team setting `null_counts_as_not_set`, which local evaluation of neither config version reads yet.
 - Typed flag accessors ([PostHog/sdk-specs#104](https://github.com/PostHog/sdk-specs/pull/104)). This change only says that a typed read of an inactive flag returns the caller's default.
 - SDKs other than posthog-python and posthog-node; each ports the contract corpora on its own schedule.

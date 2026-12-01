@@ -8,9 +8,14 @@ error assertion skips two SDKs that ship the observable. Raised in review of
 
 Source:
 
-- posthog-android `main`: `PostHog.notifyFeatureFlagsListeners()` builds
-  `PostHogFeatureFlagsLoaded(flags, errorsLoading)` for listeners and the reload completion
-  (`posthog/src/main/java/com/posthog/PostHog.kt:258-291`); `MIGRATION.md` "Move the flags callback".
+- posthog-android [`30b710d`](https://github.com/PostHog/posthog-android/tree/30b710d):
+  `onFeatureFlags` listeners get `PostHogFeatureFlagsLoaded(flags, errorsLoading)` from
+  `PostHog.notifyFeatureFlagsListeners()` (`posthog/src/main/java/com/posthog/PostHog.kt:287-297`).
+  The `reloadFeatureFlags(onFeatureFlags)` completion gets it from
+  `PostHogRemoteConfig.runOnFeatureFlagsCallbacks()`
+  (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:324-340`), or from
+  `PostHog.notifyFeatureFlagsCallback()` (`PostHog.kt:2705-2715`) when the SDK is disabled or the
+  distinct ID is blank. `MIGRATION.md` "Move the flags callback".
 - posthog-flutter `main`: `PostHogFeatureFlagsLoaded.errorsLoading`
   (`posthog_flutter/lib/src/feature_flags_loaded.dart`), passed to `Posthog().onFeatureFlags()`
   listeners and returned by `reloadFeatureFlags()`; `MIGRATION.md` "Replace onFeatureFlags".

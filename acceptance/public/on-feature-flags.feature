@@ -48,7 +48,7 @@ Feature: On Feature Flags
     And payload-carrying feature flag listeners should receive flags:
       | key     | value |
       | beta-ui | true  |
-    And payload-carrying feature flag listeners should be told that loading flags errored
+    And error-aware feature flag listeners should be told that loading flags errored
 
   # The value "" is the empty string, a variant PostHog no longer accepts for new flags.
   Scenario: Listener does not receive an empty variant flag

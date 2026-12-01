@@ -8,7 +8,7 @@ A server SDK with local evaluation polls `GET /flags/definitions` (or `/api/feat
 The flags service is adding a second feed for exactly `v=2` ([PostHog/posthog#135503](https://github.com/PostHog/posthog/pull/135503) builds it, [PostHog/posthog#135515](https://github.com/PostHog/posthog/pull/135515) serves it):
 
 - It is the legacy body plus one entry per valid config version 2 flag, inactive ones included, with its own ETag.
-- For a project without config version 2 flags the service answers `v=2` from the legacy entry, so the body and ETag are the ones the SDK gets today.
+- For a project without config version 2 flags the service answers `v=2` from the legacy entry, so the body and ETag are the ones the SDK gets today. It does the same while a project's version 2 entry is missing or cannot be read, and the project's config version 2 flags then have no local definition until a later poll gets the version 2 entry.
 - Every other `v`, a repeated `v` and no `v` keep the legacy feed. A service without the change ignores `v`.
 
 The public rules v2 contract (`contracts/feature_flag_rules_v2` in posthog-sdk-test-harness) defines what an evaluator does. This change reads contract 12.0.0 as released in [posthog-sdk-test-harness 1.39.0](https://github.com/PostHog/posthog-sdk-test-harness/releases/tag/1.39.0). Harness 1.35.0 and 1.36.0 both report contract 10.1.0 with different files, so the harness release is the reference.
@@ -25,7 +25,7 @@ This change turns the contract into SDK behavior: when to ask for the feed, what
 
 The existing specs this change builds on:
 
-- `local-feature-flag-evaluator`: inconclusive results and remote fallback, and the config version 1 rules this change scopes.
+- `local-feature-flag-evaluator`: inconclusive results and remote fallback, the config version 1 rules this change scopes, and the property-matching requirements that config version 2 predicates reuse.
 - `flag-definition-loader`: "External flag definition cache providers" and "Definition snapshots retain the property matching version".
 - `evaluate-flags`: the single fallback request, "Snapshot unresolved flag reporting" and "Snapshot reads report experiment exposure".
 - `feature-flag-called-tracker`: "Config version 2 attribution on `$feature_flag_called`" and "Flag definition identity on flag-called events".
@@ -151,8 +151,9 @@ A payload read with a caller's match value uses that value, as `get-feature-flag
 
 **Why.**
 
-- Several SDK releases can share one cache. An older release reads only `flags`, so it never sees a config version 2 document. That is why a config version 3 entry goes to `flags_v2` as well.
+- Several SDK releases can share one cache. A release without the config version 2 evaluator reads only `flags`, so it never sees a config version 2 document. That is why a config version 3 entry goes to `flags_v2` as well.
 - A provider that drops unknown fields loses only the config version 2 flags, which then fall back.
+- A cache read that installs other definitions drops the stored ETag. In a rolling upgrade, a `v=2` SDK that loads what an older release wrote would otherwise send the ETag of its own version 2 feed, get `304`, and keep the snapshot without config version 2 flags until the project's flags change.
 - The name follows the existing snake_case fields and the feed it comes from.
 
 **Alternatives.** `versioned_flags`, `flags_config_v2`. Rejected: `flags_v2` says what the field holds and sits next to `flags`.
@@ -184,8 +185,8 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 ## Risks / Trade-offs
 
 - [An SDK ports the evaluator from prose and differs from the flags service] → The corpora are the definition. The SDK replays them in process, and the black-box suite runs the mixed feed. The contract still leaves some behaviors of the flags service unpinned (some date and semantic-version forms, very large regular expressions). An SDK declines what it cannot reproduce and falls back.
-- [A server that does not send `timezone` yet, or an SDK runtime that cannot resolve it] → Config version 2 date predicates that need it fall back, one `/flags` request per read of such a flag, and config version 1 dates read as before.
-- [Group, cohort and dependency flags always fall back] → One `/flags` request per single read for such a flag, as today. They become local when the contract covers them.
+- [A server that does not send `timezone` yet, or an SDK runtime that cannot resolve it] → Config version 2 date predicates that need it fall back: one `/flags` request per single read of such a flag, and in auto mode one per unscoped bulk read while such a flag is active. Config version 1 dates read as before.
+- [Group, cohort and dependency flags always fall back] → One `/flags` request per single read for such a flag, as today. In auto mode an unscoped bulk read also sends one `/flags` request while such a flag is active, as for a config version 1 flag with a static cohort; today it leaves the flag out. They become local when the contract covers them.
 - [An SDK requests `v=2` before its evaluator is complete] → Decision 1, and the capability is declared only with the request, after both suites pass.
 - [A shared cache provider drops `flags_v2`] → Only config version 2 flags are lost locally; they fall back.
 - [A team has `null_counts_as_not_set` on] → The flags service then reads a `null` property value as not set, and the SDK reads it as set, so `is_set` or `is_not_set` on a `null` that the caller supplies can give a local result that the service contradicts. Accepted for now, as for config version 1 local evaluation today; a later change specifies the setting for both config versions.
@@ -196,7 +197,7 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 2. Done: contract 10.1.0 shipped in harness 1.36.0 with posthog-sdk-test-harness#111, and contract 10.2.0, which pins decisions 6 and 11, in harness 1.37.0 with posthog-sdk-test-harness#122. Contract 12.0.0, which fixes the predicate value shapes, shipped in harness 1.39.0 with posthog-sdk-test-harness#125. This change points at 1.39.0. Contract 12.1.0, which adds the feed's `timezone` (decision 8), is posthog-sdk-test-harness#126; the flags service sends the field after it.
 3. The harness binds the steps and adds the suite behind `feature_flags_local_evaluation_v2` (posthog-sdk-test-harness#123).
 4. Apply and archive this change in this PR, as the repository requires.
-5. SDKs implement in three releases: the evaluator with the in-process replay, which nothing calls; the dispatch and the cache field, inert because no config version 2 document arrives yet; then the `v=2` request and the capability. posthog-python first, then posthog-node.
+5. SDKs implement in three releases: the evaluator with the in-process replay, which nothing calls; the dispatch and the cache field, which evaluate only the config version 2 flags that a newer release writes to a shared cache, because the release does not request the feed yet; then the `v=2` request and the capability. posthog-python first, then posthog-node.
 6. Rollback of an SDK release: restore the unversioned request.
 
 ## Open Questions

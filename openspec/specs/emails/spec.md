@@ -152,8 +152,8 @@ The code form SHALL hold `template_key`, `subject`, `to`, `capture_engagement`, 
 - **THEN** the body has no `reply_to`
 
 #### Scenario: Headers reach the body as given
-- **WHEN** the caller sends a code-form email with headers `{"List-Unsubscribe": "<https://example.com/unsubscribe?u=1>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}`
-- **THEN** the body holds `"headers": {"List-Unsubscribe": "<https://example.com/unsubscribe?u=1>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}`
+- **WHEN** the caller sends a code-form email with headers `{"X-Entity-Ref-ID": "order-1234"}`
+- **THEN** the body holds `"headers": {"X-Entity-Ref-ID": "order-1234"}`
 
 #### Scenario: Tags reach the body as given
 - **WHEN** the caller sends a code-form email with tags `{"plan": "pro", "flow": "order-shipped"}`
@@ -203,7 +203,7 @@ One call SHALL carry exactly one form. The SDK SHALL refuse, before any request,
 - **AND** no request is made
 
 #### Scenario: Headers that are not a mapping send nothing
-- **WHEN** the caller sends a code-form email with headers `List-Unsubscribe: <https://example.com/unsubscribe?u=1>` as a string
+- **WHEN** the caller sends a code-form email with headers `X-Entity-Ref-ID: order-1234` as a string
 - **THEN** the SDK reports an argument error
 - **AND** no request is made
 

@@ -8,7 +8,7 @@ When it reads cached data, such an SDK SHALL load the entries of both fields and
 
 When such an SDK installs definitions that it read from the cache, and they are not the definitions that its stored ETag validates, it SHALL drop that ETag, so that its next definitions request carries no `If-None-Match`. It MAY keep the ETag when it installs the definitions that the ETag validates. If it kept the ETag of other definitions, a `304` would keep the cached ones, such as a snapshot without config version 2 flags that an older release wrote, until the project's flags next change.
 
-An SDK that does not request the version 2 feed reads only `flags`. It therefore never receives a config version 2 document from data that a newer SDK wrote, and a provider that drops fields it does not know loses only the config version 2 flags.
+An SDK that does not evaluate config version 2 flags as `flag-rules-v2-local-evaluation` requires reads only `flags`. It therefore never receives a config version 2 document from data that a newer SDK wrote, and a provider that drops fields it does not know loses only the config version 2 flags. An SDK that evaluates them as that capability requires, but does not request the version 2 feed yet, MAY read both fields as above.
 
 Why: several SDK releases can share one cache. An SDK without a config version 2 evaluator that found a config version 2 document in `flags` would return `false` for that flag as a local result, with no fallback.
 

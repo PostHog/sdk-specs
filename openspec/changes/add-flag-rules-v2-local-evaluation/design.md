@@ -149,7 +149,7 @@ A payload read with a caller's match value uses that value, as `get-feature-flag
 
 **Why.**
 
-- Several SDK releases can share one cache. An older release reads only `flags`, so it never sees a config version 2 document. That is why a config version 3 entry goes to `flags_v2` as well.
+- Several SDK releases can share one cache. A release without the config version 2 evaluator reads only `flags`, so it never sees a config version 2 document. That is why a config version 3 entry goes to `flags_v2` as well.
 - A provider that drops unknown fields loses only the config version 2 flags, which then fall back.
 - A cache read that installs other definitions drops the stored ETag. In a rolling upgrade, a `v=2` SDK that loads what an older release wrote would otherwise send the ETag of its own version 2 feed, get `304`, and keep the snapshot without config version 2 flags until the project's flags change.
 - The name follows the existing snake_case fields and the feed it comes from.
@@ -195,7 +195,7 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 2. Done: contract 10.1.0 shipped in harness 1.36.0 with posthog-sdk-test-harness#111, and contract 10.2.0, which pins decisions 6 and 11, in harness 1.37.0 with posthog-sdk-test-harness#122. Contract 12.0.0, which fixes the predicate value shapes, shipped in harness 1.39.0 with posthog-sdk-test-harness#125. This change points at 1.39.0.
 3. The harness binds the steps and adds the suite behind `feature_flags_local_evaluation_v2` (posthog-sdk-test-harness#123).
 4. Apply and archive this change in this PR, as the repository requires.
-5. SDKs implement in three releases: the evaluator with the in-process replay, which nothing calls; the dispatch and the cache field, inert because no config version 2 document arrives yet; then the `v=2` request and the capability. posthog-python first, then posthog-node.
+5. SDKs implement in three releases: the evaluator with the in-process replay, which nothing calls; the dispatch and the cache field, which evaluate only the config version 2 flags that a newer release writes to a shared cache, because the release does not request the feed yet; then the `v=2` request and the capability. posthog-python first, then posthog-node.
 6. Rollback of an SDK release: restore the unversioned request.
 
 ## Open Questions

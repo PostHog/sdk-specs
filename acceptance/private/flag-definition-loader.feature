@@ -304,6 +304,8 @@ Feature: Flag Definition Loader
     And the cache data's "flags_v2" field should hold "layout-preview" and then "future-config-version"
     And the cache data should hold group type mapping, cohorts, minimal flag-called events and the matching version as before
 
+  # For an SDK without the config version 2 evaluator. A release that has the evaluator but
+  # does not request v=2 yet also lacks feature_flags_local_evaluation_v2, and may read flags_v2.
   @excludes:feature_flags_local_evaluation_v2
   Scenario: An SDK without config version 2 evaluation reads only flags from the shared cache
     Given the SDK is initialized with token "test-token", local evaluation enabled, and a synchronous external flag definition cache provider

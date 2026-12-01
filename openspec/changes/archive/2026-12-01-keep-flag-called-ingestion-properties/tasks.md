@@ -11,6 +11,7 @@
 
 ## 3. Downstream follow-up (separate changes, not this one)
 
-- [ ] 3.1 posthog-ios: keep `$geoip_disable` on minimal events
+- [ ] 3.1 posthog-ios: keep `$geoip_disable` and `$device_type` on minimal events
 - [ ] 3.2 posthog-js: keep the cookieless hash inputs in cookieless mode and the session-initial device properties
-- [ ] 3.3 posthog-android: keep `$os`, `$os_version`, and `$device_type` on minimal events
+- [ ] 3.3 posthog-android: keep `$os_name`, `$os_version`, and `$device_type` on minimal events
+- [ ] 3.4 posthog-react-native: keep `$os_name`, `$os_version`, and `$device_type` on minimal events

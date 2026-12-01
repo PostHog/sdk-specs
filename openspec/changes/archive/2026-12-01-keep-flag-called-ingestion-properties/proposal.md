@@ -33,8 +33,9 @@ _None._
 
 - `openspec/specs/feature-flag-called-tracker/spec.md` is updated through this change's delta.
 - SDKs that need a change to conform:
-  - **posthog-ios:** add `$geoip_disable` to the minimal allowlist (`PostHog/PostHogSDK.swift` on main). Flutter on iOS and macOS picks up the fix through the native SDK.
+  - **posthog-ios:** add `$geoip_disable` and `$device_type` to the minimal allowlist (`PostHog/PostHogSDK.swift` on main). Flutter on iOS and macOS picks up the fix through the native SDK.
   - **posthog-js (browser):** keep `$raw_user_agent`, `$host`, `$timezone`, and `$cookieless_extra` when `$cookieless_mode` is set, and keep the device properties (`MINIMAL_FLAG_CALLED_EVENT_PROPERTIES` in `packages/core/src/featureFlagUtils.ts` lists none of them today).
-  - **posthog-android:** keep `$os`, `$os_version`, and `$device_type`.
+  - **posthog-android:** keep `$os_name`, `$os_version`, and `$device_type`.
+  - **posthog-react-native:** keep `$os_name`, `$os_version`, and `$device_type`. It uses the shared `MINIMAL_FLAG_CALLED_EVENT_PROPERTIES`, which lists none of them.
 - Server SDKs do not attach browser, device, URL, or cookieless properties, so the new categories ask nothing new of them beyond `$geoip_disable`, which posthog-python, posthog-node, posthog-go, posthog-rs, and posthog-dotnet already keep.
 - No acceptance-harness changes. The existing minimal-event scenarios live only in this spec, not in `acceptance/private/feature-flag-called-tracker.feature`, and the new scenarios follow them.

@@ -7,7 +7,7 @@ An SDK that follows the current spec falls back to `/flags`, or leaves the flag 
 ## What Changes
 
 - Without a device id, a person-aggregated condition on a device-bucketed flag SHALL be inconclusive with `missing_context` only when the bucketing hash decides its outcome. The rule copies `condition_needs_bucketing_hash`: a rollout below 100%, or a variant assigned by hash when the first variant with a positive share has less than 100%.
-- A condition that doesn't need the hash SHALL be evaluated locally and SHALL NOT hash the distinct id or an empty string. An empty device id counts as missing.
+- A condition that doesn't need the hash SHALL be evaluated locally, and a hash of the distinct id or an empty string SHALL NOT decide any condition. An empty device id counts as missing.
 - The spec scenario and the evaluate-flags reason row name a partial rollout, so they still describe an inconclusive flag. A new scenario covers the conditions that resolve locally.
 
 ## Capabilities

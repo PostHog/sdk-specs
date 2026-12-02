@@ -10,7 +10,7 @@ Code-sent emails are staying strictly transactional, so message category support
 - **`Send request`**: the code form body no longer holds `category`.
 - **`Scheduled send request`**: a scheduled code-form send no longer lists the message category among its fields.
 - Prose alignment at archive: the Purpose, the "Not covered" line, and the code-form rows of the public surface and HTTP mapping tables.
-- `acceptance/public/emails.feature`: drops the message-category scenarios, and adds two for a code send whose test-sender refusal keeps its code without a retry: `400` with `sandbox_fields_unsupported`, and `422` with `sandbox_recipient_not_member`. A third, tagged `@requires:retired_email_category`, checks that a set category fails locally with `invalid_form` and makes no request.
+- `acceptance/public/emails.feature`: drops the message-category scenarios, and adds two unbound scenarios for a code send whose test-sender refusal keeps its code without a retry: `400` with `sandbox_fields_unsupported`, and `422` with `sandbox_recipient_not_member`. A third unbound scenario, tagged `@requires:retired_email_category`, checks that a set category fails locally with `invalid_form` on field `category`, explains that code-sent emails are transactional only, points marketing email to a PostHog workflow, and makes no request. All scenarios in `emails.feature` stay without `@sdk:server` until `posthog-sdk-test-harness` adds email step bindings.
 - The `Error names` wording from the earlier change stays: "a coarse class" still reads clearer than "a coarse category".
 
 ## Capabilities

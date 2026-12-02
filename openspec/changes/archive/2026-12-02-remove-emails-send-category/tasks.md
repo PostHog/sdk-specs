@@ -11,7 +11,7 @@
 
 ## 3. Acceptance feature
 
-- [x] 3.1 Remove the message-category scenarios from `acceptance/public/emails.feature`, and add `sandbox_fields_unsupported` and `sandbox_recipient_not_member` scenarios for a category-free code send, and a `@requires:retired_email_category` scenario for a set category that fails locally
+- [x] 3.1 Remove the message-category scenarios from `acceptance/public/emails.feature`, and add unbound `sandbox_fields_unsupported` and `sandbox_recipient_not_member` scenarios for a category-free code send, and a `@requires:retired_email_category` scenario for a set category that fails locally with field `category`, the transactional-only reason, and the PostHog workflow guidance (harness step bindings and `@sdk:server` selection are tracked in `posthog-sdk-test-harness`)
 
 ## 4. Validation
 

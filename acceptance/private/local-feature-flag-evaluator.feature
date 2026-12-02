@@ -1492,6 +1492,23 @@ Feature: Local Feature Flag Evaluator
     And remote evaluation should remain eligible
 
   @server
+  Scenario Outline: A filter without a usable type defers the flag before the inactive check, enrollment, and holdout
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "untyped-early" has a condition filter with the "type" field omitted on key "plan", operator "exact", and condition value "pro"
+    And <early_return>
+    When local feature flag "untyped-early" is evaluated <property_context>
+    Then local evaluation should be inconclusive for "untyped-early"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | early_return                                                                        | property_context                                                       |
+      | the local feature flag definition for "untyped-early" is inactive                   | with person property "plan" equal to "pro"                             |
+      | local feature flag "untyped-early" has feature enrollment enabled                   | with person property "$feature_enrollment/untyped-early" equal to true |
+      | local feature flag "untyped-early" has holdout id 727 with exclusion percentage 100 | with person property "plan" equal to "pro"                             |
+
+  @server
   Scenario Outline: A cohort leaf without a usable type is inconclusive
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled

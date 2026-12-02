@@ -16,8 +16,8 @@ For `{"key": "plan", "value": "pro"}` and person property `plan: "pro"`, the cur
 
 ## What Changes
 
-- **Unsupported property-filter types are inconclusive**: a `type` that is omitted, JSON `null` or an empty string is an unsupported type, inconclusive with `unsupported_definition`, in flag conditions and in dynamic-cohort leaves. The table row that matched it as a `person` filter is removed. In a flag condition it makes the whole flag inconclusive before any condition is evaluated, because the service skips the whole flag; another matching condition, a false sibling filter, or `early_exit` doesn't resolve it. An untyped cohort leaf stays one inconclusive leaf.
-- The person `created_at` scenario keeps only `type: "person"`. New scenarios cover an untyped flag filter, including with the key listed as known absent, with a later catch-all condition, and with a false sibling filter, and an untyped cohort leaf.
+- **Unsupported property-filter types are inconclusive**: a `type` that is omitted, JSON `null` or an empty string is an unsupported type, inconclusive with `unsupported_definition`, in flag conditions and in dynamic-cohort leaves. The table row that matched it as a `person` filter is removed. In a flag condition it makes the whole flag inconclusive once the definition is loaded, because the service skips the whole flag when it parses the definitions. That check runs before the inactive-flag check, feature enrollment, holdout membership, and any condition, so none of them, nor another matching condition, a false sibling filter, or `early_exit`, resolves the flag. The holdout and enrollment requirements say so too. An untyped cohort leaf stays one inconclusive leaf.
+- The person `created_at` scenario keeps only `type: "person"`. New scenarios cover an untyped flag filter, including with the key listed as known absent, with a later catch-all condition, with a false sibling filter, and on an inactive, enrollment, or 100% holdout flag, and an untyped cohort leaf.
 
 ## Capabilities
 
@@ -27,7 +27,7 @@ _None._
 
 ### Modified Capabilities
 
-- `local-feature-flag-evaluator`: **Unsupported property-filter types are inconclusive**.
+- `local-feature-flag-evaluator`: **Unsupported property-filter types are inconclusive**, **Experiment holdouts precede release conditions**, and **Feature enrollment precedes holdouts and release conditions**.
 
 ## Impact
 

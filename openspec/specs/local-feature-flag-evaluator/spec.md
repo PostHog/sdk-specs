@@ -37,7 +37,7 @@ evaluateAllFlags(context): { results, fallbackToRemote }
    - group properties
    - device id / bucketing value
    - dependency evaluation cache
-3. **Short-circuit inactive flags.** Disabled flags return `false` locally.
+3. **Short-circuit inactive flags.** Disabled flags return `false` locally, unless a condition filter without a usable `type` already made the flag inconclusive when it loaded.
 4. **Handle group-scoped flags specially.** If the flag targets a group aggregation index, evaluate it against the matching group key/properties instead of person properties.
 5. **Resolve bucketing value.** Use `distinct_id` by default, or `device_id` when the flag's bucketing mode requires it.
 6. **Match flag conditions locally.** Evaluate property filters, rollout percentages, multivariate overrides, and dependency chains using local definitions. See the backend-compatible stringification, exact equality, and ASCII string-search requirements below for property-filter matching.
@@ -1338,7 +1338,7 @@ These requirements apply to SDKs that actually evaluate local rule definitions (
 
 ### Requirement: Experiment holdouts precede release conditions
 
-SDKs that evaluate downloaded flag definitions locally SHALL honor `filters.holdout`, containing an `id` and numeric `exclusion_percentage`. After the inactive-flag check, a held-out identifier SHALL resolve to the string `holdout-<id>` before release-condition properties, rollout percentages, condition variant overrides, or normal multivariate assignment are evaluated. The synthetic holdout variant SHALL NOT need to appear in `filters.multivariate.variants`. An inactive flag SHALL still resolve to `false`.
+SDKs that evaluate downloaded flag definitions locally SHALL honor `filters.holdout`, containing an `id` and numeric `exclusion_percentage`. After the inactive-flag check, a held-out identifier SHALL resolve to the string `holdout-<id>` before release-condition properties, rollout percentages, condition variant overrides, or normal multivariate assignment are evaluated. The synthetic holdout variant SHALL NOT need to appear in `filters.multivariate.variants`. An inactive flag SHALL still resolve to `false`. A flag with a condition filter without a usable `type` SHALL stay inconclusive instead, as the unsupported property-filter type requirement defines, even for a held-out identifier.
 
 Absent or null holdout configuration SHALL leave ordinary evaluation unchanged. A holdout object with a missing or null `id` or `exclusion_percentage` SHALL likewise be skipped, continuing ordinary evaluation without constructing a holdout variant. An identifier outside the holdout SHALL continue through ordinary release-condition evaluation. A holdout with both required fields present and non-null SHALL NOT be silently ignored or require remote evaluation solely because it is a holdout when the necessary local context is available. Existing fallback rules for otherwise unsupported features or unavailable context remain applicable. Single-flag, bulk, and dependency evaluation SHALL share these semantics. SDKs consuming server-evaluated values do not need a separate local holdout engine.
 
@@ -1474,7 +1474,7 @@ An unusable group key SHALL NOT crash, panic, or raise out of any caller-facing 
 
 ### Requirement: Feature enrollment precedes holdouts and release conditions
 
-For an active downloaded flag without experience continuity whose `filters.feature_enrollment` is the boolean `true`, the local evaluator SHALL check the person property `$feature_enrollment/<flag key>` before holdout membership, release-condition filters, rollout percentages, and ordinary variant assignment. Exactly the JSON boolean `true` and the JSON string `"true"` SHALL mean enrolled. Any other present JSON value, including `null`, SHALL mean opted out. The evaluator SHALL return the corresponding boolean immediately rather than continuing through targeting, subject to the group-context support rule below. An inactive flag SHALL resolve to `false` before checking enrollment. An active flag with experience continuity SHALL remain locally inconclusive regardless of whether the enrollment property is supplied.
+For an active downloaded flag without experience continuity whose `filters.feature_enrollment` is the boolean `true`, the local evaluator SHALL check the person property `$feature_enrollment/<flag key>` before holdout membership, release-condition filters, rollout percentages, and ordinary variant assignment. Exactly the JSON boolean `true` and the JSON string `"true"` SHALL mean enrolled. Any other present JSON value, including `null`, SHALL mean opted out. The evaluator SHALL return the corresponding boolean immediately rather than continuing through targeting, subject to the group-context support rule below. An inactive flag SHALL resolve to `false` before checking enrollment. A flag with a condition filter without a usable `type` SHALL stay inconclusive instead, as the unsupported property-filter type requirement defines, even for an enrolled person. An active flag with experience continuity SHALL remain locally inconclusive regardless of whether the enrollment property is supplied.
 
 When the enrollment marker is absent, null, or false, the evaluator SHALL retain ordinary holdout and release-condition behavior. Single-flag, bulk, and flag-dependency evaluation SHALL use the same enrollment semantics. SDKs consuming server-evaluated values do not need a separate local enrollment engine.
 
@@ -1648,7 +1648,7 @@ Any other value, including `person_metadata`, a type the flags service adds afte
 
 A filter without a usable `type` can still reach an SDK, because `/flags/definitions/` serves older stored definitions without adding one, but the flags service never reads it as a `person` filter. Its `PropertyFilter` requires `type`, so it can't parse such a filter: in a flag condition it skips the whole flag, returns no value for it, and sets `errors_while_computing_flags`. A dynamic-cohort leaf without a usable `type` parses as an unsupported leaf that never matches. An SDK that matched the filter against person properties would resolve a flag the flags service doesn't resolve. An SDK that decodes `type` into a plain string SHALL treat an empty string the same as an omitted field.
 
-Because the flags service skips the whole flag, a filter without a usable `type` in any flag condition SHALL make the whole flag inconclusive with the `unsupported_definition` cause before any condition is evaluated. Another condition that matches, a definitively false filter in the same condition, and `early_exit` SHALL NOT resolve the flag locally. A dynamic-cohort leaf without a usable `type` is not a flag condition filter: it follows the per-leaf rule below.
+Because the flags service skips the whole flag, a filter without a usable `type` in any flag condition SHALL make the whole flag inconclusive with the `unsupported_definition` cause. The SDK SHALL apply this check to every `filters.groups[].properties` filter once the definition is loaded, before the inactive-flag check, feature enrollment, holdout membership, and any condition. The service drops the flag when it parses the definitions, before it reads `active`, enrollment, or holdout, so an inactive flag, an enrolled person, and a held-out identifier SHALL NOT resolve the flag locally. Another condition that matches, a definitively false filter in the same condition, and `early_exit` SHALL NOT resolve it either. A dynamic-cohort leaf without a usable `type` is not a flag condition filter: it follows the per-leaf rule below.
 
 The rule applies to flag condition filters and to dynamic-cohort leaves, with one exception for `flag` leaves. The flags service doesn't resolve a flag dependency inside a cohort. It parses a dynamic-cohort leaf of type `flag` as an ordinary property filter, so:
 
@@ -1705,6 +1705,19 @@ The SDK SHALL check the filter type before it applies the known-absent table. A 
 - **THEN** local evaluation should be inconclusive for "untyped-and-false"
 - **AND** the unresolved reason should be `unsupported_definition`
 - **AND** remote evaluation should remain eligible
+
+#### Scenario Outline: A filter without a usable type defers the flag before the inactive check, enrollment, and holdout (@server)
+- **GIVEN** local feature flag "untyped-early" has a condition filter with the `type` field omitted on key `plan`, operator `exact`, and condition value "pro"
+- **AND** <early-return>
+- **WHEN** local feature flag "untyped-early" is evaluated <property-context>
+- **THEN** local evaluation should be inconclusive for "untyped-early"
+- **AND** the unresolved reason should be `unsupported_definition`
+- **AND** remote evaluation should remain eligible
+
+  | early-return | property-context |
+  | the flag is inactive | with person property `plan` equal to "pro" |
+  | the flag has `feature_enrollment: true` | with person property `$feature_enrollment/untyped-early` equal to `true` |
+  | the flag has holdout id 727 with exclusion percentage 100 | with person property `plan` equal to "pro" |
 
 #### Scenario Outline: A cohort leaf without a usable type is inconclusive (@server)
 - **GIVEN** local feature flag "cohort-untyped" requires membership in a dynamic cohort with one leaf with <type-state> on key `plan`, operator `exact`, and condition value "pro"

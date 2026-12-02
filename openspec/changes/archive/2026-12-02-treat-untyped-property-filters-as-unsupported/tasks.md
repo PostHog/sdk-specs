@@ -1,6 +1,7 @@
 ## 1. Spec delta
 
 - [x] 1.1 Modify **Unsupported property-filter types are inconclusive**: an omitted, JSON `null` or empty-string `type` is unsupported in flag conditions and cohort leaves
+- [x] 1.3 Note in **Experiment holdouts precede release conditions** and **Feature enrollment precedes holdouts and release conditions** that an untyped condition filter keeps the flag inconclusive
 - [x] 1.2 Update the matching scenarios in `acceptance/private/local-feature-flag-evaluator.feature`
 
 ## 2. Validation

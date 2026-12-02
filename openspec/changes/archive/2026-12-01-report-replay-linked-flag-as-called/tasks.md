@@ -12,7 +12,7 @@
 
 ## 3. Acceptance features
 
-- [x] 3.1 `acceptance/private/session-replay-ingestion-controls.feature`, section "Linked feature flag gating": add scenarios "An enabled linked flag is reported as called", "A linked flag variant is reported with its value", "A disabled linked flag is reported with the value false", "Reloading flags with the same value sends no second event", "A disabled client-level feature flag event setting suppresses the report", "An absent linked flag sends no event"
+- [x] 3.1 `acceptance/private/session-replay-ingestion-controls.feature`, section "Linked feature flag gating": add scenarios "An enabled linked flag is reported as called", "A linked flag variant is reported with its value", "A disabled linked flag is reported with the value false", "A disabled client-level feature flag event setting suppresses the report", "An absent linked flag sends no event"
 - [x] 3.2 `acceptance/private/session-replay-trigger-groups.feature`: no scenario asserts the old SHALL NOT, so nothing is replaced. Add, near "Group-level filters do not gate a flag leg" and "A flag leg follows the current flag value": "One group's flag leg is reported as called", "Two groups that name the same flag produce one report", "Two groups that name two flags produce one report each", "A disabled client-level feature flag event setting suppresses the flag leg report", "A flag leg with no value sends no event", "Repeated recording decisions send no further event", "The V1 linked flag is not reported under trigger groups"
 - [x] 3.3 Reuse the step wording of `acceptance/public/evaluate-flags.feature` for the event assertions, or add one new step definition for "$feature_flag_called" with a response, and note it in the feature file
 - [x] 3.4 Do not tag the new scenarios `@sdk:client` until an SDK adapter runs them end to end
@@ -38,3 +38,4 @@
 - [x] 6.6 Cover `@posthog/browser` next to posthog-js, and word the gate as "subject to the SDK's switch for flag-called events, where the SDK has one"
 - [x] 6.7 Refresh the reference SHAs and lines; update the compliance notes for posthog-js, posthog-ios, posthog-android and posthog-react-native
 - [x] 6.8 Add the MAY to skip the report during a failed or stale flags load to "Linked feature flag gating"; "Flag leg" inherits it through its reference; no scenario, because a MAY cannot fail
+- [x] 6.9 Second review fixes: drop the same-value reload scenario (the tracker MAY clear its dedupe on reload), make the repeat-decision scenario able to fail, tag the flag-event-setting scenarios , name the gating owner in the hybrid rule and scenario, clarify step 9, the enablement gate, the failed-flag and quota-limited cases, fix citations, and mark the posthog-flutter row partial

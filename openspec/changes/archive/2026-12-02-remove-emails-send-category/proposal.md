@@ -1,6 +1,6 @@
 ## Why
 
-Code-sent emails are staying strictly transactional, so message category support on code sends is being reverted. `2026-11-10-add-emails-send-category` added an optional `category` key to the code form of `emails.send`. The SDKs that published it keep `category` as a deprecated field that they refuse locally and never send: posthog-node (PostHog/posthog-js#6030) and posthog-go (PostHog/posthog-go#499). The server feature flag for categories on code sends is off.
+Code-sent emails are staying strictly transactional, so message category support on code sends is being reverted. `2026-11-10-add-emails-send-category` added an optional `category` key to the code form of `emails.send`. Six SDKs published it: posthog-node, posthog-go, posthog-dotnet, posthog-php, posthog-elixir and posthog-rs. Each keeps `category` as a deprecated input that it refuses locally and never sends, as "Retired message category" says; posthog-node (PostHog/posthog-js#6030) and posthog-go (PostHog/posthog-go#499) do it first. The server feature flag for categories on code sends is off.
 
 ## What Changes
 

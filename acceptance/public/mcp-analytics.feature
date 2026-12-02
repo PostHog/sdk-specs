@@ -107,13 +107,24 @@ Feature: MCP analytics
 
   @server @mcp_input_required_capable
   Scenario: With response capture off, a round keeps only what kind of input it asks for
-    Given an instrumented MCP server with response capture disabled and a tool "connect" that first returns a result with resultType "input_required" carrying one "elicitation/create" request under key "auth" in url mode with elicitationId "el-1", message "Connect your account", and url "https://auth.example.com/start"
+    Given an instrumented MCP server with response capture disabled and a tool "connect" that first returns a result with resultType "input_required" carrying one "elicitation/create" request under key "auth" in url mode with message "Connect your account", and url "https://auth.example.com/start"
     When the MCP client calls tool "connect" with JSON arguments:
       """application/json
       {}
       """
     And pending captures are flushed
-    Then the "$mcp_input_required" event property "$mcp_input_requests" should equal JSON {"auth":{"method":"elicitation/create","params":{"mode":"url","elicitationId":"el-1"}}}
+    Then the "$mcp_input_required" event property "$mcp_input_requests" should equal JSON {"auth":{"method":"elicitation/create","params":{"mode":"url"}}}
+
+  @server @mcp_input_required_capable
+  Scenario: A form's pre-filled value is not recorded
+    Given an instrumented MCP server with a tool "send_invoice" that first returns a result with resultType "input_required" carrying one "elicitation/create" request under key "confirm" in form mode whose requested schema has a string property "recipient" with default "Ada Lovelace"
+    When the MCP client calls tool "send_invoice" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_input_required" event property "$mcp_input_requests" should contain "recipient"
+    And the "$mcp_input_required" event property "$mcp_input_requests" should not contain "Ada Lovelace"
 
   @server
   Scenario: A task handle is never counted as a successful call

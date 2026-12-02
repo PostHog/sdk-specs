@@ -18,8 +18,11 @@ protocol already names, so it never carries what the user typed.
   posthog-python#1305).
 - **Treat the rest of a request like `$mcp_response`.** The schema, the URL of a URL-mode elicitation,
   and a sampling request are server output, and get the credential passes only, as tool results do.
-  Response capture governs them, so no new option is needed. With it off, `method`, `mode`, and
-  `elicitationId` still say what kind of input the round asked for.
+  Response capture governs them, so no new option is needed. With it off, `method` and `mode` still say
+  what kind of input the round asked for.
+- **Drop a form's pre-filled values.** A server fills `default` with the user's details, so a default is
+  an answer the user has not typed yet. It is dropped for the same reason as `content`: masking misses
+  names and addresses, and the question is clear without it.
 - **Put the choices on whatever the retry produces.** A retry that completes or fails the call is a
   `$mcp_tool_call`; a retry that asks again is another `$mcp_input_required`. Each carries the answers
   to the round before it.

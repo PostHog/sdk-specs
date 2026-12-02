@@ -8,8 +8,8 @@ Automatic instrumentation SHALL capture `$mcp_parameters` as
 hold only `name` and `arguments`: `requestState` is server state and is never captured, and an MRTR
 retry's `inputResponses` reach the event only as the choices of `$mcp_input_responses` (see "Optional
 events"). The response capture option governs `$mcp_response` on `$mcp_tool_call` and the content of
-`$mcp_input_requests`. In `$mcp_response`, `image`
-and `audio` blocks and `resource` blocks with a `blob` SHALL be replaced by text placeholders.
+`$mcp_input_requests`. In `$mcp_response`, `image` and `audio` blocks and `resource` blocks with a
+`blob` SHALL be replaced by text placeholders.
 
 #### Scenario: Automatic instrumentation captures arguments in the request shape
 - **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs"
@@ -27,8 +27,8 @@ takes the server's tools and the listing request's HTTP headers when there are a
 tool's registered definition (input schema, description, `_meta`) when the tool exists, the arguments
 as the agent sent them, the request's `_meta`, the HTTP headers when there are any, the transport
 session when there is one, the client's `initialize` `clientInfo` when the caller holds one bound to
-the request's transport session, the request's `inputResponses` when there are any, whether the tool exists (known to exist, known not to, or unknown for a
-server with no registry), and the time the request started; it returns the arguments for the handler
+the request's transport session, the request's `inputResponses` when there are any, whether the tool
+exists (known to exist, known not to, or unknown for a server with no registry), and the time the request started; it returns the arguments for the handler
 and a call context, and for a tool known not to exist it emits `$mcp_unknown_tool` where the SDK does.
 The transport session is either a raw id, derived per rule 3 of "Session identity", or a key the caller
 keeps for the lifetime of a one-client connection, which the SDK tracks and rotates. A result step
@@ -67,6 +67,142 @@ request, so a server on a one-client connection SHOULD pass its connection's id.
 - **AND** its property "$mcp_error_type" should be "rate_limited"
 - **AND** its property "$mcp_error_expected" should be the boolean true
 
+### Requirement: Payload privacy
+
+Captured strings SHALL NOT carry the credentials and personal data the rules below recognize. Each
+redaction replaces what it matched with `[redacted]`, unless a rule names another placeholder. Before
+sending, the SDK SHALL:
+
+- redact the value of every key that, case-insensitively and as a whole,
+  is one of: authorization, cookie, set-cookie, x-api-key, token, password, secret, or api key, api
+  token, access token, refresh token, client secret, private key written with `-`, `_`, or no
+  separator;
+- redact PostHog tokens (`ph` plus a lowercase letter and `_`, then 20 or more of `[A-Za-z0-9_-]`,
+  between word boundaries, where only ASCII letters, digits, and `_` are word characters, so a name
+  such as `graphs_per_dashboard_and_insight` is kept), URL user info, and URL query and fragment
+  fields named by that key list or as a signature (such as `sig`, `signature`, `X-Amz-Signature`);
+- redact, inside any string, the value of a JSON member whose key is on that key list, writing
+  `"[redacted]"` so JSON stays valid (`"password": "hunter2"` becomes `"password": "[redacted]"`),
+  because a tool that returns `structuredContent` also returns it as JSON text. The value is a string,
+  number, boolean, or flat array of those; a string may be cut off at a line end or the text's end,
+  even after a trailing `\`. Values that nest objects, and JSON inside a JSON string, are out of scope;
+- replace with the placeholder `[binary data redacted - not supported by PostHog MCP analytics]` a
+  string of 10,240 or more characters that is a `data:` URL whose header ends in `;base64,`, or that,
+  once any trailing run of `=` is set aside, is not empty and has first and last 1,024 characters all
+  from one alphabet: base64 with `\r` and `\n`, because MIME and PEM base64 break lines, or base64url;
+- redact email addresses, IP addresses, Luhn-valid card numbers, US social security numbers, and phone
+  numbers from `$mcp_intent` and every property "Property reference" marks sanitized as free text.
+
+The personal data pass SHALL NOT apply to `$mcp_parameters`, `$mcp_response`, `$mcp_error_message`,
+`$exception` values, or `$mcp_input_requests` outside each `params.message`. They carry what the
+server's own tools received, asked, and returned, data the host already holds, and the SDK relays it as
+captured, after the credential passes above. A host that must not send it turns off parameter or
+response capture, or edits events in the before-send hook, which is the only way in an SDK that has no
+capture options.
+
+Object keys inside `$mcp_parameters`, `$mcp_response`, `$mcp_input_requests`, and
+`$mcp_input_responses` are captured strings too, because a result
+keyed by data (a link check keyed by signed URL) carries the credential in the key. The key list is
+matched against each key as received; the key then SHALL get the PostHog token, URL, JSON member, and
+binary passes, with the key limit of "Property reference" in place of the string limit. The SHOULD on
+other credential-shaped values below does not extend to keys, because entropy detectors read field names
+such as `Get_Organization_Memberships` as credentials. When cutting or redaction makes keys of one object
+equal, the SDK SHALL keep the entry whose key as received sorts first by Unicode code point.
+`$mcp_input_keys` SHALL count a name the PostHog token or URL pass would change as a name that was not
+recorded.
+
+These passes SHALL cost in proportion to the property limits, not to the payload. The SDK SHALL first
+apply the entry and nesting limits of "Property reference" and the key-based redaction. For each
+remaining string with a limit, object keys included, it SHALL run the binary check on the uncut string,
+cut the string to its limit plus 1,024 characters, run the remaining passes, then cut it to its limit,
+or, when the first cut removed text, also run the same remaining passes on the string's first limit
+characters, with no truncation marker, keep the longest common prefix of the two results, compared by
+Unicode code point, and cut that to its limit. The margin lets a match that crosses the limit be
+recognized whole. A match split by the cut at the limit can be left raw in the second result, but the
+first redacts it, and a match no longer than the margin that is split by the cut at the margin lies past
+the end of the second result, so the common prefix holds neither. Scanning the whole payload first makes
+one large result cost hundreds of milliseconds.
+
+The SDK SHOULD also redact other credential-shaped values (known key formats, long high-entropy
+tokens). It SHALL expose a before-send hook that can modify or drop each MCP event after this
+requirement and "Event size bounds" apply, whose output is exempt from both, following the
+`before-send-hook` capability (a hook that throws drops the event); dropping a `$mcp_tool_call` also
+drops its `$exception`.
+
+#### Scenario: Credentials in arguments and error text are redacted
+- **GIVEN** an MCP server instrumented by the SDK with a tool "fetch_page" that fails with message "GET https://svc:hunter2@internal.test/doc?token=abc failed"
+- **WHEN** an MCP client calls tool "fetch_page" with arguments `{"url": "https://example.com", "api_key": "sk-live-123"}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_parameters" arguments should have "api_key" equal to "[redacted]"
+- **AND** the "$mcp_error_message" should not contain "hunter2"
+- **AND** the "$mcp_error_message" should not contain "token=abc"
+
+#### Scenario: A credential in a result's JSON text copy is redacted
+- **GIVEN** an MCP server instrumented by the SDK with a tool "get_user" that returns `structuredContent` `{"user":"ada","password":"hunter2"}` and the text block `{"user":"ada","password":"hunter2"}`
+- **WHEN** an MCP client calls tool "get_user"
+- **AND** the SDK is flushed
+- **THEN** the first text block in "$mcp_response" should be `{"user":"ada","password":"[redacted]"}`
+- **AND** the "$mcp_response" should not contain "hunter2"
+
+#### Scenario: A credential in an object key is redacted
+- **GIVEN** an MCP server instrumented by the SDK with a tool "check_links"
+- **WHEN** an MCP client calls tool "check_links" with arguments `{"links": {"https://bucket.test/a.png?X-Amz-Signature=abc123": "logo"}}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_parameters" should not contain "abc123"
+- **AND** the "$mcp_parameters" should contain "logo"
+
+#### Scenario: A long signed link used as an object key keeps its start
+- **GIVEN** an MCP server instrumented by the SDK with a tool "check_links"
+- **WHEN** an MCP client calls tool "check_links" with arguments `{"links": {"<link>": "report"}}`, where `<link>` is "https://acme.s3.amazonaws.com/q3.pdf?token=" followed by 1,300 "A" characters, then "&X-Amz-Signature=abc123"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_parameters" should contain "https://acme.s3.amazonaws.com/q3.pdf"
+- **AND** the "$mcp_parameters" should not contain "AAAAAAAAAAAAAAAAAAAA"
+- **AND** the "$mcp_parameters" should contain "report"
+
+#### Scenario: A PostHog token is redacted only as a whole word
+- **GIVEN** an MCP server instrumented by the SDK with a tool "save_note"
+- **WHEN** an MCP client calls tool "save_note" with arguments `{"note": "key phc_AbCdEfGhIjKlMnOpQrStUvWx for graphs_per_dashboard_and_insight"}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_parameters" should not contain "phc_AbCdEfGhIjKlMnOpQrStUvWx"
+- **AND** the "$mcp_parameters" should contain "graphs_per_dashboard_and_insight"
+
+#### Scenario: Line-wrapped base64 in a result is replaced
+- **GIVEN** an MCP server instrumented by the SDK with a tool "export" that returns a text block of 157 lines of 76 base64 characters joined by `\r\n`, the last line ending in "=="
+- **WHEN** an MCP client calls tool "export"
+- **AND** the SDK is flushed
+- **THEN** the first text block in "$mcp_response" should be "[binary data redacted - not supported by PostHog MCP analytics]"
+
+#### Scenario: Personal data in tool payloads is relayed as captured
+- **GIVEN** an MCP server instrumented by the SDK with a tool "lookup_customer" that returns the text "Customer ada@example.com"
+- **WHEN** an MCP client calls tool "lookup_customer" with arguments `{"email": "ada@example.com", "context": "look up ada@example.com"}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_parameters" should contain "ada@example.com"
+- **AND** the "$mcp_response" should contain "ada@example.com"
+- **AND** the "$mcp_intent" should not contain "ada@example.com"
+
+### Requirement: Event size bounds
+
+Every MCP event's properties, `$set` and `$groups` included, SHALL serialize to at most 102,400 bytes
+of compact UTF-8 JSON, without ever dropping the event or a required property of "Tool call event". The
+bound covers the properties the MCP instrumentation builds; values the client adds afterwards from its
+global or context layers (`capture`) are outside it, and capture's own event size limit applies to them. An SDK
+MAY fit the event to the bound again after its request context adds properties (posthog-rs does). The
+SDK SHALL shrink `$mcp_response` and `$mcp_parameters` first and other optional properties after them.
+To shrink is to truncate string values to a smaller cap of the SDK's choosing, keeping their start, and
+to drop the property only when it still does not fit; the order is normative, the caps are not;
+`$mcp_error_message` is truncated, never dropped. On `$mcp_input_required`, `$mcp_input_requests`
+shrinks with `$mcp_parameters` and is never dropped: each request keeps at least its `method`. The SDK
+SHOULD bound them in one pass (apply the
+limits of "Property reference" first, then measure) rather than re-serializing repeatedly.
+
+#### Scenario: A very large response still produces a bounded event
+- **GIVEN** an MCP server instrumented by the SDK with a tool "export" that returns a 2 MB text block
+- **WHEN** an MCP client calls tool "export"
+- **AND** the SDK is flushed
+- **THEN** exactly one event named "$mcp_tool_call" should be sent
+- **AND** its serialized properties should be at most 102400 bytes
+- **AND** it should have properties "$mcp_tool_name", "$mcp_is_error", "$mcp_duration_ms", and "$session_id"
+
 ### Requirement: Optional events
 
 Every event below SHALL come only from a request the client sent: never from a request the framework dispatches
@@ -90,9 +226,8 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
 - `$mcp_input_required` for each `input_required` result a client receives: `$mcp_tool_name`,
   `$mcp_duration_ms` for that round, `$mcp_input_request_methods`, `$mcp_input_requests`, and
   `$mcp_parameters` as "Payload capture" builds it. It records every round, including rounds whose
-  call never completes. Not rounds: a round a
-  framework shim fulfils for a legacy client (any `input_required` returned for a legacy-revision
-  request), in-call elicitation on legacy revisions, and a task's own `input_required` status. For a
+  call never completes. Not rounds: a round a framework shim fulfils for a legacy client (any
+  `input_required` returned for a legacy-revision request), in-call elicitation on legacy revisions, and a task's own `input_required` status. For a
   shim, the SDK keys the handler's re-entries on the transport session and the client's JSON-RPC
   request id, takes the call's `timestamp` from the first, and emits once when a re-entry returns a
   final outcome. A sequence the framework ends without one (a round cap, a timeout, or a disabled shim)
@@ -101,22 +236,25 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
 
   `$mcp_input_requests` holds what the round asks for, so the server owner sees what a tool needed
   before it could run. The SDK SHALL keep each request's `method` and `params` as the client receives
-  them, without `_meta` or `task`. It SHALL NOT capture the result's `requestState`, which is server
-  state. Each request's `params.message` SHALL be sanitized as free text ("Payload privacy"), because
-  a server often writes the user's own details into its question, such as the address an invoice goes
-  to. The SDK SHALL run that pass on the message as received, before any pass that rewrites URLs,
-  because a percent-encoded address no longer matches the email pattern. The rest of each request gets
-  the credential passes only, as `$mcp_response` does. With the response capture option off, each
-  request SHALL keep only its `method` and, for an elicitation, `params.mode` and
-  `params.elicitationId`.
+  them, without `_meta` or `task` (a legacy field, dropped as a precaution). It
+  SHALL NOT capture the result's `requestState`, which is server state. It SHALL drop every `default`
+  keyword from `params.requestedSchema`: a server pre-fills a form with the user's details, so a default
+  is an answer the user has not typed yet. A field named `default` is not a keyword and is kept. Each
+  request's `params.message` SHALL be sanitized as free text ("Payload privacy"), because a server often
+  writes the user's own details into its question, such as the address an invoice goes to. That pass
+  SHALL run before any pass that rewrites URLs, within the bounded cost of "Payload privacy", because a
+  percent-encoded address no longer matches the email pattern. The rest of each request gets the
+  credential passes only, as `$mcp_response` does. With the response capture option off, each request
+  SHALL keep only its `method` and, for an elicitation, `params.mode` when present; `params` is omitted
+  when nothing in it is kept.
 
   An SDK that emits `$mcp_input_required` SHALL also set `$mcp_input_responses` on the event that a
   request carrying `inputResponses` produces: the `$mcp_tool_call` of the retry that completes or
   fails the call, or the next `$mcp_input_required` when the tool asks again. It records what the user
-  chose for each request, never what they answered. An elicitation answer SHALL keep only its `action`
-  (`accept`, `decline`, or `cancel`), and any other answer, such as roots or a sampled message, SHALL
-  become `{}`. A form's `content` is what the user typed: no pass of "Payload privacy" recognizes a
-  name or an address, and `action` already says whether the user went ahead.
+  chose for each request, never what they answered. An answer whose `action` is `accept`, `decline`, or
+  `cancel` SHALL keep only that `action`, and any other answer, such as roots, a sampled message, or an
+  unknown `action`, SHALL become `{}`. A form's `content` is what the user typed: no pass of "Payload
+  privacy" recognizes a name or an address, and `action` already says whether the user went ahead.
 - `$mcp_unknown_tool` for a call that names a tool the server does not have (see "Tool call event"),
   with the requested name as `$mcp_tool_name`; a call naming no tool emits nothing. It records what the
   agent looked for and did not find.
@@ -181,7 +319,14 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
 - **AND** the "$mcp_tool_call" event's property "$mcp_input_responses" should be `{"type_name": {"action": "accept"}}`
 
 #### Scenario: With response capture off, a round keeps only what kind of input it asks for (@mcp_input_required_capable)
-- **GIVEN** an MCP server instrumented by the SDK with response capture off and a tool "connect" that first returns a result with resultType "input_required" and one "elicitation/create" request under key "auth" in url mode with elicitationId "el-1", message "Connect your account", and url "https://auth.example.com/start"
+- **GIVEN** an MCP server instrumented by the SDK with response capture off and a tool "connect" that first returns a result with resultType "input_required" and one "elicitation/create" request under key "auth" in url mode with message "Connect your account", and url "https://auth.example.com/start"
 - **WHEN** an MCP client calls tool "connect"
 - **AND** the SDK is flushed
-- **THEN** the "$mcp_input_required" event's property "$mcp_input_requests" should be `{"auth": {"method": "elicitation/create", "params": {"mode": "url", "elicitationId": "el-1"}}}`
+- **THEN** the "$mcp_input_required" event's property "$mcp_input_requests" should be `{"auth": {"method": "elicitation/create", "params": {"mode": "url"}}}`
+
+#### Scenario: A form's pre-filled value is not recorded (@mcp_input_required_capable)
+- **GIVEN** an MCP server instrumented by the SDK with a tool "send_invoice" that first returns a result with resultType "input_required" and one "elicitation/create" request under key "confirm" in form mode, whose requestedSchema has a string property "recipient" with default "Ada Lovelace"
+- **WHEN** an MCP client calls tool "send_invoice"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_input_required" event's property "$mcp_input_requests" should contain "recipient"
+- **AND** the "$mcp_input_required" event's property "$mcp_input_requests" should not contain "Ada Lovelace"

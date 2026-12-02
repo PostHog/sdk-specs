@@ -11,7 +11,7 @@
 
 ## 3. Acceptance feature
 
-- [x] 3.1 Remove the message-category scenarios from `acceptance/public/emails.feature`
+- [x] 3.1 Remove the message-category scenarios from `acceptance/public/emails.feature`, and add a `sandbox_fields_unsupported` scenario for a category-free code send
 
 ## 4. Validation
 

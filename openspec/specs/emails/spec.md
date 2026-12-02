@@ -275,6 +275,10 @@ One call SHALL carry exactly one form. The SDK SHALL refuse, before any request,
 - **THEN** the SDK reports an argument error
 - **AND** no request is made
 
+#### Scenario: A test-sender refusal keeps PostHog's code
+- **WHEN** a code-form send with tags `{"plan": "pro"}` fails with a `400` and code `sandbox_fields_unsupported`
+- **THEN** the SDK makes 1 attempt and reports the error code `sandbox_fields_unsupported` with the name `validation_error`
+
 ### Requirement: Argument checks
 
 Before any request, the SDK SHALL check that `to` is one string that is not empty or only whitespace, a distinct ID is a nonempty string, an idempotency key is 1 to 255 visible ASCII characters, and a retry limit is a nonnegative integer.

@@ -40,6 +40,14 @@ Feature: Emails
     When the caller sends to "user@example.com" with template key "report", subject "Your report", HTML "<p>Hi</p>" and tags {"plan":"pro","flow":"order-shipped"}
     Then the request body should equal JSON {"template_key":"report","subject":"Your report","html":"<p>Hi</p>","to":"user@example.com","tags":{"plan":"pro","flow":"order-shipped"}}
 
+  Scenario: A test-sender refusal of a code-form send keeps PostHog's code and is not retried
+    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
+    And the mock server will fail the next email send with status 400 and code "sandbox_fields_unsupported"
+    And the mock server will accept the next email send with message ID "msg_1"
+    When the caller sends to "user@example.com" with template key "report", subject "Your report", HTML "<p>Hi</p>" and tags {"plan":"pro"}
+    Then the mock server should receive 1 email send request
+    And the send should fail with error code "sandbox_fields_unsupported", name "validation_error" and status 400
+
   # Requirement: Custom host refusal
 
   Scenario: A custom host without an app host never receives the secret key

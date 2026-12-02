@@ -113,6 +113,10 @@ One call SHALL carry exactly one form. The SDK SHALL refuse, before any request,
 - **THEN** the SDK reports an argument error
 - **AND** no request is made
 
+#### Scenario: A test-sender refusal keeps PostHog's code
+- **WHEN** a code-form send with tags `{"plan": "pro"}` fails with a `400` and code `sandbox_fields_unsupported`
+- **THEN** the SDK makes 1 attempt and reports the error code `sandbox_fields_unsupported` with the name `validation_error`
+
 ### Requirement: Scheduled send request
 
 `send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, in either form, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A scheduled code-form send SHALL take every field of the code form, `cc`, `bcc`, attachments, `sensitive` and `tracking` included, and SHALL upload its attachments as "Attachment upload" describes before it sends the email. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.

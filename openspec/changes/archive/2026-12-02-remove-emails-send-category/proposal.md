@@ -9,7 +9,7 @@ Code-sent emails are staying strictly transactional, so message category support
 - **`Send request`**: the code form body no longer holds `category`.
 - **`Scheduled send request`**: a scheduled code-form send no longer lists the message category among its fields.
 - Prose alignment at archive: the Purpose, the "Not covered" line, and the code-form rows of the public surface and HTTP mapping tables.
-- `acceptance/public/emails.feature`: drops the message-category scenarios.
+- `acceptance/public/emails.feature`: drops the message-category scenarios, and adds one for a code send whose `sandbox_fields_unsupported` refusal keeps its code without a retry.
 - The `Error names` wording from the earlier change stays: "a coarse class" still reads clearer than "a coarse category".
 
 ## Capabilities

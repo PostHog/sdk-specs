@@ -36,7 +36,7 @@ The existing specs this change builds on:
 
 - A local result for a config version 2 flag equals the flags service's result for the same inputs, or there is no local result.
 - Nothing changes for config version 1 flags, for SDKs that do not ask for the new feed, or for projects without config version 2 flags.
-- A fleet of mixed SDK releases on one shared definition cache stays safe.
+- A fleet of mixed SDK releases on one shared definition cache stays safe: no release evaluates a document it does not support. Risks says how long a changed config version 2 flag can keep its old value while the releases differ.
 - A local evaluation feature, with the experiment exposure scenarios for a local split, that the harness can run once it binds the new steps.
 
 **Non-Goals:**
@@ -149,7 +149,8 @@ A payload read with a caller's match value uses that value, as `get-feature-flag
 
 **Why.**
 
-- Several SDK releases can share one cache. A release without the config version 2 evaluator reads only `flags`, so it never sees a config version 2 document. That is why a config version 3 entry goes to `flags_v2` as well.
+- Several SDK releases can share one cache. A release that does not request `v=2` reads only `flags`, so it never sees a config version 2 document. That is why a config version 3 entry goes to `flags_v2` as well.
+- Reading `flags_v2` starts in the release that requests `v=2`. The legacy feed leaves config version 2 flags out, so its ETag stays the same when one of them changes. A release that read `flags_v2` but polled the legacy feed would get `304` after such a change and keep the old value. A `304` stores nothing, so every other reader of that cache would keep it too.
 - A provider that drops unknown fields loses only the config version 2 flags, which then fall back.
 - A cache read that installs other definitions drops the stored ETag. In a rolling upgrade, a `v=2` SDK that loads what an older release wrote would otherwise send the ETag of its own version 2 feed, get `304`, and keep the snapshot without config version 2 flags until the project's flags change.
 - The name follows the existing snake_case fields and the feed it comes from.
@@ -187,6 +188,7 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 - [Group, cohort and dependency flags always fall back] → One `/flags` request per single read for such a flag, as today. In auto mode an unscoped bulk read also sends one `/flags` request while such a flag is active, as for a config version 1 flag with a static cohort; today it leaves the flag out. They become local when the contract covers them.
 - [An SDK requests `v=2` before its evaluator is complete] → Decision 1, and the capability is declared only with the request, after both suites pass.
 - [A shared cache provider drops `flags_v2`] → Only config version 2 flags are lost locally; they fall back.
+- [A worker refreshes a shared cache from the legacy feed while other workers read `flags_v2` from it] → The legacy feed's ETag stays the same when only a config version 2 flag changes, so that worker gets `304` and stores nothing. The readers keep the flag's old value until a `v=2` release refreshes the cache or a config version 1 flag changes. During a rolling upgrade to a `v=2` release this lasts at most until the upgrade ends and the next refresh: accepted. A longer mix, such as an older release kept on the same cache, lasts as long as the mix. The first goal holds for a shared cache once every worker that can refresh it requests `v=2`, or once the `v=2` workers have their own cache and refresh lock. posthog-node from 6.2.2 until posthog-js#5916 reads `flags_v2` without requesting `v=2` and keeps its ETag across cache reads, so it can keep the old value itself.
 - [A team has `null_counts_as_not_set` on] → The flags service then reads a `null` property value as not set, and the SDK reads it as set, so `is_set` or `is_not_set` on a `null` that the caller supplies can give a local result that the service contradicts. Accepted for now, as for config version 1 local evaluation today; a later change specifies the setting for both config versions.
 
 ## Migration Plan
@@ -195,7 +197,7 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 2. Done: contract 10.1.0 shipped in harness 1.36.0 with posthog-sdk-test-harness#111, and contract 10.2.0, which pins decisions 6 and 11, in harness 1.37.0 with posthog-sdk-test-harness#122. Contract 12.0.0, which fixes the predicate value shapes, shipped in harness 1.39.0 with posthog-sdk-test-harness#125. This change points at 1.39.0.
 3. The harness binds the steps and adds the suite behind `feature_flags_local_evaluation_v2` (posthog-sdk-test-harness#123).
 4. Apply and archive this change in this PR, as the repository requires.
-5. SDKs implement in three releases: the evaluator with the in-process replay, which nothing calls; the dispatch and the cache field, which evaluate only the config version 2 flags that a newer release writes to a shared cache, because the release does not request the feed yet; then the `v=2` request and the capability. posthog-python first, then posthog-node.
+5. SDKs implement in three releases: the evaluator with the in-process replay, which nothing calls; the dispatch on `filters.version`, inert because no config version 2 document reaches the release; then the `v=2` request, the `flags_v2` field and the capability. posthog-python first, then posthog-node. The second release shipped before this rule and also reads `flags_v2`: posthog-python from 8.6.1 and posthog-node from 6.2.2 evaluate a config version 2 flag that a `v=2` release writes to a shared cache. posthog-python drops its ETag on such a cache read, as decision 9 requires; posthog-node keeps it until posthog-js#5916 (see Risks).
 6. Rollback of an SDK release: restore the unversioned request.
 
 ## Open Questions

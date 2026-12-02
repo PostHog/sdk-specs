@@ -1643,9 +1643,10 @@ The local evaluator SHALL handle a property filter by its `type` field:
 | `group` | Match against caller-supplied properties for the filter's group type. |
 | `cohort` | Evaluate cohort membership, as the specialized cohort matching requirement defines. |
 | `flag` | In a flag condition, evaluate the dependency, as the flag dependency filter requirement defines. In a dynamic cohort, follow the `flag` leaf rules below. |
-| field omitted, JSON `null`, or an empty string | Match as a `person` filter, for older definitions that don't set it. |
 
-Any other value, including `person_metadata` and a type the flags service adds after the SDK shipped, SHALL make the filter inconclusive with the `unsupported_definition` cause. The SDK SHALL NOT match such a filter against a caller-supplied person or group property with the same key. The flags service reads a `person_metadata` filter from the persons table, not from person properties, so a caller's `created_at` person property doesn't satisfy a first-seen filter on the server and SHALL NOT satisfy it locally.
+Any other value, including `person_metadata`, a type the flags service adds after the SDK shipped, and a `type` field that is omitted, JSON `null`, or an empty string, SHALL make the filter inconclusive with the `unsupported_definition` cause. The SDK SHALL NOT match such a filter against a caller-supplied person or group property with the same key. The flags service reads a `person_metadata` filter from the persons table, not from person properties, so a caller's `created_at` person property doesn't satisfy a first-seen filter on the server and SHALL NOT satisfy it locally.
+
+A filter without a usable `type` can still reach an SDK, because `/flags/definitions/` serves older stored definitions without adding one, but the flags service never reads it as a `person` filter. Its `PropertyFilter` requires `type`, so it can't parse such a filter: in a flag condition it skips the whole flag, returns no value for it, and sets `errors_while_computing_flags`. A dynamic-cohort leaf without a usable `type` parses as an unsupported leaf that never matches. An SDK that matched the filter against person properties would resolve a flag the flags service doesn't resolve. An SDK that decodes `type` into a plain string SHALL treat an empty string the same as an omitted field.
 
 The rule applies to flag condition filters and to dynamic-cohort leaves, with one exception for `flag` leaves. The flags service doesn't resolve a flag dependency inside a cohort. It parses a dynamic-cohort leaf of type `flag` as an ordinary property filter, so:
 
@@ -1670,13 +1671,32 @@ The SDK SHALL check the filter type before it applies the known-absent table. A 
   | without person properties |
   | with person property key `created_at` listed as known absent |
 
-#### Scenario Outline: A person filter on created_at still matches caller properties (@server)
-- **GIVEN** local feature flag "created-person-prop" has a condition filter with <type-state> on key `created_at`, operator `is_date_after`, and condition value "2025-01-01"
+#### Scenario: A person filter on created_at still matches caller properties (@server)
+- **GIVEN** local feature flag "created-person-prop" has a condition filter with type `person` on key `created_at`, operator `is_date_after`, and condition value "2025-01-01"
 - **WHEN** local feature flag "created-person-prop" is evaluated with person property `created_at` equal to "2026-06-01"
 - **THEN** the local evaluation result should be true
 
+#### Scenario Outline: A filter without a usable type is inconclusive (@server)
+- **GIVEN** local feature flag "created-untyped" has a condition filter with <type-state> on key `created_at`, operator `is_date_after`, and condition value "2025-01-01"
+- **WHEN** local feature flag "created-untyped" is evaluated <property-context>
+- **THEN** local evaluation should be inconclusive for "created-untyped"
+- **AND** the unresolved reason should be `unsupported_definition`
+- **AND** remote evaluation should remain eligible
+
+  | type-state | property-context |
+  | the `type` field omitted | with person property `created_at` equal to "2026-06-01" |
+  | a JSON `null` type | with person property `created_at` equal to "2026-06-01" |
+  | an empty-string type | with person property `created_at` equal to "2026-06-01" |
+  | the `type` field omitted | with person property key `created_at` listed as known absent |
+
+#### Scenario Outline: A cohort leaf without a usable type is inconclusive (@server)
+- **GIVEN** local feature flag "cohort-untyped" requires membership in a dynamic cohort with one leaf with <type-state> on key `plan`, operator `exact`, and condition value "pro"
+- **WHEN** local feature flag "cohort-untyped" is evaluated with person property `plan` equal to "pro"
+- **THEN** local evaluation should be inconclusive for "cohort-untyped"
+- **AND** the unresolved reason should be `unsupported_definition`
+- **AND** remote evaluation should remain eligible
+
   | type-state |
-  | type `person` |
   | the `type` field omitted |
   | a JSON `null` type |
   | an empty-string type |

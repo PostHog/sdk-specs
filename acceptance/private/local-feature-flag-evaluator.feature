@@ -1447,15 +1447,41 @@ Feature: Local Feature Flag Evaluator
       | with person property key "created_at" listed as known absent |
 
   @server
-  Scenario Outline: A person filter on created_at still matches caller properties
+  Scenario: A person filter on created_at still matches caller properties
     Given the SDK is initialized with token "test-token" and local evaluation enabled
-    And local feature flag "created-person-prop" has a condition filter with <type_state> on key "created_at", operator "is_date_after", and condition value "2025-01-01"
+    And local feature flag "created-person-prop" has a condition filter with type "person" on key "created_at", operator "is_date_after", and condition value "2025-01-01"
     When local feature flag "created-person-prop" is evaluated with person property "created_at" equal to "2026-06-01"
     Then the local evaluation result should be true
 
+  @server
+  Scenario Outline: A filter without a usable type is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "created-untyped" has a condition filter with <type_state> on key "created_at", operator "is_date_after", and condition value "2025-01-01"
+    When local feature flag "created-untyped" is evaluated <property_context>
+    Then local evaluation should be inconclusive for "created-untyped"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | type_state               | property_context                                             |
+      | the "type" field omitted | with person property "created_at" equal to "2026-06-01"      |
+      | a JSON null type         | with person property "created_at" equal to "2026-06-01"      |
+      | an empty-string type     | with person property "created_at" equal to "2026-06-01"      |
+      | the "type" field omitted | with person property key "created_at" listed as known absent |
+
+  @server
+  Scenario Outline: A cohort leaf without a usable type is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "cohort-untyped" requires membership in a dynamic cohort with one leaf with <type_state> on key "plan", operator "exact", and condition value "pro"
+    When local feature flag "cohort-untyped" is evaluated with person property "plan" equal to "pro"
+    Then local evaluation should be inconclusive for "cohort-untyped"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
     Examples:
       | type_state               |
-      | type "person"            |
       | the "type" field omitted |
       | a JSON null type         |
       | an empty-string type     |

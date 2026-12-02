@@ -2,14 +2,17 @@
 
 ### Requirement: Flag leg
 
-A group's `flag` leg SHALL be satisfied by the same rules as the V1 linked flag in
-`session-replay-ingestion-controls`, applied to the resolved flag value. When the value is a
-boolean, the leg is satisfied by `true` and not by `false`, whether or not the leg configures a
-variant. When the value is a string, a `{ flag, variant }` object is satisfied only when the value
-equals that variant, and a flag key with no variant is satisfied by any non-empty string. A missing
-or quota-limited flag is not satisfied. A boolean `true` with a configured variant occurs when a
-flag changes from multivariate to boolean after the group was saved, because nothing clears the
-stored variant; the leg is then satisfied and recording continues. The SDK SHALL read the flag
+A group's `flag` leg SHALL be satisfied by the following rules, applied to the resolved flag
+value. When the value is a boolean, the leg is satisfied by `true` and not by `false`, whether or
+not the leg configures a variant. When the value is a string, a `{ flag, variant }` object is
+satisfied only when the value equals that variant, and a flag key with no variant is satisfied by
+any non-empty string. A missing or quota-limited flag is not satisfied. Unlike the V1 linked flag in
+`session-replay-ingestion-controls`, a boolean `true` satisfies a leg that configures a variant.
+This can occur when a flag changes from multivariate to boolean after the group was saved, because
+nothing clears the stored variant, or when the Team API stores a variant for a flag that is not
+multivariate. The leg is then satisfied for every user the flag returns `true` for, including
+users outside the originally configured variant. This is a deliberate fail-open choice that
+matches the shipped SDKs. The SDK SHALL read the flag
 value from the loaded flags and SHALL NOT capture `$feature_flag_called` when it evaluates the leg.
 The leg is re-evaluated when feature flags change.
 
@@ -29,7 +32,18 @@ The boolean value with a configured variant: posthog-js `origin/main` `8514edc7c
 posthog-android `origin/main` `2096bec46`
 (`posthog/src/main/java/com/posthog/internal/replay/PostHogTriggerGroupsEvaluator.kt:325`,
 `is Boolean -> value`) and posthog-ios `origin/main` `e0a11adb99`
-(`PostHog/Replay/PostHogTriggerGroupsEvaluator.swift:260-261`) do the same. Why the case is
+(`PostHog/Replay/PostHogTriggerGroupsEvaluator.swift:260-261`) do the same. The V1 linked flag
+differs across SDKs. posthog-js V1 uses the same `LinkedFlagMatching`, so a boolean `true` matches.
+posthog-android `origin/main` `f7c80566f5`
+(`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:272-273`), posthog-ios
+`origin/main` `c9f13f9d64` (`PostHog/PostHogRemoteConfig.swift:429-430`), and posthog-react-native
+at posthog-js `origin/main` `c281db5217` (`packages/react-native/src/posthog-rn.ts:1204`) require
+the V1 value to equal the variant string, so a boolean `true` does not satisfy a V1 `{ flag, variant }`. The flags
+service also resolves the analogous flag-dependency filter the other way: a string filter never
+matches a boolean value (posthog `origin/master` `9b690de036`,
+`rust/feature-flags/src/flags/flag_matching_utils.rs:910-911`). At the same ref, the Team API
+accepts a `variant` on a group flag without a check of the flag type
+(`posthog/api/team/session_recording_settings.py:219-230`). Why the case is
 reachable, at posthog `origin/master` `fa4a501d8c`: the flags service returns boolean `true` only
 for a match with no variant (`rust/feature-flags/src/flags/flag_matching.rs:139-143`), variant
 rollout percentages must sum to 100 (`products/feature_flags/backend/filters_validation.py:82-88`),
@@ -41,6 +55,11 @@ Covering test: posthog-js `packages/browser/src/__tests__/extensions/replay/trig
 group: No posthog-js test on `origin/main` covers this; decision-based (the source reuses
 `LinkedFlagMatching`, whose variant handling the V1 requirement already covers). Boolean `true`
 with a configured variant: No posthog-js test on `origin/main` covers this; source only.
+posthog-android `origin/main` `f7c80566f5`
+(`posthog/src/test/java/com/posthog/internal/replay/PostHogTriggerGroupsEvaluatorTest.kt:275-282`)
+and posthog-ios `origin/main` `c9f13f9d64`
+(`PostHogTests/PostHogTriggerGroupsEvaluatorTests.swift:287-295`) cover it ("flag leg with variant
+matches the variant or a boolean true").
 
 #### Scenario: A boolean flag leg activates a group
 - **GIVEN** session replay is enabled

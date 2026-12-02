@@ -13,7 +13,10 @@ to boolean after a group was saved with a variant.
   - The leg reads the resolved flag value. A boolean value satisfies the leg when it is `true` and
     not when it is `false`, whether or not a variant is configured.
   - A string value must equal a configured variant; with no variant, any non-empty string matches.
-  - Adds the reference lines for the boolean case and states that no posthog-js test covers it.
+  - States that this differs from the V1 linked flag, and that the leg then matches every user the
+    flag returns `true` for, as a deliberate fail-open choice.
+  - Adds the reference lines for the boolean case, records how V1 differs across SDKs, and cites the
+    posthog-android and posthog-ios tests that cover it.
   - Adds the scenario "A boolean true flag value satisfies a flag leg with a variant".
 
 ## Capabilities

@@ -48,6 +48,14 @@ Feature: Emails
     Then the mock server should receive 1 email send request
     And the send should fail with error code "sandbox_fields_unsupported", name "validation_error" and status 400
 
+  Scenario: A test-sender recipient refusal of a code-form send keeps PostHog's code and is not retried
+    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
+    And the mock server will fail the next email send with status 422 and code "sandbox_recipient_not_member"
+    And the mock server will accept the next email send with message ID "msg_1"
+    When the caller sends to "user@example.com" with template key "password-reset", subject "Reset your password", HTML "<p>Hi</p>" and distinct ID "user_123"
+    Then the mock server should receive 1 email send request
+    And the send should fail with error code "sandbox_recipient_not_member", name "validation_error" and status 422
+
   # Requirement: Custom host refusal
 
   Scenario: A custom host without an app host never receives the secret key

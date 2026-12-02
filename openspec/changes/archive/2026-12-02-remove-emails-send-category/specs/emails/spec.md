@@ -2,14 +2,14 @@
 
 ### Requirement: Retired message category
 
-An SDK that published a message category on the code form SHALL keep it as a deprecated input, so code that sets it still compiles, and SHALL never send `category`. A send that sets it to any value other than the language's null, the empty string included in a dynamic language, SHALL fail before any request with `invalid_form` and the field `category` (or the SDK's own name for it), say that code-sent emails are transactional only, and point marketing email to a PostHog workflow. An SDK in a language without a separate unset value, such as Go's empty string, SHALL treat that value as unset. A send that leaves it unset, by omitting it or passing the language's null such as `null`, `nil` or `None`, SHALL build the same request as a send from an SDK that never had it. When the same send also breaks another argument check, the SDK MAY report that error first; it still sends nothing. An SDK that never published a message category SHALL NOT add one.
+An SDK that published a message category on the code form SHALL keep it as a deprecated input, so code that sets it still compiles, and SHALL never send `category`. A send that sets it to any value, the empty string included in a dynamic language, SHALL fail before any request with `invalid_form` and the field `category` (or the SDK's own name for it), say that code-sent emails are transactional only, and point marketing email to a PostHog workflow. An SDK in a language without a separate unset value, such as Go's empty string, SHALL treat that value as unset. An SDK that already took an explicit null, such as PHP's `null` or Elixir's `nil`, as unset SHALL keep doing so. A send that leaves it unset SHALL build the same request as a send from an SDK that never had it. When the same send also breaks another argument check, the SDK MAY report that error first; it still sends nothing. An SDK that never published a message category SHALL NOT add one.
 
 #### Scenario: A set category sends nothing and points to workflows
 - **WHEN** the caller sends a code-form email with `category` `"newsletter"` from an SDK that published it
 - **THEN** the send fails with `invalid_form` and the field `category`, makes no request, and the error points marketing email to a PostHog workflow
 
 #### Scenario: An unset category leaves the request unchanged
-- **WHEN** the caller sends a code-form email without `category`, or with `category` set to the language's null, from an SDK that published it
+- **WHEN** the caller sends a code-form email without `category` from an SDK that published it
 - **THEN** the request body holds no `category` and matches the body of the same send from an SDK that never had it
 
 ## MODIFIED Requirements

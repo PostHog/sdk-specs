@@ -117,7 +117,7 @@ PostHog answers `"status": "queued"` with `"scheduled_at": null` when the time h
 
 ### Requirement: Unconfirmed schedule
 
-A `2xx` with a message ID that doesn't confirm the scheduled time SHALL produce the error `schedule_not_confirmed`, and SHALL NOT be retried. That includes a response with no `status` or no `scheduled_at`, as from a PostHog that ignored the time. The error SHALL carry the response's HTTP status, the scheduled time field, and the message ID, because PostHog accepted the email and it may go out at another time. Its fix SHALL say to read the email's status with `get` and that message ID before sending it again, and that a `404` from that read right after the send means PostHog hasn't recorded the email's first status yet, so read again a few seconds later. When the caller set the send's idempotency key, the fix SHALL say that any send of the email again uses the same key and the same request, within 24 hours of the first request that used the key, so it goes out once, and that after those 24 hours the caller reads the status instead, since PostHog no longer deduplicates the key. When the SDK generated the send's key, the fix SHALL say not to send the email again, since any new send makes a second email. The fix SHALL NOT advise sending it with another idempotency key. The SDK SHALL still log the response's warnings.
+A `2xx` with a message ID that doesn't confirm the scheduled time SHALL produce the error `schedule_not_confirmed`, and SHALL NOT be retried. That includes a response with no `status` or no `scheduled_at`, as from a PostHog that ignored the time. The error SHALL carry the response's HTTP status, the scheduled time field, and the message ID, because PostHog accepted the email and it may go out at another time. Its fix SHALL say to read the email's status with `get` and that message ID before sending it again, and that a `404` from that read right after the send means PostHog hasn't recorded the email's first status yet, so read again a few seconds later. When the caller set the send's idempotency key, the fix SHALL say that any send of the email again uses the same key and the same request, within 24 hours of the first request that used the key, so it goes out once, and that after those 24 hours the caller reads the status instead, since PostHog guarantees that a key sends its email once only within those 24 hours. When the SDK generated the send's key, the fix SHALL say not to send the email again, since any new send makes a second email. The fix SHALL NOT advise sending it with another idempotency key. The SDK SHALL still log the response's warnings.
 
 #### Scenario: An acceptance that ignores the time is not a success
 - **GIVEN** a send with a scheduled time
@@ -285,6 +285,12 @@ A `2xx` without a result for each recipient SHALL produce the error `api_error`,
 - **AND** the second is Failed with code `recipient_suppressed` and message ID `m1`
 - **AND** the third is Unconfirmed with message ID `m2`
 
+#### Scenario: Another success status with a result per recipient settles them
+- **GIVEN** a batch of two recipients
+- **WHEN** the response is `201` with `{"results": [{"message_id": "m0", "status": "queued", "replayed": false}, {"message_id": "m1", "error": {"code": "recipient_suppressed", "detail": "Suppressed.", "status": 422, "retryable": false}}]}`
+- **THEN** the first recipient is Queued with message ID `m0`
+- **AND** the second is Failed with code `recipient_suppressed`
+
 #### Scenario: An answer without a result per recipient leaves them unconfirmed
 - **GIVEN** a batch of two recipients
 - **WHEN** the response is `200` with `{"results": [{"message_id": "m0", "status": "queued"}]}`
@@ -413,6 +419,12 @@ A `413` SHALL fail every recipient with PostHog's code, or `content_too_large` w
 #### Scenario: A 413 with a whitespace-only code still says to split the batch
 - **GIVEN** a batch of two recipients
 - **WHEN** the response is `413` with `{"code": " ", "detail": "Too large."}`
+- **THEN** the SDK reports the error code `content_too_large` with status 413 and a fix to split the recipients into smaller batches
+- **AND** both recipients are Failed
+
+#### Scenario: A 413 with a code that isn't a string still says to split the batch
+- **GIVEN** a batch of two recipients
+- **WHEN** the response is `413` with `{"code": 413, "detail": "Too large."}`
 - **THEN** the SDK reports the error code `content_too_large` with status 413 and a fix to split the recipients into smaller batches
 - **AND** both recipients are Failed
 

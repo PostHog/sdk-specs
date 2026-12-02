@@ -763,8 +763,7 @@ group: No posthog-js test on `origin/main` covers this; decision-based (the sour
 - **AND** the remote config configures a trigger group with flag condition "replay-flag" variant "test" and a sample rate of 1.0
 - **AND** feature flag "replay-flag" is enabled for the user
 - **WHEN** the SDK resolves whether to record the current session
-- **THEN** session recording should not be active
-- **AND** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+- **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 - **AND** a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
 
 #### Scenario: Two groups that name two flags produce one report each

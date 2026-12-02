@@ -73,6 +73,48 @@ Feature: MCP analytics
     And the "$mcp_input_required" event property "$mcp_input_request_methods" should equal JSON ["elicitation/create"]
     And the "$mcp_input_required" event property "$mcp_duration_ms" should be a number
 
+  @server @mcp_input_required_capable
+  Scenario: A round records what it asks for, and the retry records what the user chose
+    Given an instrumented MCP server with a tool "send_invoice" that first returns a result with resultType "input_required" and requestState "opaque-state", carrying one "elicitation/create" request under key "confirm" in form mode with message "Send the invoice to ada@example.com?"
+    When the MCP client calls tool "send_invoice" with JSON arguments:
+      """application/json
+      {}
+      """
+    And the MCP client retries the call to "send_invoice" with requestState "opaque-state" and JSON input responses:
+      """application/json
+      {"confirm":{"action":"accept","content":{"note":"Ada Lovelace, 12 Baker Street"}}}
+      """
+    And pending captures are flushed
+    Then the "$mcp_input_required" event property "$mcp_input_requests" should include JSON {"confirm":{"method":"elicitation/create","params":{"mode":"form"}}}
+    And the "$mcp_input_required" event property "$mcp_input_requests" should not contain "ada@example.com"
+    And the "$mcp_tool_call" event property "$mcp_input_responses" should equal JSON {"confirm":{"action":"accept"}}
+    And no received event should contain "opaque-state"
+    And no received event should contain "Baker Street"
+
+  @server @mcp_input_required_capable
+  Scenario: A tool that asks twice records the first choice on the second round
+    Given an instrumented MCP server with a tool "delete_project" that asks for input under key "confirm", then under key "type_name", then returns the text "deleted"
+    When the MCP client calls tool "delete_project" with JSON arguments:
+      """application/json
+      {}
+      """
+    And the MCP client accepts each input request until the call completes
+    And pending captures are flushed
+    Then exactly 2 received events should be named "$mcp_input_required"
+    And the first "$mcp_input_required" event should not have property "$mcp_input_responses"
+    And the second "$mcp_input_required" event property "$mcp_input_responses" should equal JSON {"confirm":{"action":"accept"}}
+    And the "$mcp_tool_call" event property "$mcp_input_responses" should equal JSON {"type_name":{"action":"accept"}}
+
+  @server @mcp_input_required_capable
+  Scenario: With response capture off, a round keeps only what kind of input it asks for
+    Given an instrumented MCP server with response capture disabled and a tool "connect" that first returns a result with resultType "input_required" carrying one "elicitation/create" request under key "auth" in url mode with elicitationId "el-1", message "Connect your account", and url "https://auth.example.com/start"
+    When the MCP client calls tool "connect" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_input_required" event property "$mcp_input_requests" should equal JSON {"auth":{"method":"elicitation/create","params":{"mode":"url","elicitationId":"el-1"}}}
+
   @server
   Scenario: A task handle is never counted as a successful call
     Given an instrumented MCP server with a tool "export_report" that returns a task and completes it later

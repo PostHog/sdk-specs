@@ -31,20 +31,28 @@ The reference implementations are posthog-rs and posthog-node. Where they differ
 - **A fallback send is the email the batch would have sent.** PostHog deduplicates a key across batch and single sends, and compares the whole email. So the advice to send a recipient on its own names the same template, `to`, distinct ID and key, with the recipient's data merged over the shared data at the top level. A resend of an Unconfirmed recipient sends that same email with the same key, by `batch` or by `send`, and by `send` once PostHog said batch sends aren't available.
 - **Shutdown ends a batch's wait.** A send waiting to retry still retries during shutdown. A batch doesn't: it ends at once, and its Unconfirmed recipients stay Unconfirmed. An attempt already in flight still settles.
 - **`413` and `400` `content_too_large` differ.** A `413` means the request is more than PostHog takes at once, so smaller batches help. A `400` means the content or data sent to every recipient is over PostHog's batch limit, so splitting doesn't help.
+- **Every field of an Unconfirmed recipient's error agrees with its fix.** The call's error already drops text from PostHog's `detail` or `why` that says nothing was sent or advises new keys. A recipient's error does the same, because a caller can read only the recipient's result and resend it with a new key.
+- **A schedule that wasn't confirmed is read before it is sent again.** PostHog's status route answers `404` for the first seconds after it accepts an email, so the fix says to read again a few seconds later, not to send again. A send again keeps the same key and request, so PostHog sends the email at most once.
+- **Blank counts as none.** A code, or a queued result's message ID, that is empty or only whitespace tells the caller nothing, so the SDK treats it as missing: an error without a code, and a queued result that isn't confirmed.
+- **A one-recipient `413` may say to make the email smaller.** One recipient can't be split, so the SDK may say that instead of PostHog's split advice.
 - **The error names follow the existing table.** `batch_unavailable` with `409` is named `application_error`, as both reference SDKs do. `scheduling_requires_cloud` is a local error whose code doesn't start with `invalid_`, so it is named `application_error` by the existing table.
 
 ## Disagreements found while writing this spec
 
-Each is for the SDK's own pull request. This change edits no SDK.
+Each is for the SDK's own pull request. This change edits no SDK. Each item that needed a fix names the SDK pull request that fixed it.
 
-- posthog-python counted the grace from when the answer arrived, as reported on posthog-rs#398. The first-attempt rule above wins.
-- posthog-node treats a `409` with a code other than `batch_unavailable` and `api_error`, such as `conflict`, as failing every recipient. **Batch refusals** leaves them unconfirmed.
-- posthog-node treats a recipient result whose error has no code as failed unless its status is `409`. **Batch recipient results** leaves it unconfirmed, as posthog-rs does.
-- posthog-node keeps a `413` without a code as `api_error` with no split advice. **Batch content too large** names it `content_too_large` with split advice, as posthog-rs does.
-- posthog-node, after a lost answer, can give an unconfirmed recipient PostHog's refusal text for the retry as its message, and that text can say the email wasn't sent. **Unconfirmed recipient wording** keeps that text out of the recipient's message.
+- posthog-python counted the grace from when the answer arrived, as reported on posthog-rs#398. The first-attempt rule above wins. Fixed in posthog-python#1240.
+- posthog-node treated a `409` with a code other than `batch_unavailable` and `api_error`, such as `conflict`, as failing every recipient. **Batch refusals** leaves them unconfirmed. Fixed in posthog-js#5847.
+- posthog-node treated a recipient result whose error has no code as failed unless its status was `409`. **Batch recipient results** leaves it unconfirmed, as posthog-rs does. Fixed in posthog-js#5847.
+- posthog-node kept a `413` without a code as `api_error` with no split advice. **Batch content too large** names it `content_too_large` with split advice, as posthog-rs does. Fixed in posthog-js#5847.
+- posthog-node, after a lost answer, could give an unconfirmed recipient PostHog's refusal text for the retry as its message, and that text can say the email wasn't sent. **Unconfirmed recipient wording** keeps that text out of the recipient's message. Fixed in posthog-js#5847.
+- posthog-rs named `scheduling_requires_cloud` `validation_error`. The Error names table names it `application_error`. Fixed in posthog-rs#398, and every SDK now names it `application_error`: posthog-js#5847, posthog-python#1240, posthog-go#466, posthog-dotnet#401, posthog-elixir#264 and posthog-ruby#370 each check it. posthog-php already did.
+- posthog-node, posthog-go, posthog-elixir and posthog-ruby each read a code that is only whitespace, on a recipient error or on a `413`, as a real code. **Batch recipient results** and **Batch content too large** count it as no code. Fixed in the batch pull requests posthog-js#5847, posthog-go#470, posthog-elixir#266 and posthog-ruby#373.
+- posthog-ruby counted a queued result with a blank message ID as Queued. **Batch recipient results** leaves it Unconfirmed. Fixed in posthog-ruby#373.
+- posthog-rs had no test that a Cloud app host with credentials in it is refused for scheduling. **Scheduling only on PostHog Cloud** now has that scenario, for every SDK to check.
 - posthog-node fails a recipient whose result is `idempotency_key_reused` after a lost answer, and posthog-rs keeps it unconfirmed. Both are allowed: a retry with the same key can't send it.
-- posthog-rs names `scheduling_requires_cloud` `validation_error`. The Error names table names it `application_error`, as posthog-node does.
 - posthog-rs checks for a missing app host before the Cloud check, and posthog-node checks the other way round. Both send nothing, and both orders are allowed.
+- posthog-go, posthog-ruby, posthog-dotnet and posthog-elixir tell the caller to make the email smaller after a `413` for one recipient, instead of splitting. **Batch content too large** allows both.
 
 ## Risks / Trade-offs
 

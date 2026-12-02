@@ -77,7 +77,7 @@ How a batch's request fails as a whole. A recipient is Failed when PostHog didn'
 | A failure before the request, such as a failed argument check, `missing_secret_key`, `missing_app_host`, `client_disabled` or `client_closed` | Every recipient fails, and no request is made | The check's code |
 | `409` with `batch_unavailable` | Every recipient Failed | `batch_unavailable`: batch sends aren't available for the project, so send each recipient on its own with `send`, with its key and the email the batch would have sent |
 | `409` with any other code, or with no code | Every recipient Unconfirmed | PostHog's code, or `api_error`; says PostHog didn't confirm the emails, never that they weren't sent; `idempotency_key_in_flight` is retried first |
-| `413` | Every recipient Failed | PostHog's code, or `content_too_large` when it has none, with advice to split the recipients into smaller batches |
+| `413` | Every recipient Failed | PostHog's code, or `content_too_large` when it has none or it is empty or only whitespace, with advice to split the recipients into smaller batches, or for one recipient to make the email smaller |
 | `400` with `content_too_large` | Every recipient Failed | `content_too_large`, with PostHog's message and no advice to split |
 | `404` that names no field, with code `not_found`, `api_error`, or none | Every recipient Failed, and nothing was sent | `not_found` with status 404: no template with this ID, or batch sends aren't available for this project |
 | Any other refusal, such as a `400`, `403`, `422`, or `429` once the retries are spent | Every recipient Failed | PostHog's code |
@@ -646,7 +646,7 @@ PostHog can refuse a send in a message category with `400` and one of these code
 
 ### Requirement: Scheduling only on PostHog Cloud
 
-Only PostHog Cloud schedules emails. A PostHog that doesn't schedule would send the email at once, and no check of its answer can undo that. So a send with a scheduled time SHALL fail with `scheduling_requires_cloud`, naming the scheduled time field and without sending any request, the request for upload URLs included, unless the app host it sends to, after the rules of "App host", is exactly `https://us.posthog.com` or `https://eu.posthog.com`. A reverse proxy or custom domain in front of PostHog Cloud SHALL be refused too. The error's message SHALL name only the host, never a credential in the app host URL. A client with no app host MAY report `missing_app_host` instead.
+Only PostHog Cloud schedules emails. A PostHog that doesn't schedule would send the email at once, and no check of its answer can undo that. So a send with a scheduled time SHALL fail with `scheduling_requires_cloud`, naming the scheduled time field and without sending any request, the request for upload URLs included, unless the app host it sends to, after the rules of "App host", is exactly `https://us.posthog.com` or `https://eu.posthog.com`. A reverse proxy or custom domain in front of PostHog Cloud SHALL be refused too, and so SHALL an app host with credentials in it, such as `https://user:secret@us.posthog.com`, since it isn't exactly one of them. The error's message SHALL name only the host, never a credential in the app host URL. A client with no app host MAY report `missing_app_host` instead.
 
 #### Scenario: A custom app host can't schedule
 - **GIVEN** a client whose app host is `https://posthog.example.com`
@@ -659,6 +659,13 @@ Only PostHog Cloud schedules emails. A PostHog that doesn't schedule would send 
 - **WHEN** the caller sends a code-form email with one attachment and a scheduled time
 - **THEN** the SDK reports the error code `scheduling_requires_cloud`
 - **AND** no upload request and no send request are made
+
+#### Scenario: A Cloud app host with credentials can't schedule
+- **GIVEN** a client whose app host is `https://user:secret@us.posthog.com`
+- **WHEN** the caller sends an email with a scheduled time
+- **THEN** the SDK reports the error code `scheduling_requires_cloud`
+- **AND** no request is made
+- **AND** no field of the error contains `secret`
 
 #### Scenario: A Cloud ingestion host can schedule
 - **GIVEN** a client whose host is `https://eu.i.posthog.com` and that sets no app host
@@ -706,7 +713,7 @@ PostHog answers `"status": "queued"` with `"scheduled_at": null` when the time h
 
 ### Requirement: Unconfirmed schedule
 
-A `2xx` with a message ID that doesn't confirm the scheduled time SHALL produce the error `schedule_not_confirmed`, and SHALL NOT be retried. That includes a response with no `status` or no `scheduled_at`, as from a PostHog that ignored the time. The error SHALL carry the response's HTTP status, the scheduled time field, and the message ID, because PostHog accepted the email and it may go out at another time. Its fix SHALL say to read the email's status with `get` and that message ID before sending it again, and SHALL NOT advise sending it with another idempotency key. When the SDK generated the send's key, the fix SHALL say not to send the email again, since any new send makes a second email. The SDK SHALL still log the response's warnings.
+A `2xx` with a message ID that doesn't confirm the scheduled time SHALL produce the error `schedule_not_confirmed`, and SHALL NOT be retried. That includes a response with no `status` or no `scheduled_at`, as from a PostHog that ignored the time. The error SHALL carry the response's HTTP status, the scheduled time field, and the message ID, because PostHog accepted the email and it may go out at another time. Its fix SHALL say to read the email's status with `get` and that message ID before sending it again, and that a `404` from that read right after the send means PostHog hasn't recorded the email's first status yet, so read again a few seconds later. When the caller set the send's idempotency key, the fix SHALL say that any send of the email again uses the same key and the same request. When the SDK generated the send's key, the fix SHALL say not to send the email again, since any new send makes a second email. The fix SHALL NOT advise sending it with another idempotency key. The SDK SHALL still log the response's warnings.
 
 #### Scenario: An acceptance that ignores the time is not a success
 - **GIVEN** a send with a scheduled time
@@ -718,6 +725,14 @@ A `2xx` with a message ID that doesn't confirm the scheduled time SHALL produce 
 - **WHEN** the response is `202` with `{"message_id": "0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b"}`
 - **THEN** the fix says to read the status of `0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b` with `get`
 - **AND** the fix says not to send the email again
+- **AND** the fix doesn't advise sending it with another idempotency key
+
+#### Scenario: An unconfirmed schedule says how to read it and send it again
+- **GIVEN** a send with a scheduled time and the idempotency key `key_1` from the caller
+- **WHEN** the response is `202` with `{"message_id": "0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b"}`
+- **THEN** the fix says to read the status of `0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b` with `get` before sending it again
+- **AND** the fix says that a `404` from that read right after the send means to read again a few seconds later
+- **AND** the fix says that any send of it again uses `key_1` and the same request
 - **AND** the fix doesn't advise sending it with another idempotency key
 
 ### Requirement: Scheduled delivery status
@@ -735,6 +750,7 @@ The status read SHALL pass through `scheduled`, the status of an email that wait
 #### Scenario: A batch is one request with a key per recipient
 - **WHEN** the caller sends a batch with template ID `0190F6D2-7C1E-7B3A-9F5E-1C2D3E4F5A6B`, shared template data `{"plan": "pro"}`, and recipients `ada@example.com` with key `key_ada` and template data `{"name": "Ada"}`, and `bob@example.com` with no key
 - **THEN** the SDK makes one request, `POST {app host}/api/messaging/send/email_batch/` with `Content-Type: application/json`, `Accept: application/json` and the SDK's user agent
+- **AND** the request has no `Idempotency-Key` header
 - **AND** the body is `{"template_id": "0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b", "message_data": {"plan": "pro"}, "recipients": [{"to": "ada@example.com", "idempotency_key": "key_ada", "message_data": {"name": "Ada"}}, {"to": "bob@example.com", "idempotency_key": "<a UUID v4>"}]}`
 
 ### Requirement: Batch argument checks
@@ -831,10 +847,10 @@ The SDK SHALL retry a batch's request as "Retryable responses" and "Retry timing
 
 ### Requirement: Batch recipient results
 
-A `200` with one result per recipient, in request order, SHALL settle each recipient as one of three statuses. Each result SHALL carry the recipient's position, `to`, idempotency key, status, the message ID when PostHog named one as a nonempty string, and an error unless the recipient is Queued. Any other `message_id`, an empty string included, SHALL be left out of the result.
+A `200` with one result per recipient, in request order, SHALL settle each recipient as one of three statuses. Each result SHALL carry the recipient's position, `to`, idempotency key, status, the message ID when PostHog named one as a string that isn't empty or only whitespace, and an error unless the recipient is Queued. Any other `message_id`, an empty or whitespace-only string included, SHALL be left out of the result.
 
-- **Queued**: the result has `"status": "queued"`, a message ID that is a nonempty string, and no error. The result SHALL carry the message ID and `replayed`.
-- **Unconfirmed**: the result's error has code `delivery_unavailable` or `idempotency_key_in_flight`, or no code, or the result is neither Queued nor an error. PostHog may still send the email.
+- **Queued**: the result has `"status": "queued"`, a message ID that is a string that isn't empty or only whitespace, and no error. The result SHALL carry the message ID and `replayed`. A queued result without such a message ID leaves the recipient Unconfirmed.
+- **Unconfirmed**: the result's error has code `delivery_unavailable` or `idempotency_key_in_flight`, or no code, or the result is neither Queued nor an error. A code that is empty or only whitespace counts as no code. PostHog may still send the email.
 - **Failed**: the result's error has any other code, such as `recipient_suppressed`. The error SHALL carry that code, a message from `detail`, and the status from the result's error.
 
 PostHog derives a recipient's message ID from its idempotency key, so the ID names the email PostHog keeps for that key, if any. When the key was also used for another email, that may be the other email, whatever the recipient's status: Queued means PostHog accepted the request, not that the ID is this recipient's email. When a result has `idempotency_key_reused`, whether the recipient is Failed or, after a lost answer, stays Unconfirmed, its error SHALL name that conflict whether or not the result has a message ID, and its fix SHALL NOT say to send it again with that key, since PostHog holds the key for another request. After a lost answer, in either outcome, its error and fix SHALL NOT advise sending it again with a new key either, even when PostHog's `detail` does, since the first attempt may still have queued it. A Failed recipient's error carries the code itself. When the result has a message ID, the error SHALL say that the ID belongs to an earlier request that used this key, not to this recipient's email, and SHALL NOT say whether that email went out: its status is for `get` to tell. When it has none, the error SHALL NOT name an ID.
@@ -902,6 +918,17 @@ A `2xx` without a result for each recipient SHALL produce the error `api_error`,
 - **THEN** the recipient is Unconfirmed
 - **AND** its result has no message ID
 
+#### Scenario: A queued result with a whitespace-only message ID is not Queued
+- **GIVEN** a batch of one recipient
+- **WHEN** the response is `200` with `{"results": [{"message_id": "   ", "status": "queued", "replayed": false}]}`
+- **THEN** the recipient is Unconfirmed
+- **AND** its result has no message ID
+
+#### Scenario: A recipient error with a whitespace-only code is Unconfirmed
+- **GIVEN** a batch of one recipient
+- **WHEN** the response is `200` with `{"results": [{"message_id": "m0", "error": {"code": "  ", "detail": "Not confirmed.", "status": 503, "retryable": true}}]}`
+- **THEN** the recipient is Unconfirmed with message ID `m0`, not Failed
+
 ### Requirement: Batch refusals
 
 When the batch fails as a whole, the SDK SHALL report the error through "Error channel", and the error SHALL carry every recipient's result once the request was sent. Which recipients fail and which stay Unconfirmed SHALL follow the Batch errors table of this spec. In particular:
@@ -961,7 +988,7 @@ PostHog answers an unknown template, batch sends that are off for the project, a
 
 ### Requirement: Batch content too large
 
-A `413` SHALL fail every recipient with PostHog's code, or `content_too_large` when the response has none, and a fix that says to split the recipients into smaller batches: the request is more than PostHog takes at once. A `400` with code `content_too_large` SHALL fail every recipient without that advice: the content or data sent to every recipient is over PostHog's limit for a batch, so splitting doesn't help, and the error SHALL keep PostHog's message and fix.
+A `413` SHALL fail every recipient with PostHog's code, or `content_too_large` when the response has none or its code is empty or only whitespace, and a fix that says to split the recipients into smaller batches: the request is more than PostHog takes at once. When the batch has one recipient, the fix MAY say to make the email smaller instead, such as its template data, since one recipient can't be split. A `400` with code `content_too_large` SHALL fail every recipient without that advice: the content or data sent to every recipient is over PostHog's limit for a batch, so splitting doesn't help, and the error SHALL keep PostHog's message and fix.
 
 #### Scenario: A 413 says to split the batch
 - **GIVEN** a batch of two recipients
@@ -973,6 +1000,19 @@ A `413` SHALL fail every recipient with PostHog's code, or `content_too_large` w
 - **GIVEN** a batch of two recipients
 - **WHEN** the response is `413` with a body that isn't JSON
 - **THEN** the SDK reports the error code `content_too_large` with a fix to split the recipients into smaller batches
+
+#### Scenario: A 413 with a whitespace-only code still says to split the batch
+- **GIVEN** a batch of two recipients
+- **WHEN** the response is `413` with `{"code": " ", "detail": "Too large."}`
+- **THEN** the SDK reports the error code `content_too_large` with status 413 and a fix to split the recipients into smaller batches
+- **AND** both recipients are Failed
+
+#### Scenario: A 413 for one recipient may say to make the email smaller
+- **GIVEN** a batch of one recipient
+- **WHEN** the response is `413` with code `content_too_large`
+- **THEN** the SDK reports the error code `content_too_large` with status 413
+- **AND** its fix says to split the recipients into smaller batches, or to make the email smaller
+- **AND** the recipient is Failed
 
 #### Scenario: A 400 content_too_large doesn't say to split the batch
 - **GIVEN** a batch of two recipients
@@ -987,14 +1027,15 @@ When an earlier attempt of the same call got no usable answer, such as a network
 
 #### Scenario: A refused retry after a lost answer never says nothing was sent
 - **GIVEN** a batch of two recipients
-- **WHEN** the first attempt times out, and the retry is answered `404` with code `not_found`
+- **WHEN** the first attempt times out, and the retry is answered `404` with `{"code": "not_found", "detail": "No email was sent. Send the batch again.", "why": "Send the batch again once the template exists.", "attr": null}`
 - **THEN** the SDK reports the error code `not_found`
 - **AND** both recipients are Unconfirmed
 - **AND** the message says some emails may have gone out, and never that nothing was sent
 - **AND** the fix says to check the template ID first
 - **AND** the fix says to then send each recipient with `send`, with the same idempotency key, and doesn't say to send the batch again
 - **AND** each recipient's fix says the same, the template check first
-- **AND** no field of the call's error, `why` included, says to send the batch again
+- **AND** no field of the call's error, `detail` and `why` included, says to send the batch again or that no email was sent
+- **AND** the call's error doesn't carry PostHog's `detail` or `why` text
 
 #### Scenario: batch_unavailable on a retry after a lost answer
 - **GIVEN** a batch with shared template data `{"plan": "pro", "user": {"name": "there", "tier": "free"}}` and two recipients, one with template data `{"user": {"name": "Ada"}}`
@@ -1008,7 +1049,7 @@ When an earlier attempt of the same call got no usable answer, such as a network
 
 ### Requirement: Unconfirmed recipient wording
 
-An Unconfirmed recipient's error SHALL say that PostHog didn't confirm the email and that it may still go out, and its fix SHALL say to send that recipient again with the same email and idempotency key, within 24 hours of the first request that used it, so it goes out once. It SHALL NOT say that the email wasn't queued, wasn't sent or failed. When a later answer refuses a recipient that is already Unconfirmed, the SDK SHALL keep the recipient's first cause as its error, and MAY keep the later answer in a separate field. A later `idempotency_key_reused` MAY fail the recipient instead, since sending it again with the same key can't succeed. When the recipient stays Unconfirmed instead, its error SHALL also name the key conflict, and its fix SHALL follow "Batch recipient results" instead of the same-key advice above. After a later refusal that says batch sends aren't available, as in "Batch refusal after a lost answer", each Unconfirmed recipient's fix SHALL match the fix of the call, the template check after a `404` included: send it with `send`, with the same email and idempotency key, not with another batch. Its error SHALL keep its first cause's code and status, and SHALL NOT keep advice from that cause that conflicts with this fix, such as sending the batch again.
+An Unconfirmed recipient's error SHALL say that PostHog didn't confirm the email and that it may still go out, and its fix SHALL say to send that recipient again with the same email and idempotency key, within 24 hours of the first request that used it, so it goes out once. It SHALL NOT say that the email wasn't queued, wasn't sent or failed. Every field of its error, `detail` and `why` included, SHALL agree with its fix: for such text this rule overrides "Error fields", and the SDK SHALL leave out or replace any that says the email wasn't sent, or advises a new key or another route than its fix. When a later answer refuses a recipient that is already Unconfirmed, the SDK SHALL keep the recipient's first cause as its error, and MAY keep the later answer in a separate field. A later `idempotency_key_reused` MAY fail the recipient instead, since sending it again with the same key can't succeed. When the recipient stays Unconfirmed instead, its error SHALL also name the key conflict, and its fix SHALL follow "Batch recipient results" instead of the same-key advice above. After a later refusal that says batch sends aren't available, as in "Batch refusal after a lost answer", each Unconfirmed recipient's fix SHALL match the fix of the call, the template check after a `404` included: send it with `send`, with the same email and idempotency key, not with another batch. Its error SHALL keep its first cause's code and status, and SHALL NOT keep advice from that cause that conflicts with this fix, such as sending the batch again.
 
 #### Scenario: An unconfirmed recipient is never told its email wasn't queued
 - **GIVEN** a batch of one recipient
@@ -1016,3 +1057,10 @@ An Unconfirmed recipient's error SHALL say that PostHog didn't confirm the email
 - **THEN** the recipient is Unconfirmed
 - **AND** its error says PostHog didn't confirm the email and it may still go out
 - **AND** its error doesn't say the email wasn't sent
+
+#### Scenario: No field of an Unconfirmed recipient's error contradicts its fix
+- **GIVEN** a batch of two recipients and a maximum of 0 retries
+- **WHEN** the response is `503` with `{"code": "delivery_unavailable", "detail": "These emails weren't sent.", "why": "Send them again with new idempotency keys."}`
+- **THEN** both recipients are Unconfirmed, each with code `delivery_unavailable` and status 503
+- **AND** no field of either recipient's error, `detail` and `why` included, says its email wasn't sent or advises a new key
+- **AND** each recipient's fix says to send it again with the same email and idempotency key

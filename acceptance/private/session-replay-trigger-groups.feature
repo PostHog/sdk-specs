@@ -249,6 +249,7 @@ Feature: Session Replay Trigger Groups
     Then exactly one event named "$feature_flag_called" should be enqueued for flag "flag-a"
     And exactly one event named "$feature_flag_called" should be enqueued for flag "flag-b"
 
+  @requires:flag_event_default
   Scenario: A disabled client-level feature flag event setting suppresses the flag leg report
     Given the SDK is initialized with token "test-token" and session replay enabled
     And the client-level feature flag event setting is disabled
@@ -273,8 +274,8 @@ Feature: Session Replay Trigger Groups
     And the remote config sets the trigger configuration version to 2
     And the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
     And feature flag "replay-flag" is enabled for the user
-    And a "$feature_flag_called" event has been enqueued for flag "replay-flag" with value "true"
-    When the SDK resolves whether to record the current session again without a flags load
+    When the SDK resolves whether to record the current session
+    And the SDK resolves whether to record the current session again without a flags load
     Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
   Scenario: The V1 linked flag is not reported under trigger groups

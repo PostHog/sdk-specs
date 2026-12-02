@@ -124,8 +124,8 @@ group: No posthog-js test on `origin/main` covers this; decision-based (the sour
 - **AND** the remote config sets the trigger configuration version to 2
 - **AND** the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
 - **AND** feature flag "replay-flag" is enabled for the user
-- **AND** a "$feature_flag_called" event has been enqueued for flag "replay-flag" with value "true"
-- **WHEN** the SDK resolves whether to record the current session again without a flags load
+- **WHEN** the SDK resolves whether to record the current session
+- **AND** the SDK resolves whether to record the current session again without a flags load
 - **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
 #### Scenario: The V1 linked flag is not reported under trigger groups

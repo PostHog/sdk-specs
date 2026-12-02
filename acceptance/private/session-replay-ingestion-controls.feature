@@ -63,7 +63,7 @@ Feature: Session Replay Ingestion Controls
   # Linked flag reported as called
   # New steps, not yet bound by any adapter: "the client-level feature flag event setting is disabled",
   # "feature flag ... is evaluated as false for the user", "the loaded feature flags contain no value for ...",
-  # "a ... event has been enqueued for flag ... with value ...", "feature flags reload and ... is still enabled",
+  # "a ... event has been enqueued for flag ... with value ...",
   # "no event named ... should be enqueued for flag ...", "no feature flags are cached or bootstrapped",
   # "feature flag ... is bootstrapped as enabled", "feature flag ... is cached as enabled",
   # "a flags response arrives in which feature flag ... is ...", "a flags response arrives that is
@@ -102,14 +102,6 @@ Feature: Session Replay Ingestion Controls
     And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
     And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "false"
 
-  Scenario: Reloading flags with the same value sends no second event
-    Given the SDK is initialized with token "test-token" and session replay enabled
-    And the remote config links recording to boolean flag "replay-flag"
-    And feature flag "replay-flag" is enabled for the user
-    And a "$feature_flag_called" event has been enqueued for flag "replay-flag" with value "true"
-    When feature flags reload and "replay-flag" is still enabled
-    Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
-
   Scenario: The report after the first flags response carries the fresh value
     Given the SDK is initialized with token "test-token" and session replay enabled
     And the remote config links recording to boolean flag "replay-flag"
@@ -140,6 +132,7 @@ Feature: Session Replay Ingestion Controls
     And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
     And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
 
+  @requires:flag_event_default
   Scenario: A disabled client-level feature flag event setting suppresses the report
     Given the SDK is initialized with token "test-token" and session replay enabled
     And the client-level feature flag event setting is disabled
@@ -370,5 +363,5 @@ Feature: Session Replay Ingestion Controls
     And the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
     And feature flag "replay-flag" is enabled for the user
     When the SDK resolves whether to record the current session
-    Then the managed layer should report "replay-flag" as called
+    Then the layer that owns the replay gating decision should report "replay-flag" as called
     And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"

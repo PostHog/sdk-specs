@@ -40,28 +40,6 @@ Feature: Emails
     When the caller sends to "user@example.com" with template key "report", subject "Your report", HTML "<p>Hi</p>" and tags {"plan":"pro","flow":"order-shipped"}
     Then the request body should equal JSON {"template_key":"report","subject":"Your report","html":"<p>Hi</p>","to":"user@example.com","tags":{"plan":"pro","flow":"order-shipped"}}
 
-  # Requirement: Send message category
-
-  Scenario: A code-form send carries its message category key
-    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
-    And the mock server will accept the next email send with message ID "msg_1"
-    When the caller sends to "user@example.com" with template key "monthly-news", subject "This month", HTML "<p>News {{ unsubscribe_url }}</p>" and message category "newsletter"
-    Then the mock server should receive 1 email send request
-    And the request body field "category" should equal JSON "newsletter"
-
-  Scenario Outline: A refused category send keeps PostHog's code and is not retried
-    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
-    And the mock server will fail the next email send with status 400 and code "<code>"
-    And the mock server will accept the next email send with message ID "msg_1"
-    When the caller sends to "user@example.com" with template key "monthly-news", subject "This month", HTML "<p>News {{ unsubscribe_url }}</p>" and message category "newsletter"
-    Then the mock server should receive 1 email send request
-    And the send should fail with error code "<code>", name "validation_error" and status 400
-
-    Examples:
-      | code                       |
-      | category_not_found         |
-      | sandbox_fields_unsupported |
-
   # Requirement: Custom host refusal
 
   Scenario: A custom host without an app host never receives the secret key

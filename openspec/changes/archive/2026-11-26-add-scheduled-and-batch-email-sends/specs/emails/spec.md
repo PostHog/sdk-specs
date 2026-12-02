@@ -104,6 +104,12 @@ PostHog answers `"status": "queued"` with `"scheduled_at": null` when the time h
 - **WHEN** the first attempt fails with a `503`, and the retry's response arrives 30 seconds after the first attempt and is `202` with `{"message_id": "msg_1", "status": "queued", "scheduled_at": null}`
 - **THEN** the result has ID `msg_1` and shows that the email goes out now
 
+#### Scenario: An upload doesn't start the window
+- **GIVEN** a code-form send with one attachment and a controlled clock, whose upload takes 60 seconds before the first request to the send route
+- **AND** a scheduled time 30 seconds after that first request to the send route
+- **WHEN** the response is `202` with `{"message_id": "msg_1", "status": "queued", "scheduled_at": null}`
+- **THEN** the result has ID `msg_1` and shows that the email goes out now
+
 #### Scenario: A retry doesn't restart the window
 - **GIVEN** a send whose scheduled time is 62 seconds after its first attempt
 - **WHEN** the first attempt fails with a `503`, and the retry starts 5 seconds after the first attempt and is answered `202` with `{"message_id": "msg_1", "status": "queued", "scheduled_at": null}`
@@ -111,7 +117,7 @@ PostHog answers `"status": "queued"` with `"scheduled_at": null` when the time h
 
 ### Requirement: Unconfirmed schedule
 
-A `2xx` with a message ID that doesn't confirm the scheduled time SHALL produce the error `schedule_not_confirmed`, and SHALL NOT be retried. That includes a response with no `status` or no `scheduled_at`, as from a PostHog that ignored the time. The error SHALL carry the response's HTTP status, the scheduled time field, and the message ID, because PostHog accepted the email and it may go out at another time. Its fix SHALL say to read the email's status with `get` and that message ID before sending it again, and that a `404` from that read right after the send means PostHog hasn't recorded the email's first status yet, so read again a few seconds later. When the caller set the send's idempotency key, the fix SHALL say that any send of the email again uses the same key and the same request. When the SDK generated the send's key, the fix SHALL say not to send the email again, since any new send makes a second email. The fix SHALL NOT advise sending it with another idempotency key. The SDK SHALL still log the response's warnings.
+A `2xx` with a message ID that doesn't confirm the scheduled time SHALL produce the error `schedule_not_confirmed`, and SHALL NOT be retried. That includes a response with no `status` or no `scheduled_at`, as from a PostHog that ignored the time. The error SHALL carry the response's HTTP status, the scheduled time field, and the message ID, because PostHog accepted the email and it may go out at another time. Its fix SHALL say to read the email's status with `get` and that message ID before sending it again, and that a `404` from that read right after the send means PostHog hasn't recorded the email's first status yet, so read again a few seconds later. When the caller set the send's idempotency key, the fix SHALL say that any send of the email again uses the same key and the same request, within 24 hours of the first request that used the key, so it goes out once, and that after those 24 hours the caller reads the status instead, since PostHog no longer deduplicates the key. When the SDK generated the send's key, the fix SHALL say not to send the email again, since any new send makes a second email. The fix SHALL NOT advise sending it with another idempotency key. The SDK SHALL still log the response's warnings.
 
 #### Scenario: An acceptance that ignores the time is not a success
 - **GIVEN** a send with a scheduled time
@@ -130,7 +136,7 @@ A `2xx` with a message ID that doesn't confirm the scheduled time SHALL produce 
 - **WHEN** the response is `202` with `{"message_id": "0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b"}`
 - **THEN** the fix says to read the status of `0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b` with `get` before sending it again
 - **AND** the fix says that a `404` from that read right after the send means to read again a few seconds later
-- **AND** the fix says that any send of it again uses `key_1` and the same request
+- **AND** the fix says that any send of it again uses `key_1` and the same request, within 24 hours of the first request that used `key_1`
 - **AND** the fix doesn't advise sending it with another idempotency key
 
 ### Requirement: Scheduled delivery status
@@ -247,7 +253,7 @@ The SDK SHALL retry a batch's request as "Retryable responses" and "Retry timing
 
 A `200` with one result per recipient, in request order, SHALL settle each recipient as one of three statuses. Each result SHALL carry the recipient's position, `to`, idempotency key, status, the message ID when PostHog named one as a string that isn't empty or only whitespace, and an error unless the recipient is Queued. Any other `message_id`, an empty or whitespace-only string included, SHALL be left out of the result.
 
-- **Queued**: the result has `"status": "queued"`, a message ID that is a string that isn't empty or only whitespace, and no error. The result SHALL carry the message ID and `replayed`. A queued result without such a message ID leaves the recipient Unconfirmed.
+- **Queued**: the result has `"status": "queued"`, a message ID that is a string that isn't empty or only whitespace, and no error. The result SHALL carry the message ID and `replayed`. A result with `"status": "queued"` and no error but without such a message ID leaves the recipient Unconfirmed. A result with an error follows the rules for its error, whatever its `status`.
 - **Unconfirmed**: the result's error has code `delivery_unavailable` or `idempotency_key_in_flight`, or no code, or the result is neither Queued nor an error. A code that is empty or only whitespace counts as no code. PostHog may still send the email.
 - **Failed**: the result's error has any other code, such as `recipient_suppressed`. The error SHALL carry that code, a message from `detail`, and the status from the result's error.
 

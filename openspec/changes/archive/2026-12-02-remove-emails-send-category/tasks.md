@@ -3,10 +3,11 @@
 - [x] 1.1 Remove **Send message category**
 - [x] 1.2 Modify **Send code form** so the message category is no longer a code-form input
 - [x] 1.3 Modify **Send request** so the code form body no longer holds `category`
+- [x] 1.4 Modify **Scheduled send request** so a scheduled code-form send no longer lists the message category
 
 ## 2. Prose alignment (applied at archive, outside the requirement delta)
 
-- [x] 2.1 Update the Purpose, the "Not covered" line, the code-form rows of the public surface and HTTP mapping tables, and the scheduled send's field list in `specs/emails/spec.md`
+- [x] 2.1 Update the Purpose, the "Not covered" line, and the code-form rows of the public surface and HTTP mapping tables in `specs/emails/spec.md`
 
 ## 3. Acceptance feature
 

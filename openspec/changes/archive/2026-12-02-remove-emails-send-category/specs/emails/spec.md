@@ -111,6 +111,32 @@ One call SHALL carry exactly one form. The SDK SHALL refuse, before any request,
 - **THEN** the SDK reports an argument error
 - **AND** no request is made
 
+### Requirement: Scheduled send request
+
+`send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, in either form, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A scheduled code-form send SHALL take every field of the code form, `cc`, `bcc`, attachments, `sensitive` and `tracking` included, and SHALL upload its attachments as "Attachment upload" describes before it sends the email. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.
+
+#### Scenario: A scheduled time rounds up to the next millisecond
+- **WHEN** the caller sends an email with scheduled time `2026-11-20T09:00:00.000400Z`
+- **THEN** the body has `"scheduled_at": "2026-11-20T09:00:00.001Z"`
+
+#### Scenario: A time with an offset is sent in UTC
+- **WHEN** the caller sends an email with scheduled time `2026-11-20T10:00:00+01:00`
+- **THEN** the body has `"scheduled_at": "2026-11-20T09:00:00.000Z"`
+
+#### Scenario: A code-form send takes a scheduled time
+- **WHEN** the caller sends to `user@example.com` with template key `password-reset`, subject `Reset your password`, HTML `<p>Hi</p>` and scheduled time `2026-11-20T09:00:00Z`
+- **THEN** the body is `{"template_key": "password-reset", "subject": "Reset your password", "html": "<p>Hi</p>", "to": "user@example.com", "scheduled_at": "2026-11-20T09:00:00.000Z"}`
+
+#### Scenario: A time without an offset sends nothing
+- **WHEN** the caller sends an email with scheduled time `2026-11-20T09:00:00`
+- **THEN** the SDK reports the error code `invalid_scheduled_at`
+- **AND** no request is made
+
+#### Scenario: A date that doesn't exist sends nothing
+- **WHEN** the caller sends an email with scheduled time `2026-02-30T09:00:00Z`
+- **THEN** the SDK reports the error code `invalid_scheduled_at`
+- **AND** no request is made
+
 ## REMOVED Requirements
 
 ### Requirement: Send message category

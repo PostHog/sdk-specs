@@ -4,10 +4,11 @@ Code-sent emails are staying strictly transactional, so message category support
 
 ## What Changes
 
-- **Removed `Send message category`**: the code form no longer takes `category`, and the refusal codes `category_not_found`, `marketing_copies_unsupported` and `sandbox_fields_unsupported` leave the contract with it.
+- **Removed `Send message category`**: the code form no longer takes `category`. The requirement's list of refusal codes for a send in a category (`category_not_found`, `marketing_copies_unsupported`, `sandbox_fields_unsupported`) goes with it. "Error fields" still keeps any code PostHog returns unchanged.
 - **`Send code form`**: drops the message category from the code form's inputs and from the one-form rule.
 - **`Send request`**: the code form body no longer holds `category`.
-- Prose alignment at archive: the Purpose, the "Not covered" line, the code-form rows of the public surface and HTTP mapping tables, and the scheduled send's list of code-form fields.
+- **`Scheduled send request`**: a scheduled code-form send no longer lists the message category among its fields.
+- Prose alignment at archive: the Purpose, the "Not covered" line, and the code-form rows of the public surface and HTTP mapping tables.
 - `acceptance/public/emails.feature`: drops the message-category scenarios.
 - The `Error names` wording from the earlier change stays: "a coarse class" still reads clearer than "a coarse category".
 
@@ -19,7 +20,7 @@ _None._
 
 ### Modified Capabilities
 
-- `emails`: the **Send code form** and **Send request** requirements, and the removed **Send message category** requirement.
+- `emails`: the **Send code form**, **Send request** and **Scheduled send request** requirements, and the removed **Send message category** requirement.
 
 ## Impact
 

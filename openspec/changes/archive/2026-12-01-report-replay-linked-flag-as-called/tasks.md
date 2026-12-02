@@ -37,3 +37,4 @@
 - [x] 6.5 Name the replay read as a deliberate exception to "A missing flag reports no value" in `feature-flag-called-tracker`
 - [x] 6.6 Cover `@posthog/browser` next to posthog-js, and word the gate as "subject to the SDK's switch for flag-called events, where the SDK has one"
 - [x] 6.7 Refresh the reference SHAs and lines; update the compliance notes for posthog-js, posthog-ios, posthog-android and posthog-react-native
+- [x] 6.8 Add the MAY to skip the report during a failed or stale flags load to "Linked feature flag gating"; "Flag leg" inherits it through its reference; no scenario, because a MAY cannot fail

@@ -13,7 +13,8 @@ The SDK SHALL report each flag that a group's flag leg names as called, by every
 feature flag gating" in `session-replay-ingestion-controls`: the ordinary flag-called path and the
 switch for flag-called events, the value and no-value rules (with the exception to
 `feature-flag-called-tracker`), no skipped flag key, the order after the committed `/flags` state,
-the second event on a changed value, the `reset()` SHOULD, and the exposure effect. The flag-leg
+the second event on a changed value, the `reset()` SHOULD, the MAY to skip the report during a
+failed or stale flags load, and the exposure effect. The flag-leg
 report differs from the V1 report only as follows:
 
 - The SDK SHALL report each distinct flag once per evaluation, not once per group. Events cannot

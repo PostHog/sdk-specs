@@ -17,6 +17,7 @@ A project that gates session replay behind a feature flag expects the usage data
   - The SDK reports where it evaluates the linked flag, not on each recording decision. The requirement lists where each SDK evaluates it.
   - The report runs after the `/flags` response state is committed. A report before the first `/flags` response can carry a cached or bootstrapped value, and a changed value then sends a second event.
   - An SDK that reports several flags in one pass SHOULD stop the pass when `reset()` made the load stale.
+  - An SDK MAY skip the report while its latest flags load failed or its flag cache is stale by its cache lifetime setting; the report then follows the next successful load. This keeps a read in a flags callback from starting a flags reload. Decision-based: posthog-js `origin/main` has the stale rule (`packages/browser-common/src/feature-flags.ts:802-809`, stale read returns `undefined` at `:1579-1581`) but not the replay report. No scenario, because both outcomes conform.
   - Known exception: mobile V1 sends nothing for a `{ flag, variant }` linked flag with a boolean value.
   - The event counts as an experiment exposure for an experiment on the linked flag. posthog-js and `@posthog/browser` also send `$experiment_exposure` for an experiment split.
   - New scenarios: enabled flag, variant value, `false` value, reload with the same value, the report after the first `/flags` response, a changed value, a quota-limited response, setting off, absent flag, and the mobile V1 exception.

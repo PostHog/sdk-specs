@@ -34,5 +34,5 @@ _None._
 - **Client SDKs**: not applicable. Sending needs a secret key.
 - Batch sends refuse `category`, and batch sends are not part of this spec.
 - While categories are switched off for a project, PostHog refuses `category` with a `400` field error that has no dedicated code. The contract leaves it out on purpose.
-- `cc` and `bcc` stay out of scope. `marketing_copies_unsupported` answers a marketing send with copies, which the code form doesn't take yet.
+- `marketing_copies_unsupported` answers a marketing send with `cc` or `bcc`. A marketing send with attachments is refused with `workflow_can_wait`, or `sandbox_fields_unsupported` from the PostHog test sender.
 - Creating, renaming and deleting message categories, and managing recipients' opt-outs, stay out of scope.

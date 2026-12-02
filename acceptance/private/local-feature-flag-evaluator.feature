@@ -20,13 +20,54 @@ Feature: Local Feature Flag Evaluator
     When local feature flag "checkout" is evaluated for distinct id "user-123"
     Then the local evaluation result should be "blue"
 
-  Scenario: Evaluator signals remote fallback when required context is missing
+  Scenario: Evaluator resolves a flag whose only condition needs a missing group key as false
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled
-    And local feature flag definitions include a group flag "company-beta" for group type "company"
-    When local feature flag "company-beta" is evaluated without group context
-    Then local evaluation should be inconclusive
+    And local feature flag definitions include a group flag "company-beta" returning true for group type "company"
+    When local feature flag "company-beta" is evaluated without a "company" group
+    Then the local evaluation result should be false
     When get feature flag "company-beta" is called for distinct id "user-123"
+    Then no remote feature flag evaluation request should be sent for flag "company-beta"
+
+  @server
+  Scenario Outline: An unusable group key counts as no group
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a group flag "company-beta" returning true for group type "company"
+    When local feature flag "company-beta" is evaluated with group "company" set to <key>
+    Then the local evaluation result should be <result>
+    When get feature flag "company-beta" is called for distinct id "user-123" with group "company" set to <key>
+    Then no remote feature flag evaluation request should be sent for flag "company-beta"
+
+    Examples:
+      | key    | result |
+      | ""     | false  |
+      | "acme" | true   |
+
+  @server @json_group_keys_capable
+  Scenario Outline: A non-string group key counts as no group
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a group flag "company-beta" returning true for group type "company"
+    When local feature flag "company-beta" is evaluated with group "company" set to <key>
+    Then the local evaluation result should be false
+    When get feature flag "company-beta" is called for distinct id "user-123" with group "company" set to <key>
+    Then no remote feature flag evaluation request should be sent for flag "company-beta"
+
+    Examples:
+      | key  |
+      | null |
+      | true |
+      | []   |
+      | {}   |
+
+  Scenario: Evaluator signals remote fallback when required group properties are missing
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a group flag "company-beta" for group type "company" that requires company property "tier"
+    When local feature flag "company-beta" is evaluated for company "acme" without company properties
+    Then local evaluation should be inconclusive
+    When get feature flag "company-beta" is called for distinct id "user-123" and company "acme"
     Then a remote feature flag evaluation request should be sent for flag "company-beta"
 
   Scenario: Evaluator resolves payload from the matched value
@@ -97,6 +138,140 @@ Feature: Local Feature Flag Evaluator
     Then local evaluation should be inconclusive
     And remote evaluation should remain eligible
 
+  Scenario: Listed known-absent key matches is_not_set
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag definitions include a flag "profile-incomplete" matching person property "plan" with operator "is_not_set"
+    When local feature flag "profile-incomplete" is evaluated with person property key "plan" listed as known absent and no "plan" entry in the supplied person properties
+    Then the local evaluation result should be true
+    And the SDK should not require remote fallback
+
+  Scenario: Listed known-absent key does not match is_set
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag definitions include a flag "profile-complete" matching person property "plan" with operator "is_set"
+    When local feature flag "profile-complete" is evaluated with person property key "plan" listed as known absent
+    Then the local evaluation result should be false
+    And the SDK should not require remote fallback
+
+  Scenario: Listed known-absent key overrides a supplied value
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag definitions include a flag "profile-incomplete" matching person property "plan" with operator "is_not_set"
+    When local feature flag "profile-incomplete" is evaluated with person property "plan" set to "pro" and person property key "plan" listed as known absent
+    Then the local evaluation result should be true
+
+  Scenario: Group known-absent key applies only to its group type
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a flag "org-incomplete" matching group property "tier" of group type "organization" with operator "is_not_set"
+    When local feature flag "org-incomplete" is evaluated with group property key "tier" listed as known absent for group type "project" only
+    Then local evaluation should be inconclusive
+    And remote evaluation should remain eligible
+
+  Scenario: Group known-absent key resolves for its own group type
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag definitions include a flag "org-incomplete" matching group property "tier" of group type "organization" with operator "is_not_set"
+    When local feature flag "org-incomplete" is evaluated with group property key "tier" listed as known absent for group type "organization"
+    Then the local evaluation result should be true
+    And the SDK should not require remote fallback
+
+  Scenario: Cohort negation applies after the known-absent table
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "cohort-flag" requires membership in a dynamic cohort with one person property leaf that has operator "exact" and condition value "pro"
+    And the leaf sets negation to true
+    When local feature flag "cohort-flag" is evaluated with person property key "plan" listed as known absent
+    Then the local evaluation result should be true
+    And the SDK should not require remote fallback
+
+  Scenario: A flag dependency honors the known-absent listing
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag definitions include a flag "parent" matching person property "plan" with operator "is_not_set"
+    And local feature flag "child" has a "flag_evaluates_to" condition requiring flag "parent" to evaluate to true
+    When local feature flag "child" is evaluated with person property key "plan" listed as known absent
+    Then the local evaluation result should be true
+    And the SDK should not require remote fallback
+
+  Scenario: Omitted key that is not listed stays inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a flag "profile-incomplete" matching person property "plan" with operator "is_not_set"
+    When local feature flag "profile-incomplete" is evaluated with person property key "region" listed as known absent and no "plan" entry in the supplied person properties
+    Then local evaluation should be inconclusive
+    And remote evaluation should remain eligible
+
+  Scenario Outline: Known-absent keys resolve operators without remote fallback
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And a local condition has operator <operator> and condition value <condition>
+    When it is evaluated with the required key listed as known absent
+    Then the criterion match result should be <matches>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | operator              | condition                | matches |
+      | "is_not_set"          | omitted                  | true    |
+      | "is_set"              | omitted                  | false   |
+      | "exact"               | "pro"                    | false   |
+      | "is_not"              | "pro"                    | true    |
+      | "not_icontains"       | "pro"                    | true    |
+      | "not_regex"           | "^pro"                   | true    |
+      | "icontains"           | "pro"                    | false   |
+      | "gt"                  | "10"                     | false   |
+      | "semver_neq"          | "1.2.3"                  | false   |
+      | "is_date_before"      | "2025-01-01T10:00:00Z"   | false   |
+      | "not_regex"           | "["                      | true    |
+      | "regex"               | "["                      | false   |
+      | "gt"                  | "not-a-number"           | false   |
+      | "semver_gt"           | "not-a-version"          | false   |
+      | "is_date_after"       | "not-a-date"             | false   |
+
+  Scenario Outline: An omitted or null condition value stays inconclusive for a known-absent key
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And a local condition has operator "is_not" and condition value <condition>
+    When it is evaluated with the required key listed as known absent
+    Then local evaluation should be inconclusive
+    And remote evaluation should remain eligible
+
+    Examples:
+      | condition |
+      | omitted   |
+      | null      |
+
+  Scenario: A malformed range stays inconclusive for a known-absent key
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And a local condition has operator "not_between" and condition value [10]
+    When it is evaluated with the required key listed as known absent
+    Then local evaluation should be inconclusive
+    And remote evaluation should remain eligible
+
+  Scenario: An operator the SDK does not implement falls back before known absence
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And a local condition has operator "not_between" and condition value [1, 2]
+    And the SDK does not implement operator "not_between" locally
+    When it is evaluated with the required key listed as known absent
+    Then the flag should remain unresolved with reason "unsupported_definition"
+    And the criterion should not resolve from the known-absent table
+
+  Scenario: Remote fallback sends the listed person keys
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a flag that is inconclusive for another reason
+    When the flag is evaluated with person property key "plan" listed as known absent
+    Then the "/flags" request body should include "person_property_keys_known_absent" equal to ["plan"]
+
+  Scenario: Remote fallback sends the listed group keys by group type
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a flag that is inconclusive for another reason
+    When the flag is evaluated with group property key "tier" listed as known absent for group type "organization"
+    Then the "/flags" request body should include "group_property_keys_known_absent" equal to {"organization": ["tier"]}
+
+  Scenario: Requests without a known-absence input omit the fields
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a flag that is inconclusive for another reason
+    When the flag is evaluated with no known-absent keys
+    Then each known-absence field in the "/flags" request body should be absent or null
+
   @server
   Scenario: The first matching condition wins without variant-priority sorting
     Given the SDK is initialized with token "test-token" and local evaluation enabled
@@ -157,6 +332,21 @@ Feature: Local Feature Flag Evaluator
     And the local evaluation result should be true from the second condition
 
   @server
+  Scenario: Early exit after an inconclusive condition stops evaluation and stays inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "mixed-beta" has early exit enabled
+    And its first condition requires person property "plan" equal to "pro" with rollout percentage 0.0
+    And its second condition matches person property "region" equal to "US" with rollout percentage 0.0
+    And its third condition is a catch-all with rollout percentage 100.0
+    When local feature flag "mixed-beta" is evaluated with person property "region" equal to "US" and no "plan" property
+    Then the first condition should remain inconclusive
+    And the second condition should trigger early exit
+    And the third condition should not be evaluated as a match
+    And local evaluation should be inconclusive
+    And remote evaluation should remain eligible
+
+  @server
   Scenario: Inconclusive state is preserved when no later condition matches
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled
@@ -203,6 +393,50 @@ Feature: Local Feature Flag Evaluator
     Then the condition should match using person context and person bucketing
 
   @server
+  Scenario Outline: A person condition matches without the flag-level group key
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "company-mixed" has flag-level aggregation for group type "company"
+    And its condition sets the aggregation group type index to null
+    And the condition requires person property "plan" equal to "pro"
+    And person-aggregated local feature flag "person-child" requires flag "company-mixed" to evaluate to true
+    When local feature flag <flag> is evaluated with person property "plan" equal to "pro" and without a "company" group
+    Then the local evaluation result should be true
+    And the SDK should not require remote fallback
+
+    Examples:
+      | flag            |
+      | "company-mixed" |
+      | "person-child"  |
+
+  @server
+  Scenario: A holdout without a usable flag-level group key is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a group flag "company-beta" returning true for group type "company"
+    And local feature flag "company-beta" has holdout id 727 with exclusion percentage 50
+    When local feature flag "company-beta" is evaluated without a "company" group
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "missing_context"
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario Outline: A holdout that needs no group key leaves a group flag unchanged
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a group flag "company-beta" returning true for group type "company"
+    And local feature flag "company-beta" has holdout id 727 with exclusion percentage <percentage>
+    When local feature flag "company-beta" is evaluated with group "company" set to <key>
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    # The holdout hash for "acme" is about 0.9269703562845474, above 0.5.
+    Examples:
+      | percentage | key    | result |
+      | 0          | ""     | false  |
+      | 50         | "acme" | true   |
+
+  @server
   Scenario: The matching condition selects the multivariate hash identity
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And local feature flag definitions include a multivariate flag "mixed-checkout" with a group-aggregated condition followed by a person-aggregated condition
@@ -225,12 +459,135 @@ Feature: Local Feature Flag Evaluator
     And the person condition should not fall back to hashing the distinct id
 
   @server
+  Scenario Outline: A group filter without a group type index reads the condition's group type
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "legacy-tier" has flag-level aggregation for group type "organization"
+    And its condition has a group property filter on "tier" with operator <operator> and value <value> that omits group_type_index
+    When local feature flag "legacy-tier" is evaluated for organization "acme" with group property "tier" set to "enterprise" and group property key "tier" listed as known absent for group type "organization"
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | operator     | value        | result |
+      | "exact"      | "enterprise" | false  |
+      | "is_not_set" | omitted      | true   |
+
+  @server
+  Scenario Outline: An index-less group filter follows the condition's aggregation over the flag's
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "legacy-tier" has flag-level aggregation for group type "project"
+    And its condition sets the aggregation group type index to group type "organization"
+    And its condition has a group property filter on "tier" with operator <operator> and value <value> that omits group_type_index
+    When local feature flag "legacy-tier" is evaluated for project "web" and organization "acme", both with group property "tier" set to "enterprise", and with group property key "tier" listed as known absent for group type "organization" only
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | operator     | value        | result |
+      | "exact"      | "enterprise" | false  |
+      | "is_not_set" | omitted      | true   |
+
+  @server
+  Scenario Outline: An index-less group filter in a person condition is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "legacy-tier" is person-aggregated
+    And its condition has a group property filter on "tier" with operator <operator> and value <value> that omits group_type_index
+    When local feature flag "legacy-tier" is evaluated for organization "acme" <property_context>
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | operator     | value        | property_context                                                                                                   |
+      | "exact"      | "enterprise" | with person property "tier" and group property "tier" both set to "enterprise"                                     |
+      | "is_not_set" | omitted      | with person property "tier" and group property "tier" both set to "enterprise"                                     |
+      | "exact"      | "enterprise" | with person property key "tier" and group property key "tier" for group type "organization" listed as known absent |
+      | "is_not_set" | omitted      | with person property key "tier" and group property key "tier" for group type "organization" listed as known absent |
+
+  @server
+  Scenario Outline: A group filter of another group type reads that group type
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "project-tier" has flag-level aggregation for group type "organization"
+    And its condition has a group property filter on "tier" with group_type_index set to group type "project", operator <operator> and value <value>
+    When local feature flag "project-tier" is evaluated for organization "acme" with organization property "tier" set to "enterprise" and <project_context>
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | operator     | value        | project_context                                                                   | result |
+      | "is_not_set" | omitted      | project "web" with group property key "tier" listed as known absent for "project" | true   |
+      | "exact"      | "pro"        | project "web" with group property "tier" set to "pro"                             | true   |
+      | "is_not_set" | omitted      | no project group key                                                              | true   |
+      | "exact"      | "enterprise" | no project group key                                                              | false  |
+      | "exact"      | "pro"        | project group property "tier" set to "pro" and no project group key               | true   |
+
+  @server
+  Scenario: A group filter of another group type with a group key and no properties is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "project-tier" has flag-level aggregation for group type "organization"
+    And its condition has a group property filter on "tier" with group_type_index set to group type "project", operator "is_not_set" and value omitted
+    When local feature flag "project-tier" is evaluated for organization "acme" and project "web" without project properties or a project listing
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "missing_context"
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario Outline: A group filter with an unmapped group type index
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "unmapped-tier" is person-aggregated
+    And its condition has a group property filter on "tier" whose group_type_index has no entry in the group type mapping, with operator <operator> and value <value>
+    When local feature flag "unmapped-tier" is evaluated <group_context>
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | operator     | value        | group_context                                                           | result |
+      | "is_not_set" | omitted      | for organization "acme"                                                 | false  |
+      | "is_not_set" | omitted      | without groups or group properties                                      | true   |
+      | "exact"      | "enterprise" | without groups or group properties                                      | false  |
+      | "is_not_set" | omitted      | with organization property "tier" set to "enterprise" and no group keys | false  |
+      | "is_not_set" | omitted      | with an empty-string organization group key and no group properties     | true   |
+
+  @server
   Scenario: A device-bucketed person flag without a device id is inconclusive
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled
     And local feature flag "device-only" uses device-id bucketing and has only person-aggregated conditions
     When local feature flag "device-only" is evaluated without a device id
     Then local evaluation should be inconclusive
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario Outline: Skipped release conditions don't contribute causes to a holdout without its identity
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "checkout" uses device-id bucketing and has only person-aggregated conditions
+    And local feature flag "checkout" has holdout id 727 with exclusion percentage <percentage>
+    And local feature flag "checkout" requires flag "parent" to evaluate to true
+    And local feature flag "parent" has experience continuity enabled
+    When local feature flag "checkout" is evaluated without a device id
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "<reason>"
+    And remote evaluation should remain eligible
+
+    # A 0% holdout needs no device id, so the release conditions run and the dependency is unresolved.
+    Examples:
+      | percentage | reason                |
+      | 20         | missing_context       |
+      | 0          | unresolved_dependency |
+
+  @server
+  Scenario: A static definition cause in skipped release conditions still outranks a holdout without its identity
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "checkout" uses device-id bucketing and has only person-aggregated conditions
+    And local feature flag "checkout" has holdout id 727 with exclusion percentage 20
+    And local feature flag "checkout" matches person property "plan" with an operator this SDK version does not recognize
+    When local feature flag "checkout" is evaluated without a device id
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "unsupported_definition"
     And remote evaluation should remain eligible
 
   @server
@@ -259,6 +616,36 @@ Feature: Local Feature Flag Evaluator
     When local feature flag "banner" is evaluated
     Then local evaluation should be inconclusive for "banner"
     And remote evaluation should remain eligible
+
+  @server
+  Scenario: A dependency is evaluated with its own aggregation
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "org-parent" has flag-level aggregation for group type "organization" and requires group property "region" equal to "us"
+    And person-aggregated local feature flag "person-child" requires flag "org-parent" to evaluate to true
+    When local feature flag "person-child" is evaluated for organization "acme" with person property "region" set to "us" and group property "region" set to "eu"
+    Then local feature flag "org-parent" should evaluate to false
+    And the local evaluation result should be false
+    And the SDK should not require remote fallback
+
+  @server
+  Scenario: A dependency on a matching group flag reads the group's properties
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "org-parent" has flag-level aggregation for group type "organization" and requires group property "region" equal to "us"
+    And person-aggregated local feature flag "person-child" requires flag "org-parent" to evaluate to true
+    When local feature flag "person-child" is evaluated for organization "acme" with person property "region" set to "eu" and group property "region" set to "us"
+    Then local feature flag "org-parent" should evaluate to true
+    And the local evaluation result should be true
+    And the SDK should not require remote fallback
+
+  @server
+  Scenario: A dependency whose only condition needs a missing group key resolves as false
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "org-parent" has flag-level aggregation for group type "organization" and requires group property "tier" with operator "is_not_set"
+    And person-aggregated local feature flag "person-child" requires flag "org-parent" to evaluate to true
+    When local feature flag "person-child" is evaluated without an "organization" group and with group property key "tier" listed as known absent for group type "organization"
+    Then local feature flag "org-parent" should evaluate to false
+    And the local evaluation result should be false
+    And the SDK should not require remote fallback
 
   @server
   Scenario Outline: An inactive dependency resolves as false
@@ -730,6 +1117,8 @@ Feature: Local Feature Flag Evaluator
       | "regex"     | ""               | "admin@example.com" | true    |
       | "not_regex" | ""               | "admin@example.com" | false   |
       | "regex"     | "\\[1,2\\]"     | [1,2]                | true    |
+      | "regex"     | "^foo$"         | "foo\n"             | false   |
+      | "not_regex" | "^foo$"         | "foo\n"             | true    |
 
   @server
   Scenario Outline: Unsupported regex execution is inconclusive
@@ -744,6 +1133,46 @@ Feature: Local Feature Flag Evaluator
       | operator    |
       | "regex"     |
       | "not_regex" |
+
+  @server
+  Scenario Outline: Engine-divergent regex evaluation defers to the service
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "regex-divergent" has a person property condition with operator <operator> and pattern <pattern>
+    When local feature flag "regex-divergent" is evaluated with supplied property value <property>
+    Then local evaluation should be inconclusive
+    And the SDK should request remote evaluation when remote fallback is permitted
+    And local-only evaluation should remain unresolved rather than returning a definitive result
+    And neither a negative operator nor cohort negation should turn the deferral into a match
+
+    Examples:
+      | operator    | pattern        | property                        |
+      | "regex"     | "^\\d+$"       | "١٢٣"                           |
+      | "not_regex" | "^\\d+$"       | "١٢٣"                           |
+      | "regex"     | "^\\p{L}+$"    | "café"                          |
+      | "regex"     | "^a\\b$"       | "a"                             |
+      | "regex"     | "^(a+)+$"      | "aaaaaaaaaaaaaaaaaaaaaaaaaaa\n" |
+
+  @server
+  Scenario: Portable ASCII regex criteria stay local
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "regex-portable" has a person property condition with operator "regex" and pattern "example\\.com"
+    When local feature flag "regex-portable" is evaluated with supplied property value "admin@example.com"
+    Then the criterion match result should be true
+    And no remote flag evaluation request should be sent
+
+  @server
+  Scenario Outline: A known-absent key resolves regex criteria without compiling the pattern
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "regex-limited" uses operator <operator>
+    And its pattern uses syntax unsupported by the SDK regex engine
+    When local feature flag "regex-limited" is evaluated with the required key listed as known absent
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | operator    | result |
+      | "regex"     | false  |
+      | "not_regex" | true   |
 
   @server
   Scenario Outline: Numeric ordering uses complete finite binary64 semantics
@@ -780,13 +1209,17 @@ Feature: Local Feature Flag Evaluator
       | "between"     | ["10", "20"]     | 20             | true         |
       | "between"     | [10, 20]         | 21             | false        |
       | "not_between" | [10, 20]         | 21             | true         |
-      | "not_between" | [10, 20]         | "not-a-number" | false        |
+      | "between"     | [10, 20]         | "not-a-number" | false        |
+      | "not_between" | [10, 20]         | "not-a-number" | true         |
+      | "not_between" | [10, 20]         | null           | true         |
+      | "between"     | [10, 20]         | "NaN"          | false        |
       | "not_between" | [10, 20]         | "NaN"          | false        |
       | "between"     | [10, 20]         | "inf"          | false        |
-      | "not_between" | [10, 20]         | "inf"          | false        |
+      | "not_between" | [10, 20]         | "inf"          | true         |
+      | "between"     | ["-inf", "inf"]  | 0              | true         |
       | "between"     | [20, 10]         | 15             | inconclusive |
       | "not_between" | [10]             | 15             | inconclusive |
-      | "between"     | ["-inf", "inf"] | 0              | inconclusive |
+      | "between"     | ["NaN", 20]      | 15             | inconclusive |
 
   @server
   Scenario: Cohort negation does not invert a malformed range
@@ -995,6 +1428,124 @@ Feature: Local Feature Flag Evaluator
       | malformation                               |
       | a known leaf type missing its required key |
       | unknown group type "XOR"                   |
+
+  @server
+  Scenario Outline: A person_metadata cohort leaf is inconclusive regardless of caller properties
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "first-seen" requires membership in a dynamic cohort with one leaf of type "person_metadata", key "created_at", operator "is_date_after", and condition value "2025-01-01"
+    When local feature flag "first-seen" is evaluated <property_context>
+    Then local evaluation should be inconclusive for "first-seen"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | property_context                                             |
+      | with person property "created_at" equal to "2026-06-01"      |
+      | with person property "created_at" equal to "2020-06-01"      |
+      | without person properties                                    |
+      | with person property key "created_at" listed as known absent |
+
+  @server
+  Scenario Outline: A person filter on created_at still matches caller properties
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "created-person-prop" has a condition filter with <type_state> on key "created_at", operator "is_date_after", and condition value "2025-01-01"
+    When local feature flag "created-person-prop" is evaluated with person property "created_at" equal to "2026-06-01"
+    Then the local evaluation result should be true
+
+    Examples:
+      | type_state               |
+      | type "person"            |
+      | the "type" field omitted |
+      | a JSON null type         |
+      | an empty-string type     |
+
+  @server
+  Scenario Outline: Negation does not turn an unsupported cohort leaf into a match
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "first-seen" requires membership in a dynamic cohort with one "person_metadata" leaf on key "created_at"
+    And <negation>
+    When local feature flag "first-seen" is evaluated with person property "created_at" equal to "2020-06-01"
+    Then local evaluation should be inconclusive for "first-seen"
+    And the negation should not turn it into a match
+
+    Examples:
+      | negation                               |
+      | the leaf sets negation to true         |
+      | the flag's cohort operator is "not_in" |
+
+  @server
+  Scenario: Another cohort leaf can still decide the group
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "first-seen-pro" requires membership in a dynamic cohort whose "AND" group has a "person_metadata" leaf on key "created_at" and a "person" leaf requiring "plan" to equal "pro"
+    When local feature flag "first-seen-pro" is evaluated with person property "plan" equal to "free"
+    Then the local evaluation result should be false
+    And the SDK should not require remote fallback
+
+  @server
+  Scenario Outline: A flag_evaluates_to cohort leaf never matches
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "parent" is enabled for every person
+    And local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type "flag", key "parent", operator "flag_evaluates_to", and condition value <expected>
+    When local feature flag "cohort-dependent" is evaluated <property_context>
+    Then the local evaluation result should be false
+    And the SDK should not require remote fallback
+
+    Examples:
+      | expected | property_context                            |
+      | true     | without person properties                   |
+      | false    | without person properties                   |
+      | true     | with person property "parent" equal to true |
+
+  @server
+  Scenario: A negated flag_evaluates_to cohort leaf matches
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type "flag", key "parent", operator "flag_evaluates_to", condition value true, and negation set to true
+    When local feature flag "cohort-dependent" is evaluated without person properties
+    Then the local evaluation result should be true
+    And the SDK should not require remote fallback
+
+  @server
+  Scenario: A cohort flag leaf with another operator matches person properties
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type "flag", key "parent", operator "exact", and condition value true
+    When local feature flag "cohort-dependent" is evaluated with person property "parent" equal to true
+    Then the local evaluation result should be true
+
+  @server
+  Scenario Outline: A cohort flag leaf without a usable key fails the cohort
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "cohort-dependent" requires membership in a dynamic cohort whose "AND" group has a negated "flag_evaluates_to" leaf <key_state> and a "person" leaf requiring "plan" to equal "pro"
+    When local feature flag "cohort-dependent" is evaluated with person property "plan" equal to "free"
+    Then local evaluation should be inconclusive for "cohort-dependent"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | key_state            |
+      | without a key        |
+      | with a JSON null key |
+      | with an array key    |
+
+  @server
+  Scenario: An unrecognized filter type in a flag condition defers only that flag
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "future-type" has a condition filter of type "future_type" on key "plan" with operator "exact" and condition value "pro"
+    And local feature flag definitions include a flag "beta-ui" rolled out to distinct id "user-123"
+    When local feature flag "future-type" is evaluated for distinct id "user-123" with person property "plan" equal to "pro"
+    And local feature flag "beta-ui" is evaluated for distinct id "user-123"
+    Then local evaluation should be inconclusive for "future-type"
+    And the local evaluation result for "beta-ui" should be true
+
+  @server
+  Scenario: A definitively false filter decides a condition with an unsupported filter
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "future-type-plan" has one condition with a filter of type "future_type" on key "region" and a "person" filter requiring "plan" to equal "pro"
+    When local feature flag "future-type-plan" is evaluated with person property "plan" equal to "free"
+    Then the local evaluation result should be false
+    And the SDK should not require remote fallback
 
   @server
   Scenario Outline: V2 preserves safe numeric ambiguity fallback

@@ -14,6 +14,10 @@ The canonical PostHog tracing headers are:
 | `X-POSTHOG-DISTINCT-ID` | Current frontend distinct id | Request context `distinctId`; used as event `distinct_id` only when no explicit capture id or stronger authenticated application context is supplied |
 | `X-POSTHOG-SESSION-ID` | Current frontend session id | Request context `sessionId`; emitted as event property `$session_id` |
 
+A client SDK MAY also propagate the W3C `traceparent` header, under its own separate opt-in
+target list, so the application's backend can continue a trace from the browser request. That
+header is consumed by the application's tracing backend, not by a PostHog SDK.
+
 HTTP header names are case-insensitive. SDKs MAY preserve their platform's conventional casing on
 write, but server-side readers MUST accept any framework-normalized casing.
 
@@ -40,6 +44,9 @@ There is no single cross-SDK method name. Canonical public surfaces are:
   hostnames for which the SDK should inject PostHog tracing headers. Hostnames are matched exactly
   after normalization; ports, schemes, paths, and wildcard subdomains are not part of the canonical
   match.
+- **Client traceparent targets:** a separate option equivalent to `trace_propagation_targets`
+  holding the origins or hostnames that receive a W3C `traceparent`. It is independent of the
+  tracing-header allow-list and unset by default.
 - **Client interceptor installation:** platforms that cannot patch global HTTP primitives safely MAY
   require the application to install an SDK-provided HTTP interceptor/wrapper (for example OkHttp)
   or enable URLSession swizzling/wrapping.
@@ -112,6 +119,9 @@ clear public tracing-header host allow-list rather than a broad boolean "all hos
    framework's normal error handling and must not swallow it.
 11. **Request isolation.** Concurrent requests must not leak tracing context into each other or into
     later background work unless the application explicitly carries that context forward.
+12. **Optional cookie fallback.** A server SDK may offer an off-by-default option that reads the
+    session id and the distinct id from the posthog-js cookie when a request has neither tracing
+    header. An anonymous visitor's cookie distinct id is used with `$process_person_profile = false`. See the "Optional posthog-js cookie fallback" requirement.
 
 ## State & lifecycle
 
@@ -130,6 +140,7 @@ clear public tracing-header host allow-list rather than a broad boolean "all hos
 ### Server-side state read
 
 - incoming request headers
+- optionally, the posthog-js persistence cookie and consent cookie, when the cookie fallback is on
 - optional authenticated application user context
 - request metadata
 - current request-local PostHog context
@@ -198,6 +209,56 @@ outgoing requests to configured application backend hostnames.
 - **WHEN** the application sends a request to "https://api.example.com/v1/work"
 - **THEN** the request includes `X-POSTHOG-DISTINCT-ID: user-123`
 
+### Requirement: Client injection fails open and keeps the request intact
+
+A client SDK that injects tracing headers SHALL NOT change whether, or how, an application request
+is sent. When the SDK cannot prepare its tracing headers for a matched request — URL parsing, SDK
+state lookup, or header construction fails — it SHALL send the request as the application built
+it, without PostHog tracing headers, and SHALL NOT throw to application code.
+
+A value the platform's HTTP stack cannot carry as a header is such a failure, not a reason to send
+part of the set. A distinct id is caller-supplied and may hold characters a header value cannot:
+`identify()` accepts any string, while a browser `Headers` value is limited to Latin-1. When the
+current distinct id cannot be set as a header value, the SDK SHALL omit **every** PostHog tracing
+header for that request — the distinct-id header, the session-id header, and any platform
+window-id header — rather than sending the remaining ones. A session id without a distinct id
+would stop a server from resolving the person another way, such as the posthog-js cookie fallback,
+and would make a cross-origin request need CORS permission for headers the application otherwise
+never sends.
+
+Preserving the request includes its body. A platform that builds a copy of the caller's request
+object in order to set headers on it, as the browser does for `fetch(Request)`, SHALL send that
+copy even when header preparation fails, because constructing it has already consumed the
+caller's body and the original can no longer be sent.
+
+A W3C `traceparent` the SDK propagates under its own target list is independent of the PostHog
+tracing headers and SHALL still be added when its own targets match.
+
+#### Scenario: a distinct id that cannot be a header value sends no tracing headers
+- **GIVEN** tracing headers are enabled for hostname "api.example.com"
+- **AND** the current distinct id is a string the platform cannot send as a header value
+- **AND** an active session id exists
+- **WHEN** the application sends a request to "https://api.example.com/v1/work"
+- **THEN** the request is sent and reaches the server
+- **AND** the request includes no `X-POSTHOG-DISTINCT-ID`
+- **AND** the request includes no `X-POSTHOG-SESSION-ID` and no window-id header
+- **AND** the application's own headers are unchanged
+
+#### Scenario: a request keeps its body when tracing headers cannot be prepared
+- **GIVEN** tracing headers are enabled for hostname "api.example.com"
+- **AND** the current distinct id cannot be set as a header value
+- **WHEN** the application sends a POST with a body to "https://api.example.com/v1/work", including through a request object the SDK copies to set headers on
+- **THEN** the server receives the request once, with its method and body
+- **AND** the SDK does not throw to the caller
+
+#### Scenario: traceparent propagation is unaffected
+- **GIVEN** tracing headers are enabled for hostname "api.example.com"
+- **AND** traceparent propagation targets include "https://api.example.com"
+- **AND** the current distinct id cannot be set as a header value
+- **WHEN** the application sends a request to "https://api.example.com/v1/work"
+- **THEN** the request includes a `traceparent` header
+- **AND** the request includes no PostHog tracing headers
+
 ### Requirement: Server-side tracing header extraction
 
 The SDK SHALL provide request-scoped server middleware or helpers that extract PostHog tracing
@@ -251,6 +312,75 @@ headers into analytics context for captures made while handling the request.
 - **GIVEN** two server requests are handled concurrently with different PostHog tracing headers
 - **WHEN** each request captures an event
 - **THEN** each event uses only the tracing context from its own request
+
+### Requirement: Optional posthog-js cookie fallback
+
+A server SDK MAY offer an option that lets request middleware read the posthog-js persistence cookie when a request has neither tracing header. The option SHALL be off by default, because the server cannot read an opt-out that posthog-js stores in localStorage. When either tracing header is present, the middleware SHALL use headers only. Cookie-derived identity SHALL NOT be used for authentication or authorization.
+
+#### Scenario: cookie fallback is off by default
+- **GIVEN** server request context middleware is installed with default options
+- **AND** an incoming request has no tracing headers and a live posthog-js cookie for the project
+- **WHEN** `capture("Backend Work")` is called inside that request with no explicit distinct id
+- **THEN** the event properties do not include the cookie session id
+
+#### Scenario: tracing headers disable the cookie fallback
+- **GIVEN** server request context middleware is installed with the cookie fallback on
+- **AND** an incoming request has `X-POSTHOG-DISTINCT-ID: header-user` and no `X-POSTHOG-SESSION-ID`
+- **AND** the request has a live posthog-js cookie with session id `cookie-session`
+- **WHEN** `capture("Backend Work")` is called inside that request with no explicit distinct id
+- **THEN** the enqueued event distinct id is "header-user"
+- **AND** the event properties do not include `$session_id: cookie-session`
+
+### Requirement: Cookie fallback identity and consent
+
+With the fallback on, the middleware SHALL read only the configured project's cookie, `ph_<token>_posthog` with `+`, `/`, `=` in the token replaced by `PL`, `SL`, `EQ`. It SHALL ignore the cookie when the consent cookie `__ph_opt_in_out_<token>` is no-like, or absent under configured opt-out by default. It SHALL use the cookie `distinct_id` for identified and anonymous visitors.
+
+#### Scenario: cookie fallback links an identified visitor
+- **GIVEN** server request context middleware is installed with the cookie fallback on
+- **AND** an incoming request has no tracing headers
+- **AND** the posthog-js cookie has `distinct_id: user-123`, `$user_state: identified`, and a live `$sesid` with session id `session-123`
+- **WHEN** `capture("Backend Work")` is called inside that request with no explicit distinct id
+- **THEN** the enqueued event distinct id is "user-123"
+- **AND** the event properties include `$session_id: session-123`
+
+#### Scenario: opted-out visitors are not linked
+- **GIVEN** server request context middleware is installed with the cookie fallback on
+- **AND** an incoming request has no tracing headers and a live posthog-js cookie
+- **AND** the consent cookie `__ph_opt_in_out_<token>` is `0`
+- **WHEN** `capture("Backend Work")` is called inside that request with no explicit distinct id
+- **THEN** the event uses neither the cookie distinct id nor the cookie session id
+
+### Requirement: Cookie fallback anonymous visitors
+
+When `$user_state` is not `identified`, or is absent, and the event uses the cookie `distinct_id`, the SDK SHALL set `$process_person_profile = false` unless the caller explicitly supplied that property. When an explicit or authenticated distinct id overrides the cookie `distinct_id`, the cookie `$user_state` SHALL NOT change `$process_person_profile`.
+
+#### Scenario: cookie fallback keeps an anonymous visitor's distinct id without a new profile
+- **GIVEN** server request context middleware is installed with the cookie fallback on
+- **AND** an incoming request has no tracing headers
+- **AND** the posthog-js cookie has `distinct_id: anon-123`, `$user_state: anonymous`, and a live `$sesid` with session id `session-123`
+- **WHEN** `capture("Backend Work")` is called inside that request with no explicit distinct id
+- **THEN** the enqueued event distinct id is "anon-123"
+- **AND** the event properties include `$session_id: session-123`
+- **AND** the event properties include `$process_person_profile: false` unless explicitly overridden
+
+#### Scenario: an explicit distinct id overrides an anonymous cookie identity
+- **GIVEN** server request context middleware is installed with the cookie fallback on
+- **AND** an incoming request has no tracing headers
+- **AND** the posthog-js cookie has `distinct_id: anon-123`, `$user_state: anonymous`, and a live `$sesid` with session id `session-123`
+- **WHEN** capture is called inside that request with distinct id "explicit-user"
+- **THEN** the enqueued event distinct id is "explicit-user"
+- **AND** the cookie `$user_state` does not add `$process_person_profile: false` to the event
+
+### Requirement: Cookie fallback session liveness
+
+With the fallback on, the middleware SHALL use the `$sesid` session id only when the absolute age of its last activity is within the idle timeout and the absolute age of its start is within 24 hours. The two-item form starts at its last activity. The idle timeout defaults to 30 minutes, MAY be configured, and SHALL be clamped to 60 seconds through 10 hours.
+
+#### Scenario: an idle session is not linked
+- **GIVEN** server request context middleware is installed with the cookie fallback on and the default idle timeout
+- **AND** an incoming request has no tracing headers
+- **AND** the posthog-js cookie `$sesid` last activity is 31 minutes old
+- **WHEN** `capture("Backend Work")` is called inside that request with no explicit distinct id
+- **THEN** the event properties do not include the cookie session id
 
 ### Requirement: Existing request span receives analytics context
 
@@ -319,3 +449,47 @@ The SDK SHALL keep tracing dependencies optional, preserve application providers
 #### Scenario: application samples out the request
 - **WHEN** the application chooses not to record a request span
 - **THEN** context enrichment does not change that sampling decision or create a replacement span
+
+### Requirement: Client-side W3C traceparent propagation
+
+A client SDK MAY propagate a W3C `traceparent` header on outgoing application requests, so the application's backend can continue a trace from the browser request. It SHALL be a separate opt-in from the PostHog tracing headers: its own target list, unset by default, usable with or without the tracing-header allow-list, and never inferred from it. An unexpected header fails CORS preflight, so each host SHALL opt in explicitly.
+
+#### Scenario: propagation is off unless its own targets are set
+- **GIVEN** tracing headers are enabled for "api.example.com" and traceparent propagation is not configured
+- **WHEN** the application sends a request to "https://api.example.com/v1/work"
+- **THEN** the request includes the PostHog tracing headers
+- **AND** the request does not include a `traceparent` header
+
+### Requirement: Traceparent target matching
+
+Traceparent targets SHALL match exactly: a scheme-qualified entry matches that origin only, a bare entry matches that hostname, and nothing matches by suffix, subdomain, or path. An unlisted target SHALL NOT gain the header. Changes to the target list SHALL apply to later requests without reinstalling the interception, and the capability's fail-open rule applies unchanged.
+
+#### Scenario: an unlisted target is untouched
+- **GIVEN** traceparent propagation is enabled for "api.example.com"
+- **WHEN** the application sends a request to "https://other.example/v1/work"
+- **THEN** the request does not include a `traceparent` header
+
+#### Scenario: a scheme-qualified entry matches that origin only
+- **GIVEN** traceparent propagation is enabled for "https://api.example.com"
+- **WHEN** the application sends a request to "http://api.example.com/v1/work"
+- **THEN** the request does not include a `traceparent` header
+
+### Requirement: Traceparent header generation
+
+For each matching request the SDK SHALL generate a fresh `traceparent` of the form `00-<32 hex digit trace id>-<16 hex digit span id>-01`, with random lowercase-hex ids, neither all zeros, and SHALL NOT replace a `traceparent` the application already set. The SDK SHOULD draw the ids from a cryptographically secure source where the platform provides one. The propagated span id parents the server's root span; the SDK records no span of its own. An SDK that implements `traces` MAY propagate its active span's context instead, keeping the W3C version-00 format and the target gate.
+
+#### Scenario: a listed target receives a sampled traceparent
+- **GIVEN** traceparent propagation is enabled for "api.example.com"
+- **WHEN** the application sends a request to "https://api.example.com/v1/work"
+- **THEN** the request includes a `traceparent` header of the form `00-<32 hex digits>-<16 hex digits>-01`
+
+#### Scenario: each request gets its own ids
+- **GIVEN** traceparent propagation is enabled for "api.example.com"
+- **WHEN** the application sends two requests to "https://api.example.com/v1/work"
+- **THEN** the two requests carry different trace ids and different span ids
+
+#### Scenario: an application traceparent is preserved
+- **GIVEN** traceparent propagation is enabled for "api.example.com"
+- **AND** the application sets its own `traceparent` on the request
+- **WHEN** the request is sent to "https://api.example.com/v1/work"
+- **THEN** the request carries the application's `traceparent` unchanged

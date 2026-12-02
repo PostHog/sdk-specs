@@ -19,10 +19,11 @@ definition caching; `field_parser.rb` — wire-format event hashes; `message_bat
 and stacktrace building; `internal/context.rb` — per-thread request context.
 
 **New since the last audit:** a substantial `lib/posthog/mcp/` subtree (~4,000 lines: MCP server
-instrumentation, sanitization, truncation, session/identity tracking, a Rack middleware). It is a
-product integration layered on top of the client, not an implementation of any cross-SDK contract
-in `openspec/specs/`, so it is out of scope for every row below and is excluded from the greps
-cited in the notes.
+instrumentation, sanitization, truncation, session/identity tracking, a Rack middleware). It is
+`PostHog::MCP`, this SDK's implementation of the MCP Analytics contract
+(`openspec/specs/mcp-analytics/spec.md`). This audit predates the spec naming it, so the matrix below
+has no MCP Analytics row yet and the greps cited in the notes exclude `mcp/`. The next audit adds
+that row.
 
 **Re-audit note (this run):** This is a re-audit. The SDK was last audited 2026-08-06 at
 `31c187f` against sdk-specs `6369cae`; the repo has since advanced to `185060a`, but outside the

@@ -114,17 +114,30 @@ The SDK SHALL implement the canonical `local-feature-flag-evaluator` behavior de
 - **WHEN** local feature flag "checkout" is evaluated for distinct id "user-123"
 - **THEN** the local evaluation result should be "blue"
 
-#### Scenario: Evaluator signals remote fallback when required context is missing
+#### Scenario: Evaluator resolves a flag whose only condition needs a missing group key as false
 - **GIVEN** a fresh SDK acceptance test harness
 - **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
 - **AND** persistent storage is empty
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
 - **AND** remote feature flag evaluation is enabled
-- **AND** local feature flag definitions include a group flag "company-beta" for group type "company"
-- **WHEN** local feature flag "company-beta" is evaluated without group context
-- **THEN** local evaluation should be inconclusive
+- **AND** local feature flag definitions include a group flag "company-beta" returning true for group type "company"
+- **WHEN** local feature flag "company-beta" is evaluated without a "company" group
+- **THEN** the local evaluation result should be false
 - **WHEN** get feature flag "company-beta" is called for distinct id "user-123"
+- **THEN** no remote feature flag evaluation request should be sent for flag "company-beta"
+
+#### Scenario: Evaluator signals remote fallback when required group properties are missing
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** remote feature flag evaluation is enabled
+- **AND** local feature flag definitions include a group flag "company-beta" for group type "company" that requires company property "tier"
+- **WHEN** local feature flag "company-beta" is evaluated for company "acme" without company properties
+- **THEN** local evaluation should be inconclusive
+- **WHEN** get feature flag "company-beta" is called for distinct id "user-123" and company "acme"
 - **THEN** a remote feature flag evaluation request should be sent for flag "company-beta"
 
 #### Scenario: Evaluator resolves payload from the matched value
@@ -151,7 +164,11 @@ When the required property key is absent from caller-supplied local evaluation c
 
 The local evaluator SHALL definitively not match an `is_not_set` property filter whenever the required evaluation property key is present, including when its value is null or another falsey value. When the key is absent from caller-supplied local evaluation context, `is_not_set` SHALL remain inconclusive and SHALL NOT match solely because the key was omitted.
 
-Caller-supplied property maps therefore represent present values or unavailable context; they do not currently represent affirmative knowledge that a property is absent. A definitive `is_not_set` match requires property context known to be complete or an explicit known-absence input. Adding such an input requires a separate SDK evaluation option and corresponding `/flags` request contract and is outside this requirement.
+Caller-supplied property maps represent present values or unavailable context. They do not by themselves represent affirmative knowledge that a property is absent.
+
+An SDK MAY accept a known-absence input: a set of person property keys, and for each group type a set of group property keys, that the caller knows are absent for this evaluation. A listed key is absent, not missing context. The listing SHALL take precedence over any value for the same key in the supplied person or group properties. For a listed key, `is_not_set` SHALL match and `is_set` SHALL NOT match, both without remote fallback. Other operators on a listed key follow the canonical operator inventory requirement.
+
+A key that is omitted from the supplied properties and not listed SHALL remain inconclusive, as described above. Listing a key SHALL NOT affect any other key. Group keys are scoped to the named group type, so a key listed for one group type SHALL NOT apply to another.
 
 #### Scenario: Explicit null matches is_set
 - **GIVEN** local feature flag "profile-complete" matches person property "plan" with operator "is_set"
@@ -181,11 +198,84 @@ Caller-supplied property maps therefore represent present values or unavailable 
 - **WHEN** those flags are evaluated locally
 - **THEN** each `is_not_set` property comparison should not match
 
+#### Scenario: Listed known-absent key matches is_not_set
+- **GIVEN** local feature flag "profile-incomplete" matches person property "plan" with operator "is_not_set"
+- **WHEN** the flag is evaluated locally with person property key "plan" listed as known absent and no "plan" entry in the supplied person properties
+- **THEN** the local evaluation result should be true
+- **AND** the SDK should not require remote fallback
+
+#### Scenario: Listed known-absent key does not match is_set
+- **GIVEN** local feature flag "profile-complete" matches person property "plan" with operator "is_set"
+- **WHEN** the flag is evaluated locally with person property key "plan" listed as known absent
+- **THEN** the local evaluation result should be false
+- **AND** the SDK should not require remote fallback
+
+#### Scenario: Listed known-absent key overrides a supplied value
+- **GIVEN** local feature flag "profile-incomplete" matches person property "plan" with operator "is_not_set"
+- **WHEN** the flag is evaluated locally with person property "plan" set to "pro" and person property key "plan" listed as known absent
+- **THEN** the local evaluation result should be true
+
+#### Scenario: Group known-absent key applies only to its group type
+- **GIVEN** local feature flag "org-incomplete" matches group property "tier" of group type "organization" with operator "is_not_set"
+- **WHEN** the flag is evaluated locally with group property key "tier" listed as known absent for group type "project" only
+- **THEN** local evaluation should be inconclusive
+- **AND** remote evaluation should remain eligible when enabled
+
+#### Scenario: Group known-absent key resolves for its own group type
+- **GIVEN** local feature flag "org-incomplete" matches group property "tier" of group type "organization" with operator "is_not_set"
+- **WHEN** the flag is evaluated locally with group property key "tier" listed as known absent for group type "organization"
+- **THEN** the local evaluation result should be true
+- **AND** remote evaluation should not be required
+
+#### Scenario: Cohort negation applies after the known-absent table
+- **GIVEN** local feature flag "cohort-flag" requires membership in a dynamic cohort with one person property leaf that has operator `exact`, condition value "pro", and `negation` set to true
+- **WHEN** the flag is evaluated locally with person property key "plan" listed as known absent
+- **THEN** the local evaluation result should be true
+- **AND** remote evaluation should not be required
+
+#### Scenario: A flag dependency honors the known-absent listing
+- **GIVEN** local feature flag "parent" matches person property "plan" with operator `is_not_set`
+- **AND** local feature flag "child" has a `flag_evaluates_to` condition requiring flag "parent" to evaluate to true
+- **WHEN** flag "child" is evaluated locally with person property key "plan" listed as known absent
+- **THEN** the local evaluation result should be true
+- **AND** remote evaluation should not be required
+
+#### Scenario: Omitted key that is not listed stays inconclusive
+- **GIVEN** local feature flag "profile-incomplete" matches person property "plan" with operator "is_not_set"
+- **WHEN** the flag is evaluated locally with person property key "region" listed as known absent and no "plan" entry in the supplied person properties
+- **THEN** local evaluation should be inconclusive
+- **AND** remote evaluation should remain eligible when enabled
+
 #### Scenario: Missing property context leaves is_not_set inconclusive
 - **GIVEN** local feature flag "profile-incomplete" matches person property "plan" with operator "is_not_set"
 - **WHEN** the flag is evaluated locally without a "plan" entry in the supplied person properties
 - **THEN** local evaluation should be inconclusive
 - **AND** remote evaluation should remain eligible when enabled
+
+### Requirement: Remote fallback carries known-absent keys
+
+When local evaluation falls back to the `/flags` endpoint and the evaluation had a known-absence input, the SDK SHALL send the same known-absent keys in the request body so that local and remote results agree. The SDK SHALL send `person_property_keys_known_absent` as an array of person property key strings. It SHALL send `group_property_keys_known_absent` as an object mapping a group type name to an array of group property key strings. An SDK SHALL omit a field, or send JSON null, when it has nothing to list.
+
+The flags service treats both fields as optional. A missing or null field means nothing is listed, and requests without them behave as before. Each array holds at most 1000 strings, counted with duplicates and counted per group type for the group field. A field of the wrong type, or an array longer than that, returns HTTP 400 with a message that names the field. Group type names that the project does not have are ignored. A key that the flags service is told is absent is absent for that evaluation even when the request also supplies a value for it in `person_properties` or `group_properties`, and even when the service would otherwise use a stored value or a value it adds itself, such as GeoIP `$geoip_*` properties, `$initial_*` properties copied from a non-initial key, the `$os` and `$os_name` alias, `$group_key`, and `distinct_id`. The flags service ignores a listed person key that carries its person-metadata prefix (`__posthog_person_metadata__`), so known absence never hides a persons-table field such as `created_at`. An SDK forwards such a key unchanged and does not strip it. Operator results follow the canonical operator inventory requirement. Known absence does not change static or realtime cohort membership, which the service reads from stored tables.
+
+An SDK SHALL NOT send a known-absence field that was not part of the caller's input. An SDK SHOULD validate the 1000-key limit before the request so the caller gets a local error instead of a failed fallback, and SHALL NOT silently truncate a list.
+
+#### Scenario: Remote fallback sends the listed person keys
+- **GIVEN** remote feature flag evaluation is enabled
+- **AND** a local flag is inconclusive for another reason
+- **WHEN** the flag is evaluated with person property key "plan" listed as known absent
+- **THEN** the `/flags` request body should include `person_property_keys_known_absent` equal to `["plan"]`
+
+#### Scenario: Remote fallback sends the listed group keys by group type
+- **GIVEN** remote feature flag evaluation is enabled
+- **AND** a local flag is inconclusive for another reason
+- **WHEN** the flag is evaluated with group property key "tier" listed as known absent for group type "organization"
+- **THEN** the `/flags` request body should include `group_property_keys_known_absent` equal to `{"organization": ["tier"]}`
+
+#### Scenario: Requests without a known-absence input omit the fields
+- **GIVEN** remote feature flag evaluation is enabled
+- **WHEN** a flag is evaluated with no known-absent keys
+- **THEN** each known-absence field in the `/flags` request body should be absent or null
 
 ### Requirement: Unrecognized property-filter operators degrade to inconclusive
 
@@ -327,7 +417,7 @@ The existing canonical stringification and safe numeric-ambiguity fallback rules
 
 Full Unicode lowercase SHALL reproduce Rust `str::to_lowercase`, including context-sensitive and multi-code-point mappings. Implementations MUST NOT substitute ASCII-only lowercase, Unicode casefold/equivalence, accent removal, locale-sensitive comparison, simple Unicode lowercase, or a generic case-insensitive collation whose results differ from Rust lowercase-then-compare.
 
-When the required property key is absent from caller-supplied local evaluation context, both operators SHALL remain inconclusive and eligible for remote fallback.
+When the required property key is absent from caller-supplied local evaluation context and is not listed as known absent, both operators SHALL remain inconclusive and eligible for remote fallback. A key listed as known absent is not missing context: `exact` SHALL NOT match and `is_not` SHALL match, as defined by the canonical operator inventory requirement.
 
 #### Scenario: A false-like filter uses aggregate truthiness
 
@@ -448,8 +538,8 @@ suffix check. Each `not_*` operator SHALL be the logical negation of its positiv
 present, supported property value. These operators MUST NOT use Unicode lowercase, Unicode
 casefold/equivalence, locale-sensitive comparison, or accent removal.
 
-When the required property key is absent from caller-supplied local evaluation context, these
-operators SHALL remain inconclusive and eligible for remote fallback.
+When the required property key is absent from caller-supplied local evaluation context and is not listed as known absent, these
+operators SHALL remain inconclusive and eligible for remote fallback. A key listed as known absent is not missing context: the positive operators SHALL NOT match and each `not_*` operator SHALL match, as defined by the canonical operator inventory requirement.
 
 #### Scenario: ASCII case variants match all positive search operators
 
@@ -475,7 +565,7 @@ operators SHALL remain inconclusive and eligible for remote fallback.
 
 The local evaluator SHALL implement `icontains_multi` and `not_icontains_multi` with an array condition. It SHALL stringify the supplied property and each condition member with the backend-compatible representation, lowercase only ASCII characters `A` through `Z`, and compare each member as a substring. `icontains_multi` SHALL match when ANY member matches. `not_icontains_multi` SHALL be the logical inverse for a present, supported property value.
 
-An empty condition array SHALL make `icontains_multi` false and `not_icontains_multi` true. When the required property key is absent from caller-supplied local evaluation context, both operators SHALL remain inconclusive and eligible for remote fallback.
+An empty condition array SHALL make `icontains_multi` false and `not_icontains_multi` true. When the required property key is absent from caller-supplied local evaluation context and is not listed as known absent, both operators SHALL remain inconclusive and eligible for remote fallback. A key listed as known absent is not missing context: `icontains_multi` SHALL NOT match and `not_icontains_multi` SHALL match, even when the condition array is empty.
 
 #### Scenario Outline: Multi-contains evaluates each condition value
 
@@ -498,7 +588,7 @@ After every filter in a group matches, the evaluator SHALL apply that group's `r
 
 For a matching multivariate condition, a condition-level `variant` SHALL be used only when it names one of the flag's defined variants. If the override is absent or invalid, the evaluator SHALL select a variant with the normal deterministic variant hash. A matching non-multivariate condition SHALL return `true`.
 
-The flag-level `early_exit` selector SHALL default to `false`. When it is `true`, the evaluator SHALL return `false` immediately, with no variant or payload, only when every filter in the current group matched but that group's rollout excluded the effective bucketing identifier. A property, cohort, or dependency mismatch SHALL continue to the next group and SHALL NOT trigger `early_exit`. A locally inconclusive group SHALL also not itself trigger `early_exit`; the evaluator SHALL continue so another independently evaluable group can match. If no later group matches and at least one group was inconclusive, the flag SHALL remain inconclusive even when other groups definitively do not match.
+The flag-level `early_exit` selector SHALL default to `false`. When it is `true`, `early_exit` SHALL trigger only when every filter in the current group matched but that group's rollout excluded the effective bucketing identifier. Triggering `early_exit` SHALL stop condition evaluation: no later group SHALL be evaluated. If no earlier group was inconclusive, the evaluator SHALL return `false`, with no variant or payload. If an earlier group was inconclusive, the flag SHALL remain inconclusive rather than return `false`, so remote evaluation stays eligible. A property, cohort, or dependency mismatch SHALL continue to the next group and SHALL NOT trigger `early_exit`. A locally inconclusive group SHALL also not itself trigger `early_exit`; the evaluator SHALL continue so another independently evaluable group can match. If no later group matches and at least one group was inconclusive, the flag SHALL remain inconclusive even when other groups definitively do not match.
 
 #### Scenario: The first matching condition wins without variant-priority sorting (@server)
 - **GIVEN** a multivariate flag has a first condition that matches person property "plan" equal to "pro" with no variant override
@@ -547,6 +637,18 @@ The flag-level `early_exit` selector SHALL default to `false`. When it is `true`
 - **THEN** the first condition should remain inconclusive and should not trigger `early_exit`
 - **AND** the local evaluation result should be true from the second condition
 
+#### Scenario: Early exit after an inconclusive condition stops evaluation and stays inconclusive (@server)
+- **GIVEN** a flag has `early_exit` enabled
+- **AND** its first condition requires person property "plan" equal to "pro" with rollout percentage `0.0`
+- **AND** its second condition matches person property "region" equal to "US" with rollout percentage `0.0`
+- **AND** its third condition is a catch-all with rollout percentage `100.0`
+- **WHEN** the flag is evaluated locally with person property "region" equal to "US" and no "plan" property
+- **THEN** the first condition should remain inconclusive
+- **AND** the second condition should trigger `early_exit`
+- **AND** the third condition should not be evaluated as a match
+- **AND** local evaluation should be inconclusive
+- **AND** remote evaluation should remain eligible
+
 #### Scenario: Inconclusive state is preserved when no later condition matches (@server)
 - **GIVEN** a flag's first condition cannot be resolved from the supplied local context
 - **AND** every later condition definitively does not match
@@ -574,7 +676,17 @@ A condition group MAY select its own aggregation with `aggregation_group_type_in
 
 Person conditions SHALL use person properties, and group conditions SHALL use properties for their selected group type. Cohort filters SHALL use person context, while flag-dependency filters SHALL use dependency results. All filters in the condition SHALL match before rollout is applied.
 
+A filter with property type `group` that omits `group_type_index` SHALL read the group type of the condition's effective aggregation, as the flags service does. That group type's properties and its known-absent keys SHALL apply to the filter. A filter that sets `group_type_index` SHALL read that group type, and the known-absent keys of another group type SHALL NOT apply to it.
+
+In a person-aggregated condition, a filter with property type `group` that omits `group_type_index` has no group type to read. The flags service matches it against no properties, so it reads every key as absent. The evaluator SHALL NOT match such a filter against person properties or the properties of any group, and SHALL make it inconclusive with the `unsupported_definition` cause, even when the key is listed as known absent. The flag falls back to remote evaluation, and the flags service decides the result.
+
 The condition's effective aggregation SHALL choose the identifier for its rollout and multivariate hashes. A person-aggregated condition SHALL use the flag's person bucketing identifier (`distinct_id` by default or the required device id for device-bucketed flags). A group-aggregated condition SHALL use the selected group key and SHALL NOT switch to device-id bucketing. Variant assignment after a match SHALL use the same effective aggregation as that matching condition.
+
+A condition whose effective aggregation is a group type with no usable key in the supplied groups SHALL NOT match, as the flags service skips it with the `NoGroupType` reason. A usable group key is a non-empty JSON string or a JSON number, as the flags service's `is_usable_group_key` defines it. An omitted group type, an empty string, JSON null, a boolean, an array, or an object SHALL count as no key. The evaluator SHALL check each condition against its own effective aggregation: a condition that sets `aggregation_group_type_index` uses that value (null means person), and a condition that omits it uses the flag-level aggregation. A skipped condition is a definitive non-match, not missing context, and the evaluator SHALL continue with the remaining conditions, so a person-aggregated condition still evaluates when the flag-level group has no usable key. The evaluator SHALL NOT resolve a flag as `false` from its flag-level aggregation alone. A flag SHALL resolve as `false` locally without remote fallback only when no condition matches and none is inconclusive. This applies the same way whether the flag is evaluated directly or as a dependency. A usable group key supplied without the group properties a condition needs is not a missing key: that case SHALL follow the inconclusive rules below.
+
+A holdout is checked before the conditions and uses the flag-level bucketing identity. When a flag has a complete holdout whose clamped `exclusion_percentage` is above 0, and its flag-level aggregation is a group type with no usable key in the supplied groups, the evaluator SHALL report the flag inconclusive with the `missing_context` cause. Remote fallback SHALL remain eligible, and local-only evaluation SHALL leave the flag unresolved. The flags service hashes an empty identifier for that holdout and may return `holdout-<id>`, so a local `false` could disagree with it. The evaluator SHALL NOT compute a holdout hash for an unusable key. A flag without a holdout, with an exclusion percentage of 0, or with a usable flag-level group key SHALL be evaluated as described above.
+
+A `group` filter whose `group_type_index` differs from the condition's effective aggregation, including any `group` filter with an index in a person-aggregated condition, SHALL read the properties and known-absent keys of the group type that index names, as the flags service does. When the group type mapping has no entry for that index, the filter has no properties to read. If the request has group context, the filter SHALL NOT match. Without group context, the filter SHALL read an empty property map, so every key is absent: `is_not_set` and the named negative operators match and every other operator doesn't, as in the known-absent table, without remote fallback. When the index is mapped but the supplied groups have no usable key for that group type, the filter SHALL read the supplied properties for that group type, or none, as complete, so a key missing from them is absent and resolves by the known-absent table. When the group type has a usable key, a key that is neither supplied nor listed stays inconclusive, as for any group filter. Group context means a usable key in the supplied groups, or a supplied group property other than a `$group_key` whose value is not a usable key. The flags service adds each supplied group key to the group's properties as `$group_key`, so an SDK that injects `$group_key` SHALL ignore an injected value that is not a usable key when it decides group context.
 
 If context required by one condition cannot be resolved locally, the evaluator SHALL apply the existing inconclusive/remote-fallback rules for that condition without preventing another independently evaluable condition from matching.
 
@@ -591,6 +703,37 @@ If context required by one condition cannot be resolved locally, the evaluator S
 - **AND** the condition requires person property "plan" equal to "pro"
 - **WHEN** the flag is evaluated locally with person property "plan" equal to "pro"
 - **THEN** the condition should match using person context and person bucketing
+
+#### Scenario: A person condition matches without the flag-level group key (@server)
+- **GIVEN** flag "company-mixed" has flag-level aggregation for group type "company"
+- **AND** its only condition sets `aggregation_group_type_index` to null and requires person property "plan" equal to "pro"
+- **AND** person-aggregated flag "person-child" requires "company-mixed" to evaluate to true
+- **WHEN** "company-mixed" is evaluated locally with person property "plan" equal to "pro" and without a "company" group
+- **THEN** the local evaluation result should be true
+- **AND** remote evaluation should not be required
+- **WHEN** "person-child" is evaluated locally with the same inputs
+- **THEN** "company-mixed" should evaluate to true
+- **AND** the local evaluation result for "person-child" should be true
+- **AND** remote evaluation should not be required
+
+#### Scenario: A holdout without a usable flag-level group key is inconclusive (@server)
+- **GIVEN** a group flag "company-beta" for group type "company" would return true with a usable group key
+- **AND** it has holdout id 727 with exclusion percentage 50
+- **WHEN** "company-beta" is evaluated locally without a "company" group
+- **THEN** local evaluation should be inconclusive
+- **AND** the unresolved reason should be `missing_context`
+- **AND** remote evaluation should remain eligible
+
+#### Scenario Outline: A holdout that needs no group key leaves a group flag unchanged (@server)
+- **GIVEN** a group flag "company-beta" for group type "company" would return true with a usable group key
+- **AND** it has holdout id 727 with exclusion percentage <percentage>
+- **WHEN** "company-beta" is evaluated locally with group "company" set to <key>
+- **THEN** the local evaluation result should be <result>
+- **AND** remote evaluation should not be required
+
+  | percentage | key | result | note |
+  | 0 | an empty string | false | a 0% holdout needs no key, and the only condition is skipped |
+  | 50 | the string "acme" | true | the holdout hash for "acme" is about 0.9269703562845474, above 0.5 |
 
 #### Scenario: The matching condition selects the multivariate hash identity (@server)
 - **GIVEN** a multivariate flag has a group-aggregated condition followed by a person-aggregated condition
@@ -609,6 +752,76 @@ If context required by one condition cannot be resolved locally, the evaluator S
 - **THEN** the group condition should determine the local evaluation result
 - **AND** the person condition should not fall back to hashing the distinct id
 
+#### Scenario: A group filter without a group type index reads the condition's group type (@server)
+- **GIVEN** a flag has flag-level aggregation for group type "organization"
+- **AND** its condition has a group property filter on "tier" that omits `group_type_index`
+- **WHEN** the flag is evaluated locally for organization "acme" with group property "tier" set to "enterprise" and group property key "tier" listed as known absent for group type "organization"
+- **THEN** the filter should treat "tier" as known absent for group type "organization"
+- **AND** an `exact` "enterprise" filter should not match
+- **AND** an `is_not_set` filter should match
+- **AND** remote evaluation should not be required
+
+#### Scenario: An index-less group filter follows the condition's aggregation over the flag's (@server)
+- **GIVEN** a flag has flag-level aggregation for group type "project"
+- **AND** its condition sets `aggregation_group_type_index` to group type "organization"
+- **AND** the condition has a group property filter on "tier" that omits `group_type_index`
+- **WHEN** the flag is evaluated locally for project "web" and organization "acme", both with group property "tier" set to "enterprise", and with group property key "tier" listed as known absent for group type "organization" only
+- **THEN** the filter should treat "tier" as known absent for group type "organization"
+- **AND** an `exact` "enterprise" filter should not match
+- **AND** an `is_not_set` filter should match
+- **AND** remote evaluation should not be required
+
+#### Scenario: An index-less group filter in a person condition is inconclusive (@server)
+- **GIVEN** a person-aggregated flag has a condition with a group property filter on "tier" that omits `group_type_index`
+- **WHEN** the flag is evaluated locally for organization "acme" with person property "tier" and group property "tier" both set to "enterprise"
+- **THEN** local evaluation should be inconclusive
+- **AND** the unresolved reason should be `unsupported_definition`
+- **AND** the filter should not match against the person property or the organization property
+- **AND** remote evaluation should remain eligible
+
+#### Scenario: Known-absent keys do not resolve an index-less group filter in a person condition (@server)
+- **GIVEN** a person-aggregated flag has a condition with a group property filter on "tier" that omits `group_type_index`
+- **WHEN** the flag is evaluated locally for organization "acme" with person property key "tier" and group property key "tier" for group type "organization" listed as known absent
+- **THEN** local evaluation should be inconclusive
+- **AND** the unresolved reason should be `unsupported_definition`
+- **AND** an `is_not_set` filter should not match locally
+- **AND** remote evaluation should remain eligible
+
+#### Scenario Outline: A group filter of another group type reads that group type (@server)
+- **GIVEN** a flag has flag-level aggregation for group type "organization"
+- **AND** its condition has a group property filter on "tier" with `group_type_index` set to group type "project" and operator <operator>
+- **WHEN** the flag is evaluated locally for organization "acme" with organization property "tier" set to "enterprise" and <project-context>
+- **THEN** the local evaluation result should be <result>
+- **AND** remote evaluation should not be required
+
+  | operator | project-context | result |
+  | `is_not_set` | project "web" with group property key "tier" listed as known absent for group type "project" | true |
+  | `exact` "pro" | project "web" with group property "tier" set to "pro" | true |
+  | `is_not_set` | no project group key | true |
+  | `exact` "enterprise" | no project group key | false |
+  | `exact` "pro" | project group property "tier" set to "pro" and no project group key | true |
+
+#### Scenario: A group filter of another group type with a group key and no properties is inconclusive (@server)
+- **GIVEN** a flag has flag-level aggregation for group type "organization"
+- **AND** its condition has a group property filter on "tier" with `group_type_index` set to group type "project" and operator `is_not_set`
+- **WHEN** the flag is evaluated locally for organization "acme" and project "web" without project properties or a project listing
+- **THEN** local evaluation should be inconclusive
+- **AND** the unresolved reason should be `missing_context`
+- **AND** remote evaluation should remain eligible
+
+#### Scenario Outline: A group filter with an unmapped group type index (@server)
+- **GIVEN** a person-aggregated flag has a condition with a group property filter on "tier" whose `group_type_index` has no entry in the group type mapping, and operator <operator>
+- **WHEN** the flag is evaluated locally <group-context>
+- **THEN** the local evaluation result should be <result>
+- **AND** remote evaluation should not be required
+
+  | operator | group-context | result |
+  | `is_not_set` | for organization "acme" | false |
+  | `is_not_set` | without groups or group properties | true |
+  | `exact` "enterprise" | without groups or group properties | false |
+  | `is_not_set` | with organization property "tier" set to "enterprise" and no group keys | false |
+  | `is_not_set` | with an empty-string organization group key and no group properties | true |
+
 #### Scenario: A device-bucketed person flag without a device id is inconclusive (@server)
 - **GIVEN** a device-bucketed flag has only person-aggregated conditions
 - **WHEN** the flag is evaluated locally without a device id
@@ -622,6 +835,8 @@ A condition filter with property type `flag` SHALL use the `flag_evaluates_to` o
 Dependency filters SHALL be ANDed with every other filter in their condition. A dependency filter's `key` SHALL identify the referenced feature-flag key.
 
 A missing definition, unresolved dependency, or cycle SHALL make the dependent flag locally inconclusive and eligible for remote fallback. An inactive or filtered referenced definition remains resolvable as boolean `false`: a dependency expecting `false` matches definitively, while one expecting `true` definitively does not match.
+
+The evaluator SHALL evaluate a referenced flag as if it were evaluated directly with the same inputs: the same distinct id, groups, person properties, group properties, and known-absent keys. The referenced flag SHALL use its own aggregation, so its conditions read the property context and bucketing identifier that its definition selects, not those of the condition that references it. The dependency filter SHALL compare only that evaluated value. The flags service does the same: it evaluates flags in dependency order, each with the full request context, and a dependency filter reads the stored result.
 
 #### Scenario: Flag dependency filters compare evaluated values (@server)
 - **GIVEN** flag "banner" has a `flag_evaluates_to` condition referencing flag "checkout"
@@ -643,6 +858,30 @@ A missing definition, unresolved dependency, or cycle SHALL make the dependent f
 - **WHEN** "banner" is evaluated locally
 - **THEN** local evaluation should be inconclusive for "banner"
 - **AND** remote evaluation should remain eligible
+
+#### Scenario: A dependency is evaluated with its own aggregation (@server)
+- **GIVEN** flag "org-parent" has flag-level aggregation for group type "organization" and requires group property "region" equal to "us"
+- **AND** person-aggregated flag "person-child" requires "org-parent" to evaluate to true
+- **WHEN** "person-child" is evaluated locally for organization "acme" with person property "region" set to "us" and group property "region" set to "eu"
+- **THEN** "org-parent" should evaluate to false from the organization properties
+- **AND** the local evaluation result for "person-child" should be false
+- **AND** remote evaluation should not be required
+
+#### Scenario: A dependency on a matching group flag reads the group's properties (@server)
+- **GIVEN** flag "org-parent" has flag-level aggregation for group type "organization" and requires group property "region" equal to "us"
+- **AND** person-aggregated flag "person-child" requires "org-parent" to evaluate to true
+- **WHEN** "person-child" is evaluated locally for organization "acme" with person property "region" set to "eu" and group property "region" set to "us"
+- **THEN** "org-parent" should evaluate to true from the organization properties
+- **AND** the local evaluation result for "person-child" should be true
+- **AND** remote evaluation should not be required
+
+#### Scenario: A dependency whose only condition needs a missing group key resolves as false (@server)
+- **GIVEN** flag "org-parent" has flag-level aggregation for group type "organization" and requires group property "tier" with operator `is_not_set`
+- **AND** person-aggregated flag "person-child" requires "org-parent" to evaluate to true
+- **WHEN** "person-child" is evaluated locally without an "organization" group and with group property key "tier" listed as known absent for group type "organization"
+- **THEN** "org-parent" should evaluate to false
+- **AND** the local evaluation result for "person-child" should be false
+- **AND** remote evaluation should not be required
 
 #### Scenario: An inactive dependency resolves as false (@server)
 - **GIVEN** inactive flag `A` is retained as a dependency of active flags `B` and `C`
@@ -671,9 +910,27 @@ The canonical operator inventory SHALL be scoped as follows:
 
 The existing presence-operator requirement SHALL govern `is_set` and `is_not_set`, and the existing dependency-filter requirement SHALL govern `flag_evaluates_to`.
 
-Because caller-supplied local property maps are partial context, an absent required property key SHALL make that criterion inconclusive for every ordinary property operator, including named negative operators. A value-requiring operator whose condition value is omitted SHALL be inconclusive. An operator that is unknown or invalid for the criterion type SHALL be inconclusive for only the affected flag.
+Because caller-supplied local property maps are partial context, an absent required property key that is not listed as known absent SHALL make that criterion inconclusive for every ordinary property operator, including named negative operators. A value-requiring operator whose condition value is omitted SHALL be inconclusive. An operator that is unknown or invalid for the criterion type SHALL be inconclusive for only the affected flag.
 
-When both operands are available but the property value cannot be interpreted by the selected operator, the criterion SHALL be a definitive no-match. A malformed condition value SHALL be inconclusive unless an operator-family requirement explicitly defines a safe result. A named negative operator SHALL negate only a valid comparison; it MUST NOT convert an invalid pattern, invalid numeric/date/version operand, or inconclusive criterion into a match. Implementations MUST NOT expose parser or matcher exceptions to application code.
+A required property key listed as known absent is not missing context. The evaluator SHALL NOT parse, compile, or validate a present condition value for a known-absent key, so an invalid pattern or a malformed numeric, date, or version operand does not change the result. This matches the flags service, which removes a listed key before matching and decides each operator from its missing-value branch before it reads the condition value. Except for the two cases after the table, the criterion SHALL be definitive, without remote fallback, and SHALL use these results:
+
+| Operator | Result for a known-absent key |
+| --- | --- |
+| `is_not_set` | match |
+| `is_not`, `not_icontains`, `not_starts_with`, `not_ends_with`, `not_icontains_multi`, `not_regex`, `not_between` | match |
+| `is_set` | no match |
+| every other operator, including `exact`, `icontains`, `icontains_multi`, `starts_with`, `ends_with`, `regex`, `gt`, `gte`, `lt`, `lte`, `between`, all `semver_*` operators including `semver_neq`, and the `is_date_*` operators | no match |
+
+Two cases SHALL stay inconclusive even for a known-absent key:
+
+- A value-requiring operator whose condition value is omitted or JSON null. The flags service reads a null condition value as omitted and returns no match. The spec keeps an omitted condition value inconclusive for a present key too, so the flag falls back to remote evaluation, which returns that result.
+- A `between` or `not_between` criterion with a malformed range. The flags service validates the range before its missing-value branch, so it doesn't resolve the criterion from the key's absence either.
+
+Known absence SHALL NOT change cohort membership read from stored static or realtime cohorts, SHALL NOT affect holdouts, which read no properties, and SHALL apply to a flag dependency because the dependency evaluates with the same listing. A dynamic-cohort property leaf SHALL use the table above before applying its `negation`.
+
+The known-absent table SHALL apply only to an operator the SDK implements locally. An inventory operator that the SDK does not implement locally SHALL make the flag inconclusive with the `unsupported_definition` cause, even when the key is listed as known absent. The SDK SHALL check operator support before it applies the table, so the flag falls back to remote evaluation and the flags service decides the result.
+
+When both operands are available but the property value cannot be interpreted by the selected operator, the criterion SHALL be a definitive no-match. The one exception is `not_between`, which matches a property value that does not convert to a number, as the numeric criteria requirement defines. A malformed condition value SHALL be inconclusive unless an operator-family requirement explicitly defines a safe result. Apart from that `not_between` exception and the known-absent table above, a named negative operator SHALL negate only a valid comparison; it MUST NOT convert an invalid pattern, invalid numeric/date/version operand, or inconclusive criterion into a match. Implementations MUST NOT expose parser or matcher exceptions to application code.
 
 #### Scenario Outline: Omitted and null operators default to exact (@server)
 - **GIVEN** a local condition uses <operator-state> for its property operator
@@ -694,18 +951,53 @@ When both operands are available but the property value cannot be interpreted by
   | `exact` | `"pro"` | the required key omitted | inconclusive |
   | `is_not` | `"pro"` | the required key omitted | inconclusive |
   | `is_not_set` | omitted | the required key omitted from partial local context | inconclusive |
+  | `exact` | `"pro"` | the required key listed as known absent | false |
+  | `is_not` | `"pro"` | the required key listed as known absent | true |
+  | `not_icontains` | `"pro"` | the required key listed as known absent | true |
+  | `icontains` | `"pro"` | the required key listed as known absent | false |
+  | `gt` | `"10"` | the required key listed as known absent | false |
+  | `semver_neq` | `"1.2.3"` | the required key listed as known absent | false |
+  | `is_date_before` | `"2025-01-01T10:00:00Z"` | the required key listed as known absent | false |
+  | `not_regex` | `"["` | the required key listed as known absent | true |
+  | `regex` | `"["` | the required key listed as known absent | false |
+  | `gt` | `"not-a-number"` | the required key listed as known absent | false |
+  | `semver_gt` | `"not-a-version"` | the required key listed as known absent | false |
+  | `is_date_after` | `"not-a-date"` | the required key listed as known absent | false |
+  | `is_not` | omitted | the required key listed as known absent | inconclusive |
+  | `is_not` | JSON null | the required key listed as known absent | inconclusive |
+  | `not_between` | `[10]` | the required key listed as known absent | inconclusive |
   | `exact` | omitted | property value `"pro"` present | inconclusive |
   | `future_operator` | `"pro"` | property value `"pro"` present | inconclusive |
   | `gt` | `"10"` | property value `"not-a-number"` present | false |
   | `gt` | `"not-a-number"` | property value `10` present | inconclusive |
 
+#### Scenario: An operator the SDK does not implement falls back before known absence (@server)
+- **GIVEN** a local condition has operator `not_between` and condition value `[1, 2]`
+- **AND** the SDK does not implement `not_between` locally
+- **WHEN** it is evaluated with the required key listed as known absent
+- **THEN** the flag should remain unresolved with reason `unsupported_definition`
+- **AND** the criterion should not resolve from the known-absent table
+
 ### Requirement: Regular-expression criteria perform safe case-sensitive search
 
 For `regex` and `not_regex`, the condition SHALL be a string pattern. The evaluator SHALL stringify the supplied property using the compact JSON rules defined for equality. Matching SHALL be case-sensitive unless the pattern enables case-insensitive behavior, and SHALL search the input without adding implicit anchors. An empty pattern therefore matches every present property value. `not_regex` SHALL negate only a successfully compiled and executed search result.
 
-A syntactically invalid pattern SHALL produce a definitive no-match for both `regex` and `not_regex`. Syntax unsupported by an SDK's regex engine, or a regex execution failure, SHALL be inconclusive for that flag and MUST NOT become a match through `not_regex` or cohort negation. Regex matching MUST NOT throw into application code.
+An unescaped `^` SHALL anchor at the start of the whole input and an unescaped `$` SHALL anchor at its end, unless the pattern itself enables multiline behavior. A trailing line feed SHALL NOT be exempt from the end anchor: `^foo$` SHALL NOT match `"foo\n"`. An SDK whose regex engine applies a different default SHALL translate the anchor or defer the criterion rather than return the engine's divergent result.
+
+A syntactically invalid pattern SHALL produce a definitive no-match for both `regex` and `not_regex`. Syntax unsupported by an SDK's regex engine, or a regex execution failure, SHALL be inconclusive for that flag and MUST NOT become a match through `not_regex` or cohort negation. Regex matching MUST NOT throw into application code. Where an SDK's engine classifies a construct as valid that the flags service rejects, or the reverse, the SDK SHALL defer the criterion instead of returning the definitive no-match.
+
+Local regex matching SHALL be limited to a portable subset on which the SDK's regex engine agrees with the flags service. When the pattern or the stringified input falls outside that subset, the criterion SHALL be inconclusive **even when the local engine would return a definitive result**, and the SDK SHALL use remote evaluation where remote fallback is permitted. Divergence classes that SHALL fall outside the subset include:
+
+- non-ASCII patterns, or non-ASCII inputs matched by shorthand classes such as `\d`, `\w`, and `\s` or by Unicode property escapes such as `\p{L}`, whose membership differs between engines;
+- word boundaries `\b` and `\B` outside a character class, which can exhaust the service's bounded backtracking budget on short inputs — `[\b]` as a backspace literal stays in the subset;
+- quantified assertions, nested or orphan-group quantification, and oversized repeat counts, whose evaluation can exceed the service's step budget or the SDK's own resource limits;
+- constructs only one engine compiles, such as lookarounds, backreferences, class set operations, and engine-specific boundary escapes.
+
+A deferral under this requirement carries the same guarantees as an unsupported-syntax deferral: it MUST NOT become a match through `not_regex` or cohort negation, and local-only evaluation SHALL remain unresolved rather than substituting a guessed boolean. The subset is deliberately conservative — patterns and inputs that would in fact have agreed MAY still defer, at the cost of more remote flag requests and more unresolved local-only results. SDKs SHALL NOT trade that cost for a locally computed boolean that the service would contradict. These rules are a portability contract, not a claim of complete equivalence across every Unicode version, compiler limit, or resource budget.
 
 Portable acceptance vectors SHALL use syntax shared by the target SDK engines. Engine-specific constructs require remote fallback when the SDK cannot evaluate them.
+
+These pattern rules, including the portable-subset deferral, apply only when the property key is present. For a key listed as known absent, `regex` SHALL be a definitive no-match and `not_regex` SHALL be a definitive match, and the evaluator SHALL NOT compile the pattern, so an invalid, unsupported, engine-specific, or engine-divergent pattern does not change the result, as the canonical operator inventory requirement defines.
 
 #### Scenario Outline: Regex criteria search safely without implicit flags or anchors (@server)
 - **GIVEN** a local property condition with operator <operator> and pattern <pattern>
@@ -722,6 +1014,8 @@ Portable acceptance vectors SHALL use syntax shared by the target SDK engines. E
   | `regex` | `""` | `"admin@example.com"` | true |
   | `not_regex` | `""` | `"admin@example.com"` | false |
   | `regex` | `"\\[1,2\\]"` | `[1,2]` | true |
+  | `regex` | `"^foo$"` | `"foo\n"` | false |
+  | `not_regex` | `"^foo$"` | `"foo\n"` | true |
 
 #### Scenario: Unsupported regex execution is inconclusive (@server)
 - **GIVEN** a pattern uses syntax unsupported by the SDK regex engine
@@ -729,15 +1023,44 @@ Portable acceptance vectors SHALL use syntax shared by the target SDK engines. E
 - **THEN** local evaluation should be inconclusive for that flag
 - **AND** neither a negative operator nor cohort negation should turn the failure into a match
 
+#### Scenario Outline: Engine-divergent regex evaluation defers to the service (@server)
+- **GIVEN** a local property condition with operator <operator> and pattern <pattern>
+- **WHEN** it is evaluated against supplied property value <property>
+- **THEN** local evaluation should be inconclusive for that flag
+- **AND** the SDK should request remote evaluation when remote fallback is permitted
+- **AND** local-only evaluation should remain unresolved rather than returning a definitive result
+- **AND** neither a negative operator nor cohort negation should turn the deferral into a match
+
+  | operator | pattern | property |
+  | `regex` | `"^\\d+$"` | `"١٢٣"` |
+  | `not_regex` | `"^\\d+$"` | `"١٢٣"` |
+  | `regex` | `"^\\p{L}+$"` | `"café"` |
+  | `regex` | `"^a\\b$"` | `"a"` |
+  | `regex` | `"^(a+)+$"` | `"aaaaaaaaaaaaaaaaaaaaaaaaaaa\n"` |
+
+#### Scenario: Portable ASCII regex criteria stay local (@server)
+- **GIVEN** a local property condition with operator `regex` and pattern `"example\\.com"`
+- **WHEN** it is evaluated against supplied property value `"admin@example.com"`
+- **THEN** the criterion match result should be true
+- **AND** no remote flag evaluation request should be sent
+
+#### Scenario: A known-absent key resolves regex criteria without compiling the pattern (@server)
+- **GIVEN** a local condition uses pattern syntax unsupported by the SDK regex engine
+- **WHEN** it is evaluated with the required key listed as known absent
+- **THEN** `regex` should not match and `not_regex` should match
+- **AND** the SDK should not require remote fallback
+
 ### Requirement: Numeric criteria use complete finite binary64 comparisons
 
 For `gt`, `gte`, `lt`, and `lte`, the condition SHALL be a string matching the complete decimal grammar `[+-]?(digits[.digits*]?|.digits+)([eE][+-]?digits+)?`, where `digits` means one or more ASCII decimal digits and `digits*` means zero or more. The supplied property MAY be a JSON number or a string matching the same grammar. The evaluator SHALL convert both operands to finite IEEE-754 binary64 values and compare them in `property operator condition` order. No whitespace is trimmed. Partial parses such as `"10px"`, padded strings such as `" 10 "`, non-finite values, null, booleans, arrays, and objects SHALL NOT be accepted. The evaluator MUST NOT fall back to lexicographic or arbitrary-precision decimal comparison.
 
 The legacy wire alias `min` SHALL behave as `gte`, and `max` SHALL behave as `lte`.
 
-A present property that cannot be converted to a finite number SHALL be a definitive no-match. An invalid condition number SHALL be inconclusive. Binary64 rounding is observable for values that cannot be represented exactly.
+For these four operators, a present property that cannot be converted to a finite number SHALL be a definitive no-match. An invalid condition number SHALL be inconclusive. For a key listed as known absent, these four operators SHALL be a definitive no-match, and the evaluator SHALL NOT parse the condition number, so an invalid condition number does not change the result, as the canonical operator inventory requirement defines. Binary64 rounding is observable for values that cannot be represented exactly.
 
-For dynamic-cohort property leaves, `between` SHALL accept exactly two finite numeric or numeric-string bounds `[low, high]`, require `low <= high`, and match inclusively at both bounds. `not_between` SHALL negate only a valid inclusive range comparison. Missing, nonnumeric, non-finite, reversed, or malformed ranges SHALL NOT match either range operator; a malformed condition range SHALL be inconclusive before applying any cohort leaf `negation`.
+For dynamic-cohort property leaves, `between` SHALL accept exactly two numeric or numeric-string bounds `[low, high]`, require `low <= high`, and match inclusively at both bounds. A bound MAY be infinite, such as `"-inf"` or `"inf"`. A condition value that is not a two-element array, or that has a nonnumeric bound, a NaN bound, or `low > high`, is a malformed range. A malformed condition range SHALL be inconclusive before applying any cohort leaf `negation`, even when the key is listed as known absent.
+
+The range operators follow HogQL, which reads a property value that does not convert to a number as NULL. For these operators, a property string converts to a number when it matches the decimal grammar of the numeric ordering operators or is `inf`, `infinity`, or `nan` in any letter case with an optional sign. A supplied property that is null, a boolean, an array, an object, or a string that does not convert SHALL NOT match `between` and SHALL match `not_between`. A property that converts to NaN SHALL match neither operator. A property that converts to positive or negative infinity SHALL compare as that infinity. An absent property key follows the missing-context rule of the operator inventory: it is inconclusive unless the key is listed as known absent.
 
 #### Scenario Outline: Numeric ordering uses complete finite binary64 semantics (@server)
 - **GIVEN** a local property condition with operator <operator> and condition value <condition>
@@ -767,13 +1090,17 @@ For dynamic-cohort property leaves, `between` SHALL accept exactly two finite nu
   | `between` | `["10", "20"]` | `20` | true |
   | `between` | `[10, 20]` | `21` | false |
   | `not_between` | `[10, 20]` | `21` | true |
-  | `not_between` | `[10, 20]` | `"not-a-number"` | false |
+  | `between` | `[10, 20]` | `"not-a-number"` | false |
+  | `not_between` | `[10, 20]` | `"not-a-number"` | true |
+  | `not_between` | `[10, 20]` | `null` | true |
+  | `between` | `[10, 20]` | `"NaN"` | false |
   | `not_between` | `[10, 20]` | `"NaN"` | false |
   | `between` | `[10, 20]` | `"inf"` | false |
-  | `not_between` | `[10, 20]` | `"inf"` | false |
+  | `not_between` | `[10, 20]` | `"inf"` | true |
+  | `between` | `["-inf", "inf"]` | `0` | true |
   | `between` | `[20, 10]` | `15` | inconclusive |
   | `not_between` | `[10]` | `15` | inconclusive |
-  | `between` | `["-inf", "inf"]` | `0` | inconclusive |
+  | `between` | `["NaN", 20]` | `15` | inconclusive |
 
 #### Scenario: Cohort negation does not invert a malformed range (@server)
 - **GIVEN** a dynamic cohort leaf has condition `between [1,2,3]`
@@ -794,7 +1121,7 @@ A relative condition SHALL consist of an optional leading `-`, an integer from `
 
 On a fall-back overlap, the evaluator SHALL choose the earlier of the two matching instants. If subtraction or naive parsing lands in a spring-forward gap, the criterion SHALL be inconclusive. Month and year lookbacks SHALL subtract one unit at a time, preserving the current local time and clamping after every step. Consequently, a two-month lookback from March 31 can retain February's clamped day in January. Acceptance tests SHALL inject both a fixed clock and an effective timezone.
 
-A present property that is outside the accepted grammar SHALL be a definitive no-match. An omitted, non-string, invalid, or locally uninterpretable condition SHALL be inconclusive.
+A present property that is outside the accepted grammar SHALL be a definitive no-match. An omitted, non-string, invalid, or locally uninterpretable condition SHALL be inconclusive. For a key listed as known absent, the date operators SHALL be a definitive no-match, and the evaluator SHALL NOT parse a present condition, so an invalid or locally uninterpretable condition does not change the result, as the canonical operator inventory requirement defines.
 
 #### Scenario Outline: Date criteria normalize offsets and preserve strict boundaries (@server)
 - **GIVEN** the local evaluator clock is fixed at `2025-01-08T00:00:00Z`
@@ -854,7 +1181,7 @@ Core components SHALL be unsigned 64-bit integers. More than three core componen
 
 For `semver_tilde` and `semver_caret`, the evaluator SHALL normalize and pad the condition to a complete version before applying the corresponding range. Consequently `~1` behaves as `~1.0.0`, and `^0` behaves as `^0.0.0`. For `semver_wildcard`, it SHALL strip leading zeros from numeric components without padding and accept `*`, `x`, or `X` as wildcard tokens. Supported spellings include `*`, `x`, `X`, `1.*`, `1.*.*`, and `1.2.*`; an interior wildcard such as `1.*.3` is invalid. A condition without a wildcard token, such as `1.2`, uses caret semantics.
 
-A prerelease property SHALL satisfy a range only when the range contains a prerelease comparator with the same major, minor, and patch tuple. An invalid property version SHALL be a definitive no-match for every semantic-version operator, including `semver_neq`; an omitted or invalid condition version or range SHALL be inconclusive.
+A prerelease property SHALL satisfy a range only when the range contains a prerelease comparator with the same major, minor, and patch tuple. An invalid property version SHALL be a definitive no-match for every semantic-version operator, including `semver_neq`; an omitted or invalid condition version or range SHALL be inconclusive. For a key listed as known absent, every semantic-version operator SHALL be a definitive no-match, and the evaluator SHALL NOT parse a present condition version or range, so an invalid one does not change the result, as the canonical operator inventory requirement defines.
 
 #### Scenario Outline: Direct semantic-version comparison uses normalized total ordering (@server)
 - **GIVEN** a local property condition with operator <operator> and condition value <condition>
@@ -1053,6 +1380,8 @@ The hash SHALL be computed from the UTF-8 bytes of `holdout-<bucketing_value>` w
 
 Holdouts SHALL use the flag-level bucketing identity: the person bucketing identifier (distinct id by default, or the required device id for device-bucketed flags), or the group key for flag-level group aggregation. Per-condition aggregation SHALL NOT change holdout membership. Missing required identity SHALL follow existing inconclusive/fallback rules rather than substituting an unrelated identity.
 
+When a holdout needs a missing identity, the release conditions it skips SHALL NOT contribute causes that depend on the call, as for conditions skipped by the feature enrollment check. The flag SHALL report `missing_context`, unless a cause from the flag's own definition outranks it under the reason precedence (`experience_continuity`, `unsupported_definition`). The flag's own definition includes static causes in the skipped conditions that the evaluator finds without evaluating any filter, dependency, or cohort membership: an unsupported filter type or operator, a malformed target, or a dependency or cohort with no loaded definition. These SHALL still count. Causes that depend on the call, such as `unresolved_dependency` from a dependency or `missing_context` from a missing property, SHALL NOT count. The evaluator SHALL NOT evaluate the skipped conditions, or the flags they depend on, to find a reason. A 0% holdout needs no identity, so its release conditions are evaluated and contribute causes as usual.
+
 #### Scenario: Partial membership matches the server rather than the dot-separated hash (@server)
 - **GIVEN** an active flag has holdout id 727 with exclusion percentage 20 and otherwise selects "control"
 - **WHEN** it is evaluated with person bucketing value "user-1"
@@ -1083,13 +1412,28 @@ Holdouts SHALL use the flag-level bucketing identity: the person bucketing ident
 - **WHEN** the flag is evaluated locally
 - **THEN** the result should be "holdout-727" using the device id
 
+#### Scenario: Skipped release conditions don't contribute causes to a holdout without its identity (@server)
+- **GIVEN** an active device-bucketed person flag "checkout" has holdout id 727 with exclusion percentage 20
+- **AND** its only release condition requires flag "parent" to evaluate to true
+- **AND** flag "parent" can't be resolved locally
+- **WHEN** "checkout" is evaluated locally without a device id
+- **THEN** local evaluation should be inconclusive
+- **AND** the unresolved reason should be `missing_context`
+- **AND** remote evaluation should remain eligible
+- **WHEN** the holdout's exclusion percentage is 0 instead
+- **THEN** the unresolved reason should be `unresolved_dependency`
+- **WHEN** the release condition instead uses an operator the SDK does not recognize, with the holdout at 20
+- **THEN** the unresolved reason should be `unsupported_definition`
+
 ### Requirement: Group keys are rendered for bucketing like the flags service
 
 A group key reaches the evaluator through an untyped map, so it is not necessarily a string. Before using the selected group key as a bucketing identifier, the evaluator SHALL render it with the same canonical representation the flags service uses for `hashed_identifier`: a JSON string contributes its unquoted contents, and a JSON number contributes its canonical JSON encoding, the same bytes the SDK would send to `/flags` for that key. A numeric group key SHALL therefore bucket identically whether the flag is evaluated locally or remotely. Where the host runtime collapses distinct numeric kinds, the limitation already described by the backend-compatible property-filter stringification requirement applies unchanged.
 
-A group key of any other type SHALL be treated as unresolved context for the conditions that depend on it: the evaluator SHALL return inconclusive for those conditions and remote evaluation SHALL remain eligible when enabled. The evaluator SHALL NOT render such a key with a host-specific spelling, because those spellings do not agree with the service across languages.
+An empty string and a group key of any other type, such as JSON null, a boolean, an array, or an object, are not usable group keys. The evaluator SHALL treat the group as not supplied, as the per-condition aggregation requirement defines: a condition whose effective aggregation is that group type SHALL NOT match, the remaining conditions still evaluate, and a flag with a holdout that needs the key is inconclusive. The evaluator SHALL NOT render such a key with a host-specific spelling or use it as a bucketing identifier.
 
-An unrenderable group key SHALL NOT crash, panic, or raise out of any caller-facing surface that evaluates flags locally, including single-flag and bulk evaluation and a capture call that evaluates flags as a side effect. It SHALL NOT cause the affected condition to be skipped as a non-match, which would answer the flag locally without a fallback.
+Scenarios that pass a JSON null, a boolean, an array, or an object as a group key are labeled `@json_group_keys_capable`. They apply only to an SDK whose API can pass such a value as a group key.
+
+An unusable group key SHALL NOT crash, panic, or raise out of any caller-facing surface that evaluates flags locally, including single-flag and bulk evaluation and a capture call that evaluates flags as a side effect.
 
 #### Scenario: A numeric group key buckets like its decimal form (@server)
 - **GIVEN** a group-aggregated flag with a partial rollout percentage
@@ -1104,10 +1448,302 @@ An unrenderable group key SHALL NOT crash, panic, or raise out of any caller-fac
 - **WHEN** an event is captured with feature flag evaluation enabled
 - **THEN** the capture should complete without raising
 
-#### Scenario: An unsupported group key type is inconclusive (@server)
-- **GIVEN** a group-aggregated flag whose condition would otherwise match
-- **AND** group "company" is supplied with the boolean true
+#### Scenario Outline: An unusable group key counts as no group (@server)
+- **GIVEN** a group flag "company-beta" for group type "company" that returns true with a usable group key
+- **AND** group "company" is supplied with <key>
 - **WHEN** the flag is evaluated locally
-- **THEN** local evaluation should be inconclusive for that condition
-- **AND** remote evaluation should remain eligible when enabled
-- **AND** the condition should not be skipped as a non-match
+- **THEN** the local evaluation result should be <result>
+- **AND** no remote flag evaluation request should be made
+
+  | key | result |
+  | an empty string | false |
+  | the string "acme" | true |
+
+#### Scenario Outline: A non-string group key counts as no group (@server @json_group_keys_capable)
+- **GIVEN** a group flag "company-beta" for group type "company" that returns true with a usable group key
+- **AND** group "company" is supplied with <key>
+- **WHEN** the flag is evaluated locally
+- **THEN** the local evaluation result should be false
+- **AND** no remote flag evaluation request should be made
+
+  | key |
+  | JSON null |
+  | the boolean true |
+  | an array |
+  | an object |
+
+### Requirement: Feature enrollment precedes holdouts and release conditions
+
+For an active downloaded flag without experience continuity whose `filters.feature_enrollment` is the boolean `true`, the local evaluator SHALL check the person property `$feature_enrollment/<flag key>` before holdout membership, release-condition filters, rollout percentages, and ordinary variant assignment. Exactly the JSON boolean `true` and the JSON string `"true"` SHALL mean enrolled. Any other present JSON value, including `null`, SHALL mean opted out. The evaluator SHALL return the corresponding boolean immediately rather than continuing through targeting, subject to the group-context support rule below. An inactive flag SHALL resolve to `false` before checking enrollment. An active flag with experience continuity SHALL remain locally inconclusive regardless of whether the enrollment property is supplied.
+
+When the enrollment marker is absent, null, or false, the evaluator SHALL retain ordinary holdout and release-condition behavior. Single-flag, bulk, and flag-dependency evaluation SHALL use the same enrollment semantics. SDKs consuming server-evaluated values do not need a separate local enrollment engine.
+
+#### Scenario Outline: Enrolled people do not need a matching release condition (@server)
+- **GIVEN** an active flag "beta-feature" has `feature_enrollment: true` and no matching release condition
+- **WHEN** it is evaluated with person property `$feature_enrollment/beta-feature` set to <value>
+- **THEN** the flag value should be true without remote evaluation
+
+Examples:
+| value  |
+| true   |
+| "true" |
+
+#### Scenario Outline: Present non-enrolled values override matching targeting (@server)
+- **GIVEN** an active flag "beta-feature" has `feature_enrollment: true` and a release condition matching everyone
+- **WHEN** it is evaluated with person property `$feature_enrollment/beta-feature` set to <value>
+- **THEN** the flag value should be false without remote evaluation
+
+Examples:
+| value   |
+| false   |
+| "false" |
+| 1       |
+| 0       |
+| null    |
+| "True"  |
+| ""      |
+| []      |
+| {}      |
+
+#### Scenario Outline: Enrollment takes precedence over a holdout (@server)
+- **GIVEN** an active flag "beta-feature" has `feature_enrollment: true` and a 100 percent holdout
+- **WHEN** it is evaluated with person property `$feature_enrollment/beta-feature` set to <value>
+- **THEN** the flag value should be <value> rather than a holdout variant
+- **AND** no remote evaluation should be required
+
+Examples:
+| value |
+| true  |
+| false |
+
+#### Scenario Outline: Inactive enrollment flags remain disabled (@server)
+- **GIVEN** an inactive flag "beta-feature" has `feature_enrollment: true`
+- **WHEN** it is evaluated with person properties <properties>
+- **THEN** the flag value should be false without remote evaluation
+
+Examples:
+| properties                                |
+| {"$feature_enrollment/beta-feature":true} |
+| {}                                        |
+
+#### Scenario Outline: An inactive enrollment marker preserves ordinary targeting (@server)
+- **GIVEN** an active flag "beta-feature" has enrollment marker <marker> and a release condition matching everyone
+- **WHEN** it is evaluated without an enrollment property
+- **THEN** the flag value should be true without remote evaluation
+
+Examples:
+| marker  |
+| absent  |
+| null    |
+| false   |
+
+#### Scenario Outline: Bulk and dependency evaluation use enrollment values (@server)
+- **GIVEN** active flag "beta-feature" has `feature_enrollment: true`
+- **AND** another active flag "dependent" is enabled only when "beta-feature" evaluates to true
+- **WHEN** the flags are evaluated in one bulk pass with person property `$feature_enrollment/beta-feature` set to <value>
+- **THEN** "beta-feature" and "dependent" should both resolve to <value> without remote evaluation
+
+Examples:
+| value |
+| true  |
+| false |
+
+### Requirement: Unavailable enrollment context remains inconclusive
+
+For an active flag without experience continuity, when `filters.feature_enrollment` is true and the enrollment property is absent from the caller's local person-property context and is not listed as known absent, the evaluator SHALL report inconclusive rather than treating the person as opted out or continuing through holdouts and release conditions. Omitted caller properties do not establish absence from stored person properties. When the person property key `$feature_enrollment/<flag key>` is listed as known absent, the enrollment property is not missing context. The evaluator SHALL treat the person as not enrolled, SHALL NOT report `missing_context`, and SHALL continue through holdouts and release conditions as for any person without the enrollment property. The listing SHALL take precedence over a supplied value for the same key. Existing remote fallback SHALL remain eligible; local-only evaluation SHALL make no remote request and SHALL preserve the public API's unresolved-result behavior. For a snapshot API exposing unresolved reasons, missing enrollment context SHALL contribute the `missing_context` cause, and inability to resolve a dependency on that enrollment flag SHALL contribute `unresolved_dependency`. Holdouts and release conditions skipped by the enrollment check SHALL NOT contribute unresolved causes. The existing unresolved-reason precedence SHALL apply only among applicable causes; it SHALL NOT require inspecting skipped targeting to find a higher-priority reason.
+
+Enrollment SHALL always use person properties, including when a downloaded definition uses group aggregation. When the evaluator supports retaining person context for that definition, it SHALL evaluate enrollment before requiring a group key or group properties; a missing person enrollment property SHALL contribute `missing_context`. An evaluator whose implementation cannot retain person context for that group-aggregated definition SHALL report inconclusive with the `unsupported_definition` cause rather than interpreting group properties as person enrollment. Existing reason precedence and remote-fallback/local-only rules SHALL still apply. Group aggregation alone SHALL NOT make enrollment unsupported. This does not require accepting group-based flags through the early-access feature creation API.
+
+#### Scenario: Missing enrollment context falls back despite matching targeting (@server)
+- **GIVEN** an active flag "beta-feature" has `feature_enrollment: true` and a release condition matching everyone
+- **AND** no enrollment property is supplied locally
+- **AND** the flags service returns false for the person's stored enrollment
+- **WHEN** the public flag getter evaluates "beta-feature" with remote fallback enabled
+- **THEN** a remote evaluation request should be made
+- **AND** the returned flag value should be false
+
+#### Scenario: Listed known-absent enrollment key resolves locally (@server)
+- **GIVEN** an active flag "beta-feature" has `feature_enrollment: true` and a release condition matching everyone
+- **AND** person property key `$feature_enrollment/beta-feature` is listed as known absent
+- **AND** no enrollment property is supplied locally
+- **WHEN** the public flag getter evaluates "beta-feature" with remote fallback enabled
+- **THEN** the flag should resolve locally from the release condition
+- **AND** no remote evaluation request should be made
+
+#### Scenario: Local-only evaluation leaves missing enrollment and its dependency unresolved (@server)
+- **GIVEN** an active flag "beta-feature" has `feature_enrollment: true` and a release condition matching everyone
+- **AND** another active flag "dependent" requires "beta-feature" to evaluate to true
+- **WHEN** a local-only snapshot is evaluated without the enrollment property
+- **THEN** neither flag should have a resolved value and no remote evaluation request should be made
+- **AND** their unresolved reasons should be `missing_context` and `unresolved_dependency` respectively
+
+#### Scenario Outline: Experience continuity retains precedence over enrollment (@server)
+- **GIVEN** an active flag "beta-feature" has `feature_enrollment: true` and experience continuity enabled
+- **WHEN** a local-only snapshot is evaluated with person properties <properties>
+- **THEN** the flag should remain unresolved with reason `experience_continuity`
+- **AND** no remote evaluation request should be made
+
+Examples:
+| properties                                 |
+| {}                                         |
+| {"$feature_enrollment/beta-feature":true}  |
+| {"$feature_enrollment/beta-feature":false} |
+
+#### Scenario: Missing enrollment does not inspect unsupported release conditions (@server)
+- **GIVEN** an active flag "beta-feature" has `feature_enrollment: true`, experience continuity disabled, and a static-cohort release condition the local evaluator cannot resolve
+- **WHEN** a local-only snapshot is evaluated without the enrollment property
+- **THEN** the flag should remain unresolved with reason `missing_context`, not `unsupported_definition`
+- **AND** no remote evaluation request should be made
+
+#### Scenario Outline: Known enrollment bypasses unsupported release conditions (@server)
+- **GIVEN** an active flag "beta-feature" has `feature_enrollment: true`, experience continuity disabled, and a static-cohort release condition the local evaluator cannot resolve
+- **WHEN** the flag is evaluated with person property `$feature_enrollment/beta-feature` set to <value>
+- **THEN** the flag should resolve to <value> without remote evaluation
+
+Examples:
+| value |
+| true  |
+| false |
+
+#### Scenario: Unsupported group enrollment reports the definition cause (@server)
+- **GIVEN** an active group-aggregated flag "beta-feature" has `feature_enrollment: true` and experience continuity disabled
+- **AND** this evaluator's implementation cannot retain person context for that group-aggregated definition
+- **WHEN** a local-only snapshot is evaluated with person property `$feature_enrollment/beta-feature` set to true
+- **THEN** the flag should remain unresolved with reason `unsupported_definition`
+- **AND** no remote evaluation request should be made
+
+#### Scenario: Supported group enrollment does not require group context (@server)
+- **GIVEN** an active group-aggregated flag "beta-feature" has `feature_enrollment: true` and experience continuity disabled
+- **AND** this evaluator supports retaining person context for that definition
+- **WHEN** the flag is evaluated without a group key or group properties and with person property `$feature_enrollment/beta-feature` set to true
+- **THEN** the flag should resolve to true without remote evaluation
+
+#### Scenario: Supported group enrollment reports missing person context (@server)
+- **GIVEN** an active group-aggregated flag "beta-feature" has `feature_enrollment: true` and experience continuity disabled
+- **AND** this evaluator supports retaining person context for that definition
+- **AND** the matching group's enrollment property is true
+- **WHEN** a local-only snapshot is evaluated without the person enrollment property
+- **THEN** the flag should remain unresolved with reason `missing_context`
+- **AND** no remote evaluation request should be made
+
+#### Scenario: Group enrollment cannot override a person's opt-out (@server)
+- **GIVEN** a downloaded group-aggregated definition for "beta-feature" has `feature_enrollment: true`
+- **AND** the person property `$feature_enrollment/beta-feature` is false while the matching group's property is true
+- **AND** remote evaluation, if needed, returns false for the person
+- **WHEN** the public flag getter evaluates the flag with both person and group context
+- **THEN** the returned flag value should be false
+
+### Requirement: Unsupported property-filter types are inconclusive
+
+The local evaluator SHALL handle a property filter by its `type` field:
+
+| `type` | Local handling |
+| --- | --- |
+| `person` | Match against caller-supplied person properties. |
+| `group` | Match against caller-supplied properties for the filter's group type. |
+| `cohort` | Evaluate cohort membership, as the specialized cohort matching requirement defines. |
+| `flag` | In a flag condition, evaluate the dependency, as the flag dependency filter requirement defines. In a dynamic cohort, follow the `flag` leaf rules below. |
+| field omitted, JSON `null`, or an empty string | Match as a `person` filter, for older definitions that don't set it. |
+
+Any other value, including `person_metadata` and a type the flags service adds after the SDK shipped, SHALL make the filter inconclusive with the `unsupported_definition` cause. The SDK SHALL NOT match such a filter against a caller-supplied person or group property with the same key. The flags service reads a `person_metadata` filter from the persons table, not from person properties, so a caller's `created_at` person property doesn't satisfy a first-seen filter on the server and SHALL NOT satisfy it locally.
+
+The rule applies to flag condition filters and to dynamic-cohort leaves, with one exception for `flag` leaves. The flags service doesn't resolve a flag dependency inside a cohort. It parses a dynamic-cohort leaf of type `flag` as an ordinary property filter, so:
+
+- A `flag` leaf whose `key` is missing, JSON `null`, or neither a string nor a number makes the service fail the whole cohort, because the service parses the key before it reads the operator. The SDK SHALL check the key first and SHALL make the cohort inconclusive with the `unsupported_definition` cause, whatever the operator and even when another leaf would decide the group, and the flag SHALL fall back to remote evaluation.
+- A `flag` leaf with a string or numeric `key` and the `flag_evaluates_to` operator SHALL be a definitive no-match whatever the referenced flag evaluates to, because the service's property matcher rejects that operator. Its `negation` SHALL then apply, so a negated leaf matches. The SDK SHALL NOT evaluate the referenced flag and SHALL NOT report the leaf as an unsupported definition.
+- A `flag` leaf with a string or numeric `key` and any other operator SHALL be matched against caller-supplied person properties under its `key`, like a `person` leaf.
+
+An unsupported leaf SHALL follow the existing cohort composition rules: it is one inconclusive input to three-valued `AND`/`OR`, and neither leaf `negation` nor an outer `not_in` turns it into a match. Within a flag condition, another filter that is definitively false SHALL still make the condition a no-match.
+
+The SDK SHALL check the filter type before it applies the known-absent table. A known-absent listing SHALL NOT resolve an unsupported filter, even when its key is listed. The unsupported filter SHALL affect only the flags that use it; other flags keep evaluating locally.
+
+#### Scenario Outline: A person_metadata cohort leaf is inconclusive regardless of caller properties (@server)
+- **GIVEN** local feature flag "first-seen" requires membership in a dynamic cohort with one leaf of type `person_metadata`, key `created_at`, operator `is_date_after`, and condition value "2025-01-01"
+- **WHEN** local feature flag "first-seen" is evaluated <property-context>
+- **THEN** local evaluation should be inconclusive for "first-seen"
+- **AND** the unresolved reason should be `unsupported_definition`
+- **AND** remote evaluation should remain eligible
+
+  | property-context |
+  | with person property `created_at` equal to "2026-06-01" |
+  | with person property `created_at` equal to "2020-06-01" |
+  | without person properties |
+  | with person property key `created_at` listed as known absent |
+
+#### Scenario Outline: A person filter on created_at still matches caller properties (@server)
+- **GIVEN** local feature flag "created-person-prop" has a condition filter with <type-state> on key `created_at`, operator `is_date_after`, and condition value "2025-01-01"
+- **WHEN** local feature flag "created-person-prop" is evaluated with person property `created_at` equal to "2026-06-01"
+- **THEN** the local evaluation result should be true
+
+  | type-state |
+  | type `person` |
+  | the `type` field omitted |
+  | a JSON `null` type |
+  | an empty-string type |
+
+#### Scenario Outline: Negation does not turn an unsupported cohort leaf into a match (@server)
+- **GIVEN** local feature flag "first-seen" requires membership in a dynamic cohort with one `person_metadata` leaf on key `created_at`
+- **AND** <negation>
+- **WHEN** local feature flag "first-seen" is evaluated with person property `created_at` equal to "2020-06-01"
+- **THEN** local evaluation should be inconclusive for "first-seen"
+- **AND** the negation should not turn it into a match
+
+  | negation |
+  | the leaf sets negation to true |
+  | the flag's cohort operator is `not_in` |
+
+#### Scenario: Another cohort leaf can still decide the group (@server)
+- **GIVEN** local feature flag "first-seen-pro" requires membership in a dynamic cohort whose `AND` group has a `person_metadata` leaf on key `created_at` and a `person` leaf requiring `plan` to equal "pro"
+- **WHEN** local feature flag "first-seen-pro" is evaluated with person property `plan` equal to "free"
+- **THEN** the local evaluation result should be false
+- **AND** the SDK should not require remote fallback
+
+#### Scenario: An unrecognized filter type in a flag condition defers only that flag (@server)
+- **GIVEN** local feature flag "future-type" has a condition filter of type "future_type" on key `plan` with operator `exact` and condition value "pro"
+- **AND** local feature flag definitions include a flag "beta-ui" rolled out to distinct id "user-123"
+- **WHEN** local feature flag "future-type" is evaluated for distinct id "user-123" with person property `plan` equal to "pro"
+- **AND** local feature flag "beta-ui" is evaluated for distinct id "user-123"
+- **THEN** local evaluation should be inconclusive for "future-type"
+- **AND** the local evaluation result for "beta-ui" should be true
+
+#### Scenario: A definitively false filter decides a condition with an unsupported filter (@server)
+- **GIVEN** local feature flag "future-type-plan" has one condition with a filter of type "future_type" on key `region` and a `person` filter requiring `plan` to equal "pro"
+- **WHEN** local feature flag "future-type-plan" is evaluated with person property `plan` equal to "free"
+- **THEN** the local evaluation result should be false
+- **AND** the SDK should not require remote fallback
+
+#### Scenario Outline: A flag_evaluates_to cohort leaf never matches (@server)
+- **GIVEN** local feature flag "parent" is enabled for every person
+- **AND** local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type `flag`, key "parent", operator `flag_evaluates_to`, and condition value <expected>
+- **WHEN** local feature flag "cohort-dependent" is evaluated <property-context>
+- **THEN** the local evaluation result should be false
+- **AND** the SDK should not require remote fallback
+
+  | expected | property-context |
+  | `true` | without person properties |
+  | `false` | without person properties |
+  | `true` | with person property "parent" equal to `true` |
+
+#### Scenario: A negated flag_evaluates_to cohort leaf matches (@server)
+- **GIVEN** local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type `flag`, key "parent", operator `flag_evaluates_to`, condition value `true`, and `negation` set to true
+- **WHEN** local feature flag "cohort-dependent" is evaluated without person properties
+- **THEN** the local evaluation result should be true
+- **AND** the SDK should not require remote fallback
+
+#### Scenario: A cohort flag leaf with another operator matches person properties (@server)
+- **GIVEN** local feature flag "cohort-dependent" requires membership in a dynamic cohort with one leaf of type `flag`, key "parent", operator `exact`, and condition value `true`
+- **WHEN** local feature flag "cohort-dependent" is evaluated with person property "parent" equal to `true`
+- **THEN** the local evaluation result should be true
+
+#### Scenario Outline: A cohort flag leaf without a usable key fails the cohort (@server)
+- **GIVEN** local feature flag "cohort-dependent" requires membership in a dynamic cohort whose `AND` group has a negated `flag_evaluates_to` leaf <key-state> and a `person` leaf requiring `plan` to equal "pro"
+- **WHEN** local feature flag "cohort-dependent" is evaluated with person property `plan` equal to "free"
+- **THEN** local evaluation should be inconclusive for "cohort-dependent"
+- **AND** the unresolved reason should be `unsupported_definition`
+- **AND** remote evaluation should remain eligible
+
+  | key-state |
+  | without a `key` |
+  | with a JSON `null` key |
+  | with an array key |
+

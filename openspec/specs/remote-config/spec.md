@@ -47,7 +47,7 @@ In js-core-based SDKs, remote config is partially intertwined with feature-flag 
 6. **Allow wrapper SDKs to configure and observe an underlying remote-config manager without owning the fetch path.** Flutter forwards remote-config-relevant setup options like `preloadFeatureFlags`, `sendFeatureFlagEvent`, `sessionReplay`, `sessionReplayConfig`, `surveys`, and `errorTrackingConfig` to the native SDKs, and exposes the `Posthog().onFeatureFlags(callback)` listener as its main callback surface rather than a first-class remote-config API.
 7. **Prefer cached values when needed.** On startup, the manager may preload cached remote config into memory so dependent integrations can make early decisions before the network returns.
 8. **Avoid duplicate in-flight loads.** Concurrent remote-config fetches are typically deduplicated or ignored while one is already in progress.
-9. **Clear config on reset or teardown when user-scoped data must be invalidated.** Cached remote-config-derived state may be removed as part of reset/clear flows.
+9. **Clear config on reset or teardown when user-scoped data must be invalidated.** Cached remote-config-derived state may be removed as part of reset/clear flows, except project-scoped replay masking (see session-replay-privacy).
 
 ## State & lifecycle
 
@@ -70,7 +70,7 @@ In js-core-based SDKs, remote config is partially intertwined with feature-flag 
 - Remote config is often preloaded during SDK startup.
 - Cached values may be applied before the first network fetch completes.
 - Fresh network responses replace cached config and may immediately enable/disable integrations.
-- Reset/clear flows remove remote-config-derived caches to avoid stale behavior after identity changes.
+- Reset/clear flows remove remote-config-derived caches to avoid stale behavior after identity changes, except project-scoped replay masking (see session-replay-privacy).
 - Wrapper SDKs may treat remote config as part of setup rather than as an explicit user-facing subsystem. Flutter configures remote-config-relevant options up front and then reacts to underlying feature-flag/config updates through native notifications or browser callbacks.
 
 ## Error handling
@@ -95,7 +95,7 @@ In js-core-based SDKs, remote config is partially intertwined with feature-flag 
 - **error tracking / capture performance** — remote config gates whether those subsystems should run.
 - **wrapper setup surfaces** — Flutter maps Dart config fields onto the native/browser SDKs' remote-config-relevant options and observes resulting updates through `onFeatureFlags` / native notifications.
 - **persistent-storage** — caches remote config and derived config slices across restarts.
-- **reset** — clears remote-config-derived user-scoped caches in audited client SDKs.
+- **reset** — clears remote-config-derived user-scoped caches in audited client SDKs, except project-scoped replay masking (see session-replay-privacy).
 ## Requirements
 ### Requirement: Canonical remote-config behavior
 
@@ -194,14 +194,18 @@ Common optional wire fields include:
 | `errorTracking` | boolean or object | Error tracking configuration |
 | `capturePerformance` | boolean or object | Performance/network timing configuration |
 | `supportedCompression` | array of strings | Advertised compression formats |
+| `quotaLimited` | array of strings | Billing resources whose quota the project has exhausted; the values the server sends today are `recordings` and `feature_flags` |
+
+`quotaLimited` is absent when no quota is exhausted. The project config response currently lists only `recordings`, and the server sets `sessionRecording` to `false` in the same response, so an SDK does not need a second replay gate from this field. The flags response carries the same field and can list `feature_flags`, `recordings`, or both. An SDK that reads the field SHALL ignore values it does not recognize.
 
 This is not an exhaustive schema and does not require every SDK to implement every product. Nested replay/survey/error-tracking settings retain their product-specific semantics. Conceptual acceptance settings such as `session_replay_enabled` and `feature_flags_available` SHALL NOT be treated as actual JSON wire field names.
 
 #### Scenario: Parse real wire fields and tolerate extensions
-- **GIVEN** the JSON endpoint returns HTTP 200 with `{"hasFeatureFlags":false,"sessionRecording":false,"surveys":false,"futureSetting":{"enabled":true}}`
+- **GIVEN** the JSON endpoint returns HTTP 200 with `{"hasFeatureFlags":false,"sessionRecording":false,"surveys":false,"quotaLimited":["recordings","futureResource"],"futureSetting":{"enabled":true}}`
 - **WHEN** the SDK processes the response
 - **THEN** it recognizes the supported project settings using their wire names
 - **AND** the unknown `futureSetting` field does not prevent applying those settings
+- **AND** the unknown `futureResource` value in `quotaLimited` is ignored
 - **AND** absent optional fields do not make the response invalid
 
 ### Requirement: Project configuration delivery and scope

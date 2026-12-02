@@ -28,7 +28,11 @@ They check delivery rather than private queue state. Group-identify cases check
 group identity and supplied scalar or nested properties under `$group_set`. Server cases in
 `acceptance/public/capture-exception.feature` report a native handled exception,
 flush, and check the received structured exception summary, handled state, stack
-frames, identity and caller properties. Migrated server scenarios use `@sdk:server` for adapter-declared SDK type
+frames, identity and caller properties. Additional cases cover nonstandard inputs,
+existing stack preservation and order, causes and aggregate members, null-property
+serialization, reserved metadata precedence and synthetic provenance. Selecting a
+case does not imply that an SDK conforms: failed wire assertions remain visible
+in the run and its nonzero exit. Migrated server scenarios use `@sdk:server` for adapter-declared SDK type
 selection; the parameterized examples have per-row `@case:` labels. An ordinary
 single-case scenario needs no authored case ID. Unmigrated client and negative
 scenarios retain their preconditions and are not selected by the opt-in tags.
@@ -69,6 +73,7 @@ capability-driven selection.
 | Get Feature Flags | [`openspec/specs/get-feature-flags/spec.md`](openspec/specs/get-feature-flags/spec.md) | public API | Canonical |
 | Get Feature Flags And Payloads | [`openspec/specs/get-feature-flags-and-payloads/spec.md`](openspec/specs/get-feature-flags-and-payloads/spec.md) | public API | Canonical |
 | Evaluate Flags | [`openspec/specs/evaluate-flags/spec.md`](openspec/specs/evaluate-flags/spec.md) | public API (server) | Canonical |
+| Get Remote Config Payload | [`openspec/specs/get-remote-config-payload/spec.md`](openspec/specs/get-remote-config-payload/spec.md) | public API (server) | Canonical |
 | Get Session ID | [`openspec/specs/get-session-id/spec.md`](openspec/specs/get-session-id/spec.md) | public API | Canonical |
 | Group | [`openspec/specs/group/spec.md`](openspec/specs/group/spec.md) | public API | Canonical |
 | Group Identify | [`openspec/specs/group-identify/spec.md`](openspec/specs/group-identify/spec.md) | public API | Canonical |
@@ -111,6 +116,7 @@ capability-driven selection.
 | Session Manager | [`openspec/specs/session-manager/spec.md`](openspec/specs/session-manager/spec.md) | internal behavior | Canonical |
 | Session Replay Debug Properties | [`openspec/specs/session-replay-debug-properties/spec.md`](openspec/specs/session-replay-debug-properties/spec.md) | internal behavior | Canonical |
 | Session Replay Ingestion Controls | [`openspec/specs/session-replay-ingestion-controls/spec.md`](openspec/specs/session-replay-ingestion-controls/spec.md) | internal behavior | Canonical |
+| Session Replay Trigger Groups | [`openspec/specs/session-replay-trigger-groups/spec.md`](openspec/specs/session-replay-trigger-groups/spec.md) | internal behavior | Canonical |
 | Session Replay Privacy | [`openspec/specs/session-replay-privacy/spec.md`](openspec/specs/session-replay-privacy/spec.md) | internal behavior | Canonical |
 | Surveys | [`openspec/specs/surveys/spec.md`](openspec/specs/surveys/spec.md) | internal behavior | Canonical |
 

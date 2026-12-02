@@ -38,9 +38,10 @@ The exact callback shape varies by SDK:
 - **js-core / react-native:** `onFeatureFlags(callback): () => void` with a simpler callback that receives the latest `featureFlags` map/list
 - **iOS:** `onFeatureFlags(callback) -> Subscription` with `unsubscribe()`, whose callback receives the enabled flag keys, their variants, and `errorsLoading`; also available from Objective-C as `onFeatureFlags:`
 - **Android:** `onFeatureFlags(PostHogFeatureFlagsCallback): PostHogFeatureFlagsSubscription` on the
-  instance and on the static `PostHog` facade (4.0+), whose handle exposes `unsubscribe()`, and can
-  be called before `setup()`; `reloadFeatureFlags(onFeatureFlags?)` remains as a one-off completion.
-  4.0 removes `PostHogConfig.onFeatureFlags`.
+  instance and on the static `PostHog` facade (4.0+), whose callback receives a
+  `PostHogFeatureFlagsLoaded` with the enabled flag keys, their variants, and `errorsLoading`, whose
+  handle exposes `unsubscribe()`, and which can be called before `setup()`;
+  `reloadFeatureFlags(onFeatureFlags?)` remains as a one-off completion. 4.0 removes `PostHogConfig.onFeatureFlags`.
 - **Flutter:** `Posthog().onFeatureFlags(callback): PostHogFeatureFlagsSubscription` (6.0+), which can be called before `setup(...)` and whose callback receives the enabled flag keys, their variants, and `errorsLoading`. 6.0 removes `PostHogConfig.onFeatureFlags`.
 - **Unity:** `PostHogConfig.OnFeatureFlagsLoaded = Action` and static event `PostHog.OnFeatureFlagsLoaded += handler`
 
@@ -56,7 +57,8 @@ The exact callback shape varies by SDK:
 3. **Invoke again on subsequent updates.**
    - The callback is not one-shot; it is intended to react to future flag changes as well.
 4. **Pass callback data according to SDK style.**
-   - Browser and iOS pass enabled flag keys, variants, and an error indication like `errorsLoading`.
+   - Browser, iOS, Android 4.0+, and Flutter 6.0+ pass enabled flag keys, variants, and an error
+     indication like `errorsLoading`.
      These are the **error-aware** listeners.
    - js-core / React Native expose a simpler callback shape centered on the latest feature-flag values,
      with no error indication.
@@ -226,3 +228,26 @@ A flag load already in flight when `reset()` or `close()` ran SHALL NOT be deliv
   | beta-ui | true  |
 - **AND** a feature flag listener is registered
 - **THEN** the feature flag listener should not be invoked
+
+### Requirement: Empty variant is left out of the flags a listener receives
+
+A payload-carrying listener SHALL treat a flag whose value is the empty string `""` as disabled and leave it out of the flag keys and variants it receives, like a flag whose value is `false`. Readiness-only listeners are not affected.
+
+Known gap: posthog-js core and react-native pass the raw flag map, which still contains the `""` entry. A follow-up should drop it there.
+
+#### Scenario: Listener does not receive an empty variant flag
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** a feature flag listener is registered
+- **WHEN** feature flags are loaded with values:
+  | key       | value |
+  | beta-ui   | true  |
+  | legacy-ui | ""    |
+- **THEN** the feature flag listener should be invoked
+- **AND** payload-carrying feature flag listeners should receive flags:
+  | key     | value |
+  | beta-ui | true  |
+- **AND** payload-carrying feature flag listeners should not receive flag "legacy-ui"

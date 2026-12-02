@@ -37,7 +37,7 @@ In some SDKs, `shouldTrack` and `markSeen` are combined into one atomic "add if 
 3. **Suppress duplicate tracking events.** If the same combination has already been seen, do not emit another `$feature_flag_called` event.
 4. **Allow new tracking when the response or evaluation context changes.** If a flag's value changes for the same key, or if a server-side call evaluates the same flag/value for a different `distinct_id` or group context, allow a new `$feature_flag_called` event.
 5. **Reset on flag change and lifecycle boundaries.** When feature flag state changes, caches are reset, identity is reset, or the SDK is closed/shut down, clear the dedupe tracker so post-reset/reloaded SDK state can emit fresh tracking events and shutdown state cannot leak across SDK lifetimes. On client-side flag reloads, SDKs MAY retain the tracker if they can reliably compare the complete relevant flag state before and after reload (including flag keys, values, payloads, and other cached flag metadata used by accessors) and determine it is unchanged; otherwise, they SHOULD clear the tracker after reload.
-6. **Expose tracking controls unevenly at the wrapper layer when applicable.** For example, Flutter delegates to the underlying native/browser trackers and only exposes a per-call suppression flag on `getFeatureFlagResult(sendFeatureFlagEvent: ...)` (named `sendEvent` before 6.0), while `getFeatureFlag(...)` and `isFeatureEnabled(...)` always use the default tracking path.
+6. **Expose tracking controls unevenly at the wrapper layer when applicable.** For example, Flutter 5.x takes an optional per-call `sendFeatureFlagEvent` on `getFeatureFlag(...)` and `isFeatureEnabled(...)`, and `sendEvent` (default `true`) on `getFeatureFlagResult(...)`; Flutter 6.0 (unreleased) takes the optional `sendFeatureFlagEvent` on all three. When the caller omits it, the read follows `PostHogConfig.sendFeatureFlagEvent` on iOS, Android and desktop rather than forcing tracking on. On web, Flutter currently leaves the option unset and posthog-js applies its own default, a known gap against the client-level default requirement. `getFeatureFlagPayload(...)` emits no tracking event and takes no flag; Flutter 6.0 removes it.
 7. **Cap memory usage where needed.** Larger-scale implementations evict old entries using bounded maps or LRU-style caches. When a bounded tracker reaches its capacity, it SHOULD evict the oldest or least-recently-used entries incrementally. Capacity pressure SHOULD NOT clear the entire tracker, because doing so can flood analytics with duplicate `$feature_flag_called` events. Full tracker clears are reserved for explicit lifecycle/context boundaries such as observed flag-state change/cache reset, identity reset, or SDK close/shutdown.
 
 ## State & lifecycle
@@ -195,6 +195,63 @@ The SDK SHALL implement the canonical `feature-flag-called-tracker` behavior des
 - **AND** shutdown is called
 - **THEN** feature flag called tracker state should be empty
 
+### Requirement: A missing flag reports no value
+
+The SDK SHALL report the absence of a value when a read emits `$feature_flag_called` for a flag it
+has no record of — no flag with that key in the loaded or cached flags, flags not loaded yet, or a
+failed flags request. `$feature_flag_response` SHALL either be absent from the
+event's properties or be JSON `null`. The two read the same downstream, and which one an SDK sends
+follows from how its serializer treats a null-valued property (see `capture`, "Capture drops
+null-valued object properties"), so this spec names no winner between them.
+
+`$feature_flag_response` SHALL NOT be the empty string for a missing flag. The empty string is the
+legacy rendering of a flag whose value is an empty variant key, which reads as disabled (see
+`get-feature-flag-result`), so sending it for a missing flag makes the two cases indistinguishable
+in flag analytics.
+
+Allowed variation: an SDK whose enabled check resolves a missing flag to `false` by construction
+(see `is-feature-enabled`, "Allowed variation for the no-default call") MAY report `false` from
+that read path, since the event records the value the read resolved. `absent`, `null` and `false`
+are the values the shared harness accepts for a missing-flag exposure; `""` is not one of them.
+
+This requirement is about the event property only. What a read *returns* for a missing flag,
+including a caller-supplied default, is specified by `get-feature-flag` and `is-feature-enabled`
+and does not change here.
+
+#### Scenario: A missing flag reports no value (@both)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **WHEN** get feature flag "missing-flag" is called
+- **THEN** one event named "$feature_flag_called" should be enqueued
+- **AND** the enqueued event properties should include:
+  | property      | value        |
+  | $feature_flag | missing-flag |
+- **AND** the enqueued event's `$feature_flag_response` is absent or `null`
+- **AND** it is not the empty string
+
+#### Scenario: An empty variant key still renders as the empty string (@both)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | ""    |
+- **WHEN** get feature flag "beta-ui" is called
+- **THEN** one event named "$feature_flag_called" should be enqueued
+- **AND** the enqueued event properties should include:
+  | property      | value   |
+  | $feature_flag | beta-ui |
+- **AND** `$feature_flag_response` is present and is the empty string, which is what distinguishes
+  this read from a missing flag
+
 ### Requirement: Minimal event mode for non-experiment flags
 
 The SDK SHALL support a server-controlled "minimal event" mode that reduces `$feature_flag_called` event properties to a fixed allowlist instead of the full enriched properties dict, when both of the following hold:
@@ -210,7 +267,7 @@ When gated on, the event's properties SHALL be reduced to an allowlist covering,
 - **Session/SDK linkage** (e.g. `$session_id`, `$lib`, `$lib_version`) and, on server SDKs, the server marker (e.g. `$is_server`).
 - **Static, low-cardinality platform/runtime identity properties** the SDK already attaches to every event, kept for platform/runtime breakdowns on flag-call debugging (e.g. `$os`/`$python_version` on posthog-python; the equivalent OS/runtime identity fields on other SDKs).
 - **Session-attribution properties** — `$referring_domain` and the canonical campaign/click-id params the SDK already registers as super properties (e.g. `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `gad_source`, `mc_cid`, and click-id params such as `gclid`/`fbclid`). Web-analytics session-initial attribution (UTM values, channel type) is read from the **first event in a session**, and a minimized event can be that first event; stripping these would silently null out the whole session's attribution. Full `$referrer` remains excluded — only `$referring_domain` and the bare campaign-param keys survive minimization.
-- **Config version 2 attribution** — on a config version 2 event only, `$feature_flag_config_version`, `$feature_flag_reason_code`, `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant`, whenever the event carries them (see "Config version 2 attribution on `$feature_flag_called`"). A minimized config version 1 event keeps the allowlist it has today and strips these names like any other property, even when a super property or caller property uses one of them. A config version 2 flag can report `has_experiment` as `false` while one of its experiment rules assigns a variant, because no experiment links to that rule yet, so a minimized event can be the only flag-called record of the rule and the variant. Ingestion also relies on `$feature_flag_config_version` to tell these events apart from config version 1 events.
+- **Config version 2 attribution** — on a config version 2 event only, `$feature_flag_config_version`, `$feature_flag_reason_code`, `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`, whenever the event carries them (see "Config version 2 attribution on `$feature_flag_called`"). A minimized config version 1 event keeps the allowlist it has today and strips these names like any other property, even when a super property or caller property uses one of them. A config version 2 flag can report `has_experiment` as `false` while one of its experiment rules assigns a variant, because no experiment links to that rule yet, so a minimized event can be the only flag-called record of the rule and the variant. Ingestion also relies on `$feature_flag_config_version` to tell these events apart from config version 1 events.
 
 Everything else — including super properties, custom event properties passed by the caller, and other enriched context tags — SHALL be stripped from a minimized event.
 
@@ -325,7 +382,7 @@ The gate SHALL persist alongside cached flag/local-evaluation definition state (
   | $feature_flag_reason_code    | experiment_split                     |
   | $feature_flag_rule_id        | 3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13 |
   | $feature_flag_rule_type      | experiment                           |
-  | $feature_flag_variant        | test                                 |
+  | $feature_flag_variant_key    | test                                 |
 - **AND** the enqueued event properties should not include "team"
 - **AND** the enqueued event properties should not include "$feature_flag_reason"
 
@@ -355,13 +412,13 @@ When the evaluation details that supplied a read's value come from a config vers
 | `$feature_flag_reason_code` | `reason.code` | whenever the record has a reason code |
 | `$feature_flag_rule_id` | `metadata.rule_id` | by the table below |
 | `$feature_flag_rule_type` | `metadata.rule_type` | by the table below |
-| `$feature_flag_variant` | `metadata.variant_key` | by the table below |
+| `$feature_flag_variant_key` | `metadata.variant_key` | by the table below |
 
 `$feature_flag_config_version` is the flag's config version. It is distinct from `$feature_flag_version`, the version of the flag's row. `$feature_flag_reason_code` is the machine-readable reason code, and it replaces `$feature_flag_reason`, the human-readable description of the reason: a config version 2 event SHALL NOT carry `$feature_flag_reason`. Config version 1 events keep `$feature_flag_reason` where the SDK sends it today.
 
 The rule fields depend on the reason code:
 
-| Reason code | `$feature_flag_rule_id` and `$feature_flag_rule_type` | `$feature_flag_variant` |
+| Reason code | `$feature_flag_rule_id` and `$feature_flag_rule_type` | `$feature_flag_variant_key` |
 | --- | --- | --- |
 | `experiment_split` with rule type `experiment`, a rule ID and a variant key | sent | sent |
 | `experiment_split` with any of those three missing (a malformed split, see `experiment-exposure`) | not sent | not sent |
@@ -373,9 +430,9 @@ The rule fields depend on the reason code:
 
 In this table a rule ID counts as present only when it is a string in the hyphenated 8-4-4-4-12 hexadecimal UUID form, the form the event schemas require. A rule ID in any other form counts as missing, so its event omits the rule pair. The SDK SHALL take these values only from the record that supplied the value. It SHALL NOT send a field that the table marks "not sent", even when the record carries it.
 
-A config version 2 record whose reason code is missing or is not one this table names (for example a code a newer server adds) is still a config version 2 result. Its `$feature_flag_called` event SHALL carry `$feature_flag_config_version` 2 and, when the record has a reason code, that code unchanged in `$feature_flag_reason_code`. It SHALL carry no `$feature_flag_rule_id`, `$feature_flag_rule_type` or `$feature_flag_variant`, and the read SHALL NOT emit `$experiment_exposure`. The SDK SHALL NOT map the code to another code. Contract 9.0.0 ([posthog-sdk-test-harness#101](https://github.com/PostHog/posthog-sdk-test-harness/pull/101)) accepts these events.
+A config version 2 record whose reason code is missing or is not one this table names (for example a code a newer server adds) is still a config version 2 result. Its `$feature_flag_called` event SHALL carry `$feature_flag_config_version` 2 and, when the record has a reason code, that code unchanged in `$feature_flag_reason_code`. It SHALL carry no `$feature_flag_rule_id`, `$feature_flag_rule_type` or `$feature_flag_variant_key`, and the read SHALL NOT emit `$experiment_exposure`. The SDK SHALL NOT map the code to another code. Contract 9.0.0 ([posthog-sdk-test-harness#101](https://github.com/PostHog/posthog-sdk-test-harness/pull/101)) accepts these events.
 
-`$feature_flag_rule_id` and `$feature_flag_rule_type` SHALL be sent together or not at all. A record whose rule fields do not form one of the pairs above is invalid producer output: its event keeps `$feature_flag_config_version` and `$feature_flag_reason_code`, omits both rule fields and `$feature_flag_variant`, and the value the read returns does not change. The SDK SHALL NOT fill in a missing rule field from the value, the flag key, another flag's record or an earlier result. A rule ID without its rule type, or a pair that names the wrong kind of rule, would look like real attribution in flag analytics; dropping it leaves the reason code to show the gap.
+`$feature_flag_rule_id` and `$feature_flag_rule_type` SHALL be sent together or not at all. A record whose rule fields do not form one of the pairs above is invalid producer output: its event keeps `$feature_flag_config_version` and `$feature_flag_reason_code`, omits both rule fields and `$feature_flag_variant_key`, and the value the read returns does not change. The SDK SHALL NOT fill in a missing rule field from the value, the flag key, another flag's record or an earlier result. A rule ID without its rule type, or a pair that names the wrong kind of rule, would look like real attribution in flag analytics; dropping it leaves the reason code to show the gap.
 
 A config version 2 `$feature_flag_called` event SHALL NOT carry `$feature_flag_experiment_id`, a holdout ID, `$feature_flag_forced_variant`, or an assignment seed anywhere in the event.
 
@@ -394,7 +451,7 @@ The SDK SHALL NOT add any of these properties for a config version 1 record, a r
   | $feature_flag_reason_code    | experiment_split                     |
   | $feature_flag_rule_id        | 3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13 |
   | $feature_flag_rule_type      | experiment                           |
-  | $feature_flag_variant        | test                                 |
+  | $feature_flag_variant_key    | test                                 |
 - **AND** it has no `$feature_flag_reason`
 
 #### Scenario: A config version 2 event carries the reason code, not the description
@@ -407,52 +464,52 @@ The SDK SHALL NOT add any of these properties for a config version 1 record, a r
 - **GIVEN** the record for "checkout-flow" has value false, reason code `holdout`, config version 2, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
 - **WHEN** a read of "checkout-flow" emits `$feature_flag_called`
 - **THEN** the event has `$feature_flag_reason_code` "holdout", `$feature_flag_rule_type` "experiment" and `$feature_flag_rule_id` "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
-- **AND** it has no `$feature_flag_variant`
+- **AND** it has no `$feature_flag_variant_key`
 
 #### Scenario: A terminal rollout exclusion names the rule but no variant
 - **GIVEN** the record for "checkout-flow" has value false, reason code `rollout_miss`, config version 2, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
 - **WHEN** a read of "checkout-flow" emits `$feature_flag_called`
 - **THEN** the event has `$feature_flag_reason_code` "rollout_miss" and `$feature_flag_rule_id` "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
-- **AND** it has no `$feature_flag_variant`
+- **AND** it has no `$feature_flag_variant_key`
 
 #### Scenario: A paused experiment names the rule but no variant
 - **GIVEN** the record for "checkout-flow" has value false, reason code `experiment_paused`, config version 2, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
 - **WHEN** a read of "checkout-flow" emits `$feature_flag_called`
 - **THEN** the event has `$feature_flag_reason_code` "experiment_paused" and `$feature_flag_rule_id` "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
-- **AND** it has no `$feature_flag_variant`
+- **AND** it has no `$feature_flag_variant_key`
 
 #### Scenario: Targeted and percentage matches have no variant
 - **GIVEN** the record for "beta-ui" has value true, reason code `targeting_match`, config version 2, rule type `targeted_release` and rule id "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96"
 - **AND** the record for "new-nav" has value true, reason code `targeting_match`, config version 2, rule type `percentage_rollout` and rule id "5a7e3b90-6c1d-4f2e-8b4a-9d0c1e2f3a45"
 - **WHEN** reads of "beta-ui" and "new-nav" emit `$feature_flag_called`
 - **THEN** each event has `$feature_flag_reason_code` "targeting_match" and its record's rule type and rule id
-- **AND** neither event has `$feature_flag_variant`
+- **AND** neither event has `$feature_flag_variant_key`
 
 #### Scenario: A no-rule match carries no rule identity
 - **GIVEN** the record for "beta-ui" has value false, reason code `no_rule_match` and config version 2
 - **WHEN** a read of "beta-ui" emits `$feature_flag_called`
 - **THEN** the event has `$feature_flag_config_version` 2 and `$feature_flag_reason_code` "no_rule_match"
-- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant`
+- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`
 
 #### Scenario: A failed record carries no rule identity
 - **GIVEN** the record for "beta-ui" has `failed` true, reason code `dependency_error` and config version 2
 - **WHEN** a read of "beta-ui" emits `$feature_flag_called`
 - **THEN** the event has `$feature_flag_config_version` 2 and `$feature_flag_reason_code` "dependency_error"
-- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant`
+- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`
 
 #### Scenario: An unknown reason code is sent unchanged without rule identity
 - **GIVEN** the record for "beta-ui" has value true, reason code "future_reason", config version 2, rule type `targeted_release` and rule id "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96"
 - **WHEN** a read of "beta-ui" emits `$feature_flag_called`
 - **THEN** the read returns true
 - **AND** the event has `$feature_flag_config_version` 2 and `$feature_flag_reason_code` "future_reason"
-- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant`
+- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`
 - **AND** no `$experiment_exposure` event is enqueued
 
 #### Scenario: A record without a reason code keeps its config version
 - **GIVEN** the record for "beta-ui" has value true, config version 2 and no reason
 - **WHEN** a read of "beta-ui" emits `$feature_flag_called`
 - **THEN** the event has `$feature_flag_config_version` 2
-- **AND** it has none of `$feature_flag_reason_code`, `$feature_flag_reason`, `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant`
+- **AND** it has none of `$feature_flag_reason_code`, `$feature_flag_reason`, `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`
 - **AND** no `$experiment_exposure` event is enqueued
 
 #### Scenario: A rule ID without a rule type is not sent
@@ -460,20 +517,20 @@ The SDK SHALL NOT add any of these properties for a config version 1 record, a r
 - **WHEN** a read of "beta-ui" emits `$feature_flag_called`
 - **THEN** the read returns true
 - **AND** the event has `$feature_flag_config_version` 2 and `$feature_flag_reason_code` "targeting_match"
-- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant`
+- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`
 
 #### Scenario: A targeting match that names an experiment rule is not attributed
 - **GIVEN** the record for "checkout-flow" has value true, reason code `targeting_match`, config version 2, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
 - **WHEN** a read of "checkout-flow" emits `$feature_flag_called`
 - **THEN** the event has `$feature_flag_config_version` 2 and `$feature_flag_reason_code` "targeting_match"
-- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant`
+- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`
 - **AND** no `$experiment_exposure` event is enqueued
 
 #### Scenario: A forbidden field in the record is not sent
 - **GIVEN** the record for "checkout-flow" has reason code `holdout`, config version 2, rule type `experiment`, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and also a variant key "test"
 - **WHEN** a read of "checkout-flow" emits `$feature_flag_called`
 - **THEN** the event has `$feature_flag_rule_id` "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
-- **AND** it has no `$feature_flag_variant`
+- **AND** it has no `$feature_flag_variant_key`
 
 #### Scenario: A number value is reported with its legacy rendering
 - **GIVEN** the record for "search-ranking" has the number value 25, reason code `targeting_match`, config version 2, rule type `targeted_release` and rule id "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96"
@@ -483,7 +540,7 @@ The SDK SHALL NOT add any of these properties for a config version 1 record, a r
 #### Scenario: Config version 1 events do not change
 - **GIVEN** the record for "legacy-layout" has value "compact", reason code `condition_match` with description "Matched condition set 1", config version 1 and variant key "compact"
 - **WHEN** a read of "legacy-layout" emits `$feature_flag_called`
-- **THEN** the event has none of `$feature_flag_config_version`, `$feature_flag_reason_code`, `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant`
+- **THEN** the event has none of `$feature_flag_config_version`, `$feature_flag_reason_code`, `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`
 - **AND** in an SDK that sends `$feature_flag_reason`, the event has `$feature_flag_reason` "Matched condition set 1"
 
 ### Requirement: Config version 2 dedupe key
@@ -509,13 +566,13 @@ As a result, a repeated read of the same outcome emits no second event, while ea
 - **GIVEN** a read for distinct id "user-123" emitted `$feature_flag_called` for "pricing-page" with value true, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "control"
 - **WHEN** a later evaluation assigns "user-123" variant key "test" in the same rule, still with value true
 - **AND** "pricing-page" is read again
-- **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_variant` "test"
+- **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_variant_key` "test"
 
 #### Scenario: A holdout after a variant of the same rule emits a new event
 - **GIVEN** a read for distinct id "user-123" emitted `$feature_flag_called` for "checkout-flow" with value false, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "control"
 - **WHEN** a later evaluation puts "user-123" in the holdout of the same rule, with value false
 - **AND** "checkout-flow" is read again
-- **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_reason_code` "holdout" and no `$feature_flag_variant`
+- **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_reason_code` "holdout" and no `$feature_flag_variant_key`
 
 #### Scenario: A paused experiment after a holdout of the same rule emits a new event
 - **GIVEN** a read for distinct id "user-123" emitted `$feature_flag_called` for "checkout-flow" with value false, reason code `holdout`, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
@@ -534,3 +591,174 @@ As a result, a repeated read of the same outcome emits no second event, while ea
 - **WHEN** "beta-ui" becomes a config version 2 flag whose record for "user-123" has value true, reason code `targeting_match`, rule type `targeted_release` and rule id "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96"
 - **AND** "beta-ui" is read again
 - **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_config_version` 2
+
+### Requirement: Failed direct getter evaluations report evaluation_failed
+
+When a direct single-flag getter has no successfully evaluated value for its context because its detailed remote record is marked `failed: true`, a `$feature_flag_called` event emitted for that read SHALL include `evaluation_failed` in `$feature_flag_error`. A present-but-failed record MUST NOT be classified as `flag_missing` merely because it supplies no value. This per-flag classification SHALL NOT depend on the response-wide `errorsWhileComputingFlags` bit; existing response-level errors remain independently reportable.
+
+For a failed direct read without a successful fallback, `$feature_flag_response` SHALL use the platform's documented missing response sentinel, meaning the null, false, or omitted response field it uses when no value is available. It MUST NOT use a caller default or treat a failed placeholder as an evaluated value. This also applies to failed config version 2 records instead of the ordinary evaluated-value rendering. Their diagnostic config-version and reason metadata SHALL remain governed by the existing attribution rules.
+
+The SDK SHALL preserve its existing dedupe behavior and feature flag event controls. This requirement MUST NOT cause an event when the read's event decision is false. A successfully evaluated value from the source actually used for the read MUST NOT acquire `evaluation_failed` solely because an unused remote record or another key failed. Snapshot missing/unresolved access rules remain governed by `evaluate-flags`.
+
+#### Scenario: A present failed flag is not reported as missing (@both)
+- **GIVEN** a fresh SDK instance has no successful fallback for "checkout"
+- **AND** remote evaluation returns "checkout" with enabled false and failed true
+- **AND** the read's feature flag event decision is true
+- **WHEN** get feature flag result "checkout" is called
+- **AND** the public flush completes delivery to an isolated mock ingestion service
+- **THEN** the received "$feature_flag_called" event for "checkout" reports "evaluation_failed" in "$feature_flag_error"
+- **AND** it does not report "flag_missing"
+- **AND** "$feature_flag_response" uses the platform's documented missing response sentinel
+
+#### Scenario: Failed flag diagnostics coexist with response-wide errors (@both)
+- **GIVEN** a fresh SDK instance has no successful fallback for "checkout"
+- **AND** remote evaluation returns "checkout" with failed true and reports errorsWhileComputingFlags true
+- **AND** the read's feature flag event decision is true
+- **WHEN** get feature flag result "checkout" is called
+- **AND** the public flush completes delivery to an isolated mock ingestion service
+- **THEN** the received "$feature_flag_called" event for "checkout" reports "evaluation_failed"
+- **AND** "$feature_flag_error" also contains "errors_while_computing_flags"
+
+#### Scenario: A healthy sibling does not inherit another flag's failure (@both)
+- **GIVEN** remote evaluation returns "checkout" with failed true and "beta-ui" with enabled false and failed false
+- **AND** the read's feature flag event decision is true
+- **WHEN** get feature flag result "beta-ui" is called
+- **AND** the public flush completes delivery to an isolated mock ingestion service
+- **THEN** the received "$feature_flag_called" event for "beta-ui" reports response false
+- **AND** it does not report "evaluation_failed"
+
+#### Scenario: Event suppression also applies to failed direct getter reads (@both)
+- **GIVEN** remote evaluation returns "checkout" with failed true and no successful fallback supplies a value
+- **AND** the read's feature flag event decision is false
+- **WHEN** get feature flag result "checkout" is called
+- **AND** the public flush completes for an isolated mock ingestion service
+- **THEN** no "$feature_flag_called" event for "checkout" is received
+
+#### Scenario: Failed remote fallback reports evaluation_failed after inconclusive local evaluation (@server)
+- **GIVEN** local evaluation for "checkout" is inconclusive and remote fallback is enabled
+- **AND** the fallback returns "checkout" with enabled false and failed true
+- **AND** no successful fallback supplies a value
+- **AND** the read's feature flag event decision is true
+- **WHEN** get feature flag result "checkout" is called for that evaluation context
+- **AND** the public flush completes delivery to an isolated mock ingestion service
+- **THEN** the received "$feature_flag_called" event for "checkout" reports "evaluation_failed" in "$feature_flag_error"
+- **AND** it does not report "flag_missing"
+- **AND** "$feature_flag_response" uses the platform's documented missing response sentinel
+
+### Requirement: Client-level feature flag event default
+
+A client SDK that exposes a client-level feature flag event configuration option (`sendFeatureFlagEvent`, in platform casing) SHALL apply it to every flag read that can emit `$feature_flag_called`, including the value getter, the enablement getter, and the structured result getter.
+
+Each read SHALL decide whether to emit in this order: the per-call option when the caller supplied one, then the client-level configuration value, then `true`. A read SHALL NOT default its per-call option to `true` and thereby bypass a disabled client-level configuration. A wrapper SDK that forwards the read to an underlying native or browser SDK SHALL omit the per-call override when the caller supplied none, so the underlying SDK applies its own configured default. Payload-only getters that never emit `$feature_flag_called` take no option and are unaffected.
+
+When the decision is `false`, the read SHALL emit no `$feature_flag_called` event and SHALL NOT consult or update the dedupe tracker, so a later opted-in read of the same flag and value still emits.
+
+#### Scenario: Client-level event default off silences flag reads (@client @requires:flag_event_default)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and its client-level feature flag event default disabled
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **WHEN** get feature flag result "beta-ui" is called
+- **AND** get feature flag "beta-ui" is called
+- **AND** is feature enabled "beta-ui" is called
+- **THEN** no event named "$feature_flag_called" should be enqueued
+
+#### Scenario: Per-call tracking option overrides a disabled client-level default (@client @requires:flag_event_default)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and its client-level feature flag event default disabled
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **WHEN** get feature flag result "beta-ui" is called with tracking enabled
+- **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "beta-ui"
+
+#### Scenario: Suppressed read leaves the dedupe tracker untouched (@client)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token"
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **WHEN** get feature flag result "beta-ui" is called with tracking disabled
+- **AND** get feature flag result "beta-ui" is called
+- **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "beta-ui"
+
+### Requirement: Flag definition identity on flag-called events
+
+A `$feature_flag_called` event SHALL identify the flag definition that produced the value through
+`$feature_flag_id` and `$feature_flag_version`, whether the value came from a remote evaluation
+response or from local evaluation.
+
+- A remotely evaluated read SHALL take both values from the flag's evaluation metadata in the response.
+- A locally evaluated read SHALL take them from the `id` and `version` of the local flag definition that
+  produced the value. An SDK SHALL NOT treat local definitions as carrying no version.
+- The SDK SHALL read the local definition from the same definitions snapshot that produced the value,
+  not from its current definitions state, so a definitions refresh between evaluation and capture cannot
+  report another revision's identity.
+- Each property SHALL be omitted when its source does not carry it. A missing `version` SHALL NOT
+  suppress `$feature_flag_id`, and an absent definition SHALL NOT fail the read or the event.
+- Every read path that emits `$feature_flag_called` SHALL follow this rule, including value-only,
+  enabled-state and structured-result getters, and a payload read that the caller opted into tracking.
+- A structured snapshot read (`evaluate-flags`) SHALL record the same `id` and `version` on the locally
+  evaluated flag record it exposes, so an exposure captured from the snapshot carries them too.
+
+`$feature_flag_id` and `$feature_flag_version` are already on the minimal-event allowlist, so a minimized
+event carries whichever of them the read resolved.
+
+Known gap: posthog-node sends `$feature_flag_id` but not `$feature_flag_version` on a locally evaluated
+read, and its snapshot record hardcodes `version: undefined` for a locally evaluated flag. posthog-go sends
+neither property on a locally evaluated read, because it reads both from the remote `FlagDetail` only, and
+its snapshot record for a locally evaluated flag leaves both unset. A follow-up should take them from the
+local definition in both SDKs.
+
+#### Scenario: A locally evaluated read reports the definition's id and version (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and a personal API key for local evaluation
+- **AND** local feature flag definitions include a flag "local-flag" with id 4211 and version 7 rolled out to distinct id "user-123"
+- **WHEN** get feature flag "local-flag" is called for distinct id "user-123"
+- **THEN** no remote flag evaluation request should be sent
+- **AND** one event named "$feature_flag_called" should be enqueued
+- **AND** the enqueued event properties should include:
+  | property                | value      |
+  | $feature_flag           | local-flag |
+  | locally_evaluated       | true       |
+  | $feature_flag_id        | 4211       |
+  | $feature_flag_version   | 7          |
+
+#### Scenario: A local definition without a version still reports its id (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and a personal API key for local evaluation
+- **AND** local feature flag definitions include a flag "unversioned-flag" with id 4212 and no version rolled out to distinct id "user-123"
+- **WHEN** get feature flag "unversioned-flag" is called for distinct id "user-123"
+- **THEN** one event named "$feature_flag_called" should be enqueued
+- **AND** the enqueued event properties should include:
+  | property         | value |
+  | $feature_flag_id | 4212  |
+- **AND** the enqueued event properties should not include "$feature_flag_version"
+
+#### Scenario: A snapshot read carries the local definition's identity (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and a personal API key for local evaluation
+- **AND** local feature flag definitions include a flag "local-flag" with id 4211 and version 7 rolled out to distinct id "user-123"
+- **WHEN** flags are evaluated once for distinct id "user-123"
+- **AND** the enabled state of "local-flag" is read from the resulting snapshot
+- **THEN** one event named "$feature_flag_called" should be enqueued
+- **AND** the enqueued event properties should include:
+  | property                | value |
+  | $feature_flag_id        | 4211  |
+  | $feature_flag_version   | 7     |

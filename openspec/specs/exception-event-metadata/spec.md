@@ -111,9 +111,18 @@ First-party integrations SHALL use the following canonical sources where applica
 | Rails request middleware | `rails.middleware` |
 | Rails error reporter | `rails.error_reporter` |
 | Rails Active Job | `rails.active_job` |
+| Rails Action Cable | `rails.action_cable` |
+| Rails runner terminal exit hook | `rails.runner` |
+| Rails ActionController::Live streaming | `rails.live` |
+| Rails streaming template rendering | `rails.streaming_template` |
+| Sidekiq error handler | `sidekiq.error_handler` |
+| Sidekiq death handler | `sidekiq.death_handler` |
 | PHP exception handler | `php.exception_handler` |
 | PHP error handler | `php.error_handler` |
 | PHP shutdown handler | `php.shutdown_handler` |
+| ASP.NET Core request-context middleware | `aspnetcore.request_context_middleware` |
+| .NET AppDomain unhandled exception | `dotnet.appdomain_unhandled_exception` |
+| .NET TaskScheduler unobserved task exception | `dotnet.task_scheduler_unobserved_task_exception` |
 | Go HTTP recovery middleware | `go.http_recover_middleware` |
 | Go slog handler | `go.slog` |
 | iOS native crash reporter | `ios.crash_reporter` |
@@ -129,10 +138,26 @@ A maintained integration not listed here SHALL use the same lowercase `<technolo
 - **THEN** the outermost exception should have `mechanism.type` equal to `middleware`
 - **AND** `$exception_source` should equal `django.middleware`
 
+#### Scenario: Streaming boundary after the response has started keeps the middleware category (@both)
+- **GIVEN** a Rails `ActionController::Live` response fails after the headers have been sent
+- **WHEN** the streaming integration captures the exception
+- **THEN** the outermost exception should have `mechanism.type` equal to `middleware`
+- **AND** the outermost exception should have `mechanism.handled` equal to `false`
+- **AND** `$exception_source` should equal `rails.live`
+- **WHEN** a streaming template body instead fails while rendering
+- **THEN** `$exception_source` should equal `rails.streaming_template`
+
 #### Scenario: Generic manual capture omits a concrete source (@both)
 - **WHEN** the public exception API captures a caught exception without integration context
 - **THEN** the outermost exception should have `mechanism.type` equal to `generic`
 - **AND** the event should omit `$exception_source`
+
+#### Scenario: Worker terminal failure handler keeps the category separate from the hook (@server)
+- **GIVEN** a background worker's terminal failure callback observes a job failure that escaped the job
+- **WHEN** the integration captures the exception
+- **THEN** the outermost exception should have `mechanism.type` equal to `task`
+- **AND** the outermost exception should have `mechanism.handled` equal to `false`
+- **AND** `$exception_source` should name the concrete worker hook
 
 #### Scenario: Unknown integration type is preserved (@both)
 - **GIVEN** a typed integration supplies an unknown non-empty mechanism type
@@ -142,6 +167,8 @@ A maintained integration not listed here SHALL use the same lowercase `<technolo
 ### Requirement: Explicit exception handled state
 
 The outermost exception SHALL serialize `mechanism.handled` when the capture boundary knows whether the exception escaped the relevant application boundary. It SHALL use `true` when application code deliberately reports or consumes the exception at that boundary, including manual capture, deliberate logger or console capture, and a framework handler that converts the failure into an application response. It SHALL use `false` when the exception escapes that application boundary.
+
+For a framework-managed background job retry, the relevant application boundary SHALL include the framework's job execution and retry handler, not only the user job method. If an integration reports an exception consumed by that handler while scheduling another execution without letting the exception escape job execution, the outermost exception SHALL have `mechanism.handled` equal to `true`. If the exception escapes job execution, including after retry exhaustion without a consuming handler, it SHALL have `mechanism.handled` equal to `false`. This requirement does not require integrations to emit exception events for retries or change their reporting defaults.
 
 A framework, SDK, global handler, or crash reporter observing an exception does not by itself make the exception handled. When handled state is unknown, the producer SHALL omit `mechanism.handled`; it MUST NOT serialize unknown as `false`. A top-level `$exception_handled` property does not replace the nested mechanism field.
 
@@ -155,6 +182,18 @@ Each nested entry SHALL preserve its own independently known handled state. Bein
 - **GIVEN** a framework exception handler converts an exception into an application response
 - **WHEN** the handler captures the exception
 - **THEN** the outermost exception should have `mechanism.handled` equal to `true`
+
+#### Scenario: Framework retry handler consumes the job failure (@server)
+- **GIVEN** a job method raises an exception
+- **AND** the framework retry handler consumes it and schedules another execution without letting the exception escape job execution
+- **WHEN** the integration reports that retry failure
+- **THEN** the outermost exception should have `mechanism.handled` equal to `true`
+
+#### Scenario: Exhausted retry failure escapes job execution (@server)
+- **GIVEN** a job has exhausted its retry attempts
+- **AND** no framework or application handler consumes the terminal exception
+- **WHEN** the integration reports the exception escaping job execution
+- **THEN** the outermost exception should have `mechanism.handled` equal to `false`
 
 #### Scenario: Exception escaping application code is unhandled (@both)
 - **GIVEN** infrastructure observes an exception after it escapes the relevant application boundary

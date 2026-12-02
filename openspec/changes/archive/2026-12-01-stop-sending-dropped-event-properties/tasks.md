@@ -1,6 +1,6 @@
 ## 1. Spec delta
 
-- [x] 1.1 Add "Events omit the properties PostHog does not store" to `capture`, with the property table, the caller pass-through rule, the no-option rule, and scenarios for a client event, a server snapshot capture, `send_feature_flags`, `$feature_flag_called`, survey and tour state, and a caller-supplied value
+- [x] 1.1 Add "Events omit the properties PostHog does not store" to `capture`, with the property table, the caller pass-through rule, the no-option rule, and scenarios for a client event, `send_feature_flags`, `$feature_flag_called`, survey and tour state, and a caller-supplied value
 - [x] 1.2 Modify `capture` "Server SDKs build every event in one layer order" to drop `$active_feature_flags` from the fill layer
 - [x] 1.3 Remove `capture` "Empty variant is not an active feature flag"
 - [x] 1.4 Modify `evaluate-flags` "Reuse snapshot for capture enrichment"

@@ -5,7 +5,7 @@
 **Audited against sdk-specs commit:** `75c8f5d80f6da165dd8874301476aa8d5520f3a6`
 **Summary:** 8 ✅ · 14 🟡 · 9 ❌ · 33 ➖ · 0 ❓
 
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`). This note rescores no row. The next audit scores it. Ship the fix only after every PostHog project stores its events in the event store that drops these properties. This SDK must stop adding `$active_feature_flags` (`posthog.go:878`, `feature_flag_evaluations.go:275` at `5d1bb0752`) and `$feature_flag_payload` on `$feature_flag_called` (`feature_flag_evaluations.go:343`).
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`posthog.go:878`, `feature_flag_evaluations.go:275` at `5d1bb0752`) and `$feature_flag_payload` on `$feature_flag_called` (`feature_flag_evaluations.go:343`).
 
 Note on repo layout: `posthog-go` is a single-package, server-only SDK (module
 `github.com/posthog/posthog-go`, package `posthog` at the repo root). Key files: `posthog.go`

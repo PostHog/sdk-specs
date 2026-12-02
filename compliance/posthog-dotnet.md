@@ -5,7 +5,7 @@
 **Audited against sdk-specs commit:** `75c8f5d80f6da165dd8874301476aa8d5520f3a6`
 **Summary:** 5 ✅ · 19 🟡 · 10 ❌ · 30 ➖ · 0 ❓
 
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`). This note rescores no row. The next audit scores it. Ship the fix only after every PostHog project stores its events in the event store that drops these properties. This SDK must stop adding `$active_feature_flags` (`src/PostHog/PostHogClient.cs:837` at `f69acdb32`).
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`src/PostHog/PostHogClient.cs:837` at `f69acdb32`).
 
 Note on repo layout: `posthog-dotnet` is a multi-package repo with three shipped NuGet packages —
 `PostHog` (core, `src/PostHog/`), `PostHog.AspNetCore` (`src/PostHog.AspNetCore/`), and `PostHog.AI`

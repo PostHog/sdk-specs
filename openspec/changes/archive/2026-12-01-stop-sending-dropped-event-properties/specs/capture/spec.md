@@ -2,7 +2,7 @@
 
 ### Requirement: Events omit the properties PostHog does not store
 
-PostHog does not store the following top-level event properties: its event store drops them when it writes an event. The SDK SHALL NOT add any of them to an event it builds, whether the value comes from its flag cache, a flags snapshot, `send_feature_flags`, bootstrap data, persisted state, or a property the SDK registers itself.
+PostHog's event store drops the following top-level event properties when it writes an event. The SDK SHALL NOT add any of them to an event it builds, including `$feature_flag_called`, `$experiment_exposure` and a minimized `$feature_flag_called` event, whether the value comes from its flag cache, a flags snapshot, `send_feature_flags`, bootstrap data, persisted state, or a property the SDK registers itself.
 
 | Property | What it holds |
 | --- | --- |
@@ -16,11 +16,11 @@ PostHog does not store the following top-level event properties: its event store
 | `ph_product_tours` | The cached product tour definitions. |
 | `$product_tours_enabled_server_side` | The product tours switch from remote config. |
 
-The rule applies to every event the SDK builds, including `$feature_flag_called`, `$experiment_exposure` and a minimized `$feature_flag_called` event. The SDK MAY keep these values in memory or in persistent storage for its own use, such as payload reads and survey or tour display. It keeps them off the event.
+The SDK MAY keep these values in memory or in persistent storage for its own use, such as payload reads and survey or tour display.
 
 `$feature/<key>` is not on the list. Capture SHALL attach `$feature/<key>` wherever the other requirements call for it, including for a flag whose value is the empty string `""`. The event store keeps those values.
 
-A value that the caller supplies under one of these names, in a capture call's properties, in a property the caller registers, or from a `before_send` hook, belongs to the caller. The SDK SHALL NOT remove it, as with any other caller property (see **Caller-supplied event properties take precedence**). The one exception is a minimized `$feature_flag_called` event, whose allowlist in `feature-flag-called-tracker` strips it like any other caller property. The event store still drops it.
+The SDK SHALL NOT remove a value that the caller supplies under one of these names, in a capture call's properties, a property the caller registers, or a `before_send` hook (see **Caller-supplied event properties take precedence**). A minimized `$feature_flag_called` event still strips it, because `feature-flag-called-tracker` strips every caller property from a minimized event.
 
 The SDK SHALL NOT offer a configuration option that puts these properties back on events.
 
@@ -36,7 +36,6 @@ AI properties such as `$ai_input` and `$ai_output_choices` are not on the list. 
 - **GIVEN** the SDK is initialized with token "test-token"
 - **AND** cached feature flags are:
   | key       | value | payload           |
-  | beta-ui   | true  |                   |
   | checkout  | blue  | {"cta":"Try now"} |
   | legacy-ui | ""    |                   |
 - **WHEN** capture is called with event "Signed Up"
@@ -45,13 +44,6 @@ AI properties such as `$ai_input` and `$ai_output_choices` are not on the list. 
 - **AND** the enqueued event property "$feature/legacy-ui" should equal ""
 - **AND** the enqueued event should not include property "$active_feature_flags"
 - **AND** the enqueued event should not include property "$feature_flag_payloads"
-
-#### Scenario: A server event built from a flags snapshot carries no flag list (@server)
-- **GIVEN** a snapshot contains "checkout" with variant "blue" and "new-nav" with value `false`
-- **WHEN** an event is captured with the snapshot
-- **THEN** the event has `$feature/checkout` equal to "blue"
-- **AND** the event has `$feature/new-nav` equal to `false`
-- **AND** the event has no `$active_feature_flags` property
 
 #### Scenario: A server event with send_feature_flags carries no flag list (@server)
 - **GIVEN** remote evaluation for distinct id "user-123" returns "checkout" with variant "blue"

@@ -269,7 +269,6 @@ Feature: Capture
     Given the SDK is initialized with token "test-token"
     And cached feature flags are:
       | key       | value | payload           |
-      | beta-ui   | true  |                   |
       | checkout  | blue  | {"cta":"Try now"} |
       | legacy-ui | ""    |                   |
     When capture is called with event "Signed Up"

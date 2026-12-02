@@ -120,7 +120,7 @@ When the SDK captures `$feature_flag_called` for a flag that was bootstrapped, i
 - `$feature_flag_bootstrapped_response` — the bootstrapped value for that key, when one was provided.
 - `$used_bootstrap_value` — true until the SDK has received a successful `/flags` response, otherwise false. The "flags loaded from remote" signal that drives this SHALL be set after any successful `/flags` response (HTTP 200), including a response that reports `errorsWhileComputingFlags`. It is a global "a remote response has been received" marker, not per-key provenance. It SHALL be cleared on `reset()`, so it correctly reports true again for a new identity until that identity's first `/flags` response.
 
-The SDK SHALL NOT add the bootstrapped payload to the event (see `capture`, **Events omit the properties PostHog does not store**). The payload stays available through the payload getters.
+The event does not carry the bootstrapped payload (see `capture`, **Events omit the properties PostHog does not store**).
 
 #### Scenario: Flag call before the first flags response reports bootstrap use
 - **GIVEN** the SDK is initialized with `bootstrap.featureFlags` `{ "beta-ui": true }`
@@ -225,3 +225,4 @@ When `bootstrap.featureFlags` is applied at setup, the SDK SHALL fire its flags-
 - **WHEN** setup completes, before any `/flags` response
 - **THEN** the listener is invoked with the served flags including `"beta-ui": true`
 - **AND** no `/flags` network request is required for the listener to be invoked
+

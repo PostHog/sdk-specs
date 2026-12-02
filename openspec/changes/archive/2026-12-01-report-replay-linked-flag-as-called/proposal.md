@@ -50,7 +50,7 @@ _None._
 
 ### Modified Capabilities
 
-- `session-replay-ingestion-controls`: "Linked feature flag gating" makes the report firm and adds scenarios. "Hybrid (multi-layer) SDK ingestion controls" names the layer that reports.
+- `session-replay-ingestion-controls`: "Linked feature flag gating" makes the report firm and adds scenarios. "Hybrid (multi-layer) SDK ingestion controls" names the layer that reports. "Replay enablement gate" scopes its precondition to recording, so it does not stop the report.
 - `session-replay-trigger-groups`: "Flag leg" reverses SHALL NOT and replaces one scenario.
 
 ## Impact

@@ -20,7 +20,7 @@ The SDK MAY keep these values in memory or in persistent storage for its own use
 
 `$feature/<key>` is not on the list. Capture SHALL attach `$feature/<key>` wherever the other requirements call for it, including for a flag whose value is the empty string `""`. The event store keeps those values.
 
-The SDK SHALL NOT remove a value that the caller supplies under one of these names, in a capture call's properties, a property the caller registers, or a `before_send` hook (see **Caller-supplied event properties take precedence**). A minimized `$feature_flag_called` event still strips it, because `feature-flag-called-tracker` strips every caller property from a minimized event.
+The SDK SHALL NOT remove a value that the caller supplies under one of these names, in a capture call's properties, a property the caller registers, or a `before_send` hook (see **Caller-supplied event properties take precedence**). A minimized `$feature_flag_called` event still strips a value from the call's properties or a registered property, because `feature-flag-called-tracker` strips those from a minimized event. A value that a `before_send` hook adds stays, because the hook runs after the allowlist (see **Server SDKs build every event in one layer order**).
 
 The SDK SHALL NOT offer a configuration option that puts these properties back on events.
 

@@ -27,4 +27,5 @@ PostHog has no per-project setting for this, and the event store has no per-proj
 ## Risks
 
 - A customer who queries `$active_feature_flags` or a payload property on the older event store loses the value once their SDK upgrades. The rollout condition in the proposal holds the SDK releases until every project uses the store that already drops them.
-- `$surveys_activated` and the product tour keys are browser persistence state. posthog-js already hides the tour keys. Hiding `$surveys_activated` keeps it in persistence, where survey display reads it.
+- `$surveys_activated`, the product tour keys, `$active_feature_flags` and `$feature_flag_payloads` are also posthog-js persistence keys. posthog-js hides a persistence key from events by name, so hiding one of these keys also drops a value the caller registers under that name, which the rule forbids. posthog-js keeps its own state under keys a caller does not register and leaves the public names to the caller.
+- Realtime destinations read the event before the event store drops anything. The RudderStack destination forwards `$active_feature_flags` as `context.active_feature_flags`, so customers who forward events through it lose that field once their SDK upgrades.

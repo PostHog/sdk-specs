@@ -23,7 +23,7 @@ report differs from the V1 report only as follows:
   mobile V1 exception does not apply to flag legs.
 - posthog-ios and posthog-android SHALL report the flag legs on each path where they report the V1
   linked flag: the cached config at start-up, the remote config, and the `/flags` response. As for
-  the V1 linked flag, the posthog-ios report at start-up sends nothing.
+  the V1 linked flag, the report at start-up sends nothing on posthog-ios and posthog-android.
 - The V1 `linkedFlag` is not applied under trigger groups (see "Ignore the V1 gating fields under
   trigger groups"), and the SDK SHALL NOT report it.
 - In a hybrid SDK, the layer that owns the replay gating decision for the groups reports the flag

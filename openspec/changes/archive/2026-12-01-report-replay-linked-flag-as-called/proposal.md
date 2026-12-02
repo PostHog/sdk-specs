@@ -26,7 +26,7 @@ A project that gates session replay behind a feature flag expects the usage data
 - **V2, "Flag leg" (session-replay-trigger-groups).** The "SHALL NOT capture `$feature_flag_called`" sentence is reversed. The SDK SHALL report each flag that a group's flag leg names, by the V1 rules, which the requirement refers to instead of restating them.
   - One report per flag, not one per group. Events cannot show this, because the tracker dedupe collapses a repeated report of one value, so no scenario covers it.
   - A `{ flag, variant }` leg whose flag has a boolean value is reported with that value: the mobile V1 exception does not apply.
-  - iOS and Android report flag legs on each path where they report the V1 linked flag: the cached config at start-up, the remote config, and the `/flags` response. As for V1, the posthog-ios report at start-up sends nothing.
+  - iOS and Android report flag legs on each path where they report the V1 linked flag: the cached config at start-up, the remote config, and the `/flags` response. As for V1, the report at start-up sends nothing on posthog-ios and posthog-android.
   - The V1 `linkedFlag` is still not applied under trigger groups, and the SDK does not report it.
   - The scenario "Evaluating a flag leg captures no $feature_flag_called event" is replaced by scenarios for one group, a variant leg with a boolean value, two groups with two flags, the setting off, a flag with no value, repeated decisions, and the ignored V1 `linkedFlag`.
 

@@ -26,7 +26,7 @@ the questions are written by the server, like a tool result.
 - **Manual capture**: the call step takes the request's `inputResponses`. A method that captures a
   round takes its `inputRequests`, and the SDK builds both properties from them.
 - **Payload privacy** and **Event size bounds**: both cover the new properties and their keys.
-- **Optional events**: the `$mcp_input_required` bullet defines both properties, with four
+- **Optional events**: the `$mcp_input_required` bullet defines both properties, with five
   scenarios.
 - **Configuration** and **Property reference**: the response capture row and three property rows.
 

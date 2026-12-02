@@ -940,7 +940,9 @@ binary passes, with the key limit of "Property reference" in place of the string
 other credential-shaped values below does not extend to keys, because entropy detectors read field names
 such as `Get_Organization_Memberships` as credentials. When cutting or redaction makes keys of one object
 equal, the SDK SHALL keep the entry whose key as received sorts first by Unicode code point.
-`$mcp_input_keys` SHALL count a name the PostHog token or URL pass would change as a name that was not
+The key list SHALL NOT apply to the top-level keys of `$mcp_input_requests` and `$mcp_input_responses`:
+they name the server's questions, so a question called `password` does not make its entry a secret. It
+applies inside each entry. `$mcp_input_keys` SHALL count a name the PostHog token or URL pass would change as a name that was not
 recorded.
 
 These passes SHALL cost in proportion to the property limits, not to the payload. The SDK SHALL first
@@ -1200,6 +1202,14 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
 - **AND** the SDK is flushed
 - **THEN** the "$mcp_input_required" event's property "$mcp_input_requests" should contain "recipient"
 - **AND** the "$mcp_input_required" event's property "$mcp_input_requests" should not contain "Ada Lovelace"
+
+#### Scenario: A question named like a secret still records the choice (@mcp_input_required_capable)
+- **GIVEN** an MCP server instrumented by the SDK with a tool "sign_in" that first returns a result with resultType "input_required" and one "elicitation/create" request under key "password" in form mode
+- **WHEN** an MCP client calls tool "sign_in"
+- **AND** the MCP client retries the call with inputResponses `{"password": {"action": "accept", "content": {"password": "hunter2"}}}`, and the tool returns a complete result
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_input_responses" should be `{"password": {"action": "accept"}}`
+- **AND** no event should contain "hunter2"
 
 ### Requirement: Virtual tools
 

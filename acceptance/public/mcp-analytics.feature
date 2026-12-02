@@ -126,6 +126,21 @@ Feature: MCP analytics
     Then the "$mcp_input_required" event property "$mcp_input_requests" should contain "recipient"
     And the "$mcp_input_required" event property "$mcp_input_requests" should not contain "Ada Lovelace"
 
+  @server @mcp_input_required_capable
+  Scenario: A question named like a secret still records the choice
+    Given an instrumented MCP server with a tool "sign_in" that first returns a result with resultType "input_required" and requestState "opaque-state", carrying one "elicitation/create" request under key "password" in form mode with message "Confirm your sign-in"
+    When the MCP client calls tool "sign_in" with JSON arguments:
+      """application/json
+      {}
+      """
+    And the MCP client retries the call to "sign_in" with requestState "opaque-state" and JSON input responses:
+      """application/json
+      {"password":{"action":"accept","content":{"password":"hunter2"}}}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_input_responses" should equal JSON {"password":{"action":"accept"}}
+    And no received event should contain "hunter2"
+
   @server
   Scenario: A task handle is never counted as a successful call
     Given an instrumented MCP server with a tool "export_report" that returns a task and completes it later

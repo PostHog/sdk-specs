@@ -23,6 +23,9 @@ protocol already names, so it never carries what the user typed.
 - **Drop a form's pre-filled values.** A server fills `default` with the user's details, so a default is
   an answer the user has not typed yet. It is dropped for the same reason as `content`: masking misses
   names and addresses, and the question is clear without it.
+- **Do not read a question's name as a secret.** A server may name a question `password`. Matching that
+  name against the key list would hide the user's choice, which holds no secret, so the list applies only
+  inside each entry.
 - **Put the choices on whatever the retry produces.** A retry that completes or fails the call is a
   `$mcp_tool_call`; a retry that asks again is another `$mcp_input_required`. Each carries the answers
   to the round before it.

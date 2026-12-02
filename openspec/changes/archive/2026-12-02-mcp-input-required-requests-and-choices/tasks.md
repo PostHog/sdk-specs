@@ -4,7 +4,7 @@
   `$mcp_input_responses`, and response capture over `$mcp_input_requests`
 - [x] 1.2 Modify **Manual capture**: the call step takes `inputResponses`, and a round's capture method
   takes `inputRequests`
-- [x] 1.3 Modify **Optional events**: define `$mcp_input_requests` and `$mcp_input_responses`, with four
+- [x] 1.3 Modify **Optional events**: define `$mcp_input_requests` and `$mcp_input_responses`, with five
   scenarios
 - [x] 1.4 Modify **Payload privacy** and **Event size bounds** to cover the new properties and their keys
 
@@ -16,7 +16,7 @@
 
 ## 3. Acceptance
 
-- [x] 3.1 Add the four scenarios to `acceptance/public/mcp-analytics.feature` under
+- [x] 3.1 Add the five scenarios to `acceptance/public/mcp-analytics.feature` under
   `@mcp_input_required_capable`
 
 ## 4. Validation
@@ -32,5 +32,5 @@
 - [ ] 5.3 posthog-go: add both properties to `CaptureInputRequired` and the adapters
 - [ ] 5.4 posthog-rs: add both properties to `StartedToolCall::input_required` and the retry's call
 - [ ] 5.5 posthog-ruby: emit `$mcp_input_required` with both properties
-- [ ] 5.6 posthog-sdk-test-harness: step bindings for the four new `@mcp_input_required_capable`
+- [ ] 5.6 posthog-sdk-test-harness: step bindings for the five new `@mcp_input_required_capable`
   scenarios

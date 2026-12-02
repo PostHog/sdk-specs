@@ -554,10 +554,25 @@ Feature: Local Feature Flag Evaluator
   Scenario: A device-bucketed person flag without a device id is inconclusive
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled
-    And local feature flag "device-only" uses device-id bucketing and has only person-aggregated conditions
+    And local feature flag "device-only" uses device-id bucketing and has only person-aggregated conditions with a partial rollout
     When local feature flag "device-only" is evaluated without a device id
     Then local evaluation should be inconclusive
     And remote evaluation should remain eligible
+
+  @server
+  Scenario Outline: A device-bucketed condition the hash doesn't decide resolves without a device id
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "device-only" uses device-id bucketing and has only person-aggregated conditions
+    And its matching condition has <condition>
+    When local feature flag "device-only" is evaluated without a device id
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | condition                                                   | result |
+      | a 100% rollout and no variants                              | true   |
+      | a 100% rollout and a pinned variant "test" of a 50/50 split | "test" |
+      | a 100% rollout and variants where "test" has 100%           | "test" |
 
   @server
   Scenario Outline: Skipped release conditions don't contribute causes to a holdout without its identity

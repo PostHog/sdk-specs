@@ -16,8 +16,8 @@ For `{"key": "plan", "value": "pro"}` and person property `plan: "pro"`, the cur
 
 ## What Changes
 
-- **Unsupported property-filter types are inconclusive**: a `type` that is omitted, JSON `null` or an empty string is an unsupported type, inconclusive with `unsupported_definition`, in flag conditions and in dynamic-cohort leaves. The table row that matched it as a `person` filter is removed.
-- The person `created_at` scenario keeps only `type: "person"`. New scenarios cover an untyped flag filter, including with the key listed as known absent, and an untyped cohort leaf.
+- **Unsupported property-filter types are inconclusive**: a `type` that is omitted, JSON `null` or an empty string is an unsupported type, inconclusive with `unsupported_definition`, in flag conditions and in dynamic-cohort leaves. The table row that matched it as a `person` filter is removed. In a flag condition it makes the whole flag inconclusive before any condition is evaluated, because the service skips the whole flag; another matching condition, a false sibling filter, or `early_exit` doesn't resolve it. An untyped cohort leaf stays one inconclusive leaf.
+- The person `created_at` scenario keeps only `type: "person"`. New scenarios cover an untyped flag filter, including with the key listed as known absent, with a later catch-all condition, and with a false sibling filter, and an untyped cohort leaf.
 
 ## Capabilities
 
@@ -31,6 +31,6 @@ _None._
 
 ## Impact
 
-A flag with an untyped filter falls back to `/flags`, which returns no value for it, or stays unresolved in local-only mode. An untyped cohort leaf is one inconclusive input under the existing composition rules. That is stricter than the service's non-match, but it never gives a local result the service contradicts. A known-absent listing never resolves an untyped filter, because the type is checked before the known-absent table.
+A flag with an untyped filter in any condition falls back to `/flags`, which returns no value for it, or stays unresolved in local-only mode, even when another condition or filter would decide it locally. An untyped cohort leaf is one inconclusive input under the existing composition rules. That is stricter than the service's non-match, but it never gives a local result the service contradicts. A known-absent listing never resolves an untyped filter, because the type is checked before the known-absent table.
 
 SDKs that match untyped filters as person filters need a follow-up, and so does the harness case `feature_flags_unsupported_filter_types` › `missing_null_or_empty_type_is_person`.

@@ -1471,6 +1471,27 @@ Feature: Local Feature Flag Evaluator
       | the "type" field omitted | with person property key "created_at" listed as known absent |
 
   @server
+  Scenario: A filter without a usable type defers the flag even when another condition matches
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "untyped-or-catch-all" has a first condition with a filter with the "type" field omitted on key "plan", operator "exact", and condition value "pro"
+    And its second condition is a catch-all with rollout percentage 100.0
+    When local feature flag "untyped-or-catch-all" is evaluated with person property "plan" equal to "free"
+    Then local evaluation should be inconclusive for "untyped-or-catch-all"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario: A filter without a usable type defers the flag even when a sibling filter is false
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "untyped-and-false" has one condition with a filter with the "type" field omitted on key "region" and a "person" filter requiring "plan" to equal "pro"
+    When local feature flag "untyped-and-false" is evaluated with person property "plan" equal to "free"
+    Then local evaluation should be inconclusive for "untyped-and-false"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+  @server
   Scenario Outline: A cohort leaf without a usable type is inconclusive
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled

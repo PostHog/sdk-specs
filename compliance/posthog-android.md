@@ -796,9 +796,9 @@ re-read at 4.0.3 and still conforms, but their line numbers were not re-pointed.
   flag is reported as called, and since [#1013](https://github.com/PostHog/posthog-android/pull/1013)
   (`faf16573`) the report runs after the `/flags` load is committed. A `{ flag, variant }` linked flag
   with a boolean value sends nothing, a listed exception
-  (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:271` at `30b710d6`). The V2
+  (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:272` at `9655a572`). The V2
   flag-leg report (`session-replay-trigger-groups`) and the SHOULD to stop a multi-flag report pass
-  after `reset()` are in progress on branch `fix/replay-linked-flag-called`, not pushed.
+  after `reset()` are in progress.
 - **Backwards compatibility:** Backward-compatible — one-line swap to `postHogEvent.event` at both
   call sites, no API/wire change.
 - **Remediation:** Pass `postHogEvent.event` instead of the pre-hook `event` variable at

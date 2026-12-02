@@ -64,9 +64,16 @@ Feature: Session Replay Ingestion Controls
   # New steps, not yet bound by any adapter: "the client-level feature flag event setting is disabled",
   # "feature flag ... is evaluated as false for the user", "the loaded feature flags contain no value for ...",
   # "a ... event has been enqueued for flag ... with value ...", "feature flags reload and ... is still enabled",
-  # and "no event named ... should be enqueued for flag ...". The other event steps reuse
-  # public/evaluate-flags.feature and private/experiment-exposure.feature. Not tagged @sdk:client until
-  # an adapter runs them end to end.
+  # "no event named ... should be enqueued for flag ...", "no feature flags are cached or bootstrapped",
+  # "feature flag ... is bootstrapped as enabled", "feature flag ... is cached as enabled",
+  # "a flags response arrives in which feature flag ... is ...", "a flags response arrives that is
+  # quota-limited for feature flags", "exactly two events named ... should be enqueued for flag ...",
+  # "the ... event for flag ... with value ... should have property ... equal to false",
+  # "the SDK keeps its cached feature flags on a quota-limited flags response" and "the SDK reads a
+  # variant linked flag as a string". The two scenarios tagged @keeps_cached_flags_on_quota_limit and
+  # @variant_linked_flag_read_as_string apply only to SDKs with that behavior. The other event steps
+  # reuse public/evaluate-flags.feature and private/experiment-exposure.feature. Not tagged @sdk:client
+  # until an adapter runs them end to end.
 
   Scenario: An enabled linked flag is reported as called
     Given the SDK is initialized with token "test-token" and session replay enabled
@@ -103,6 +110,36 @@ Feature: Session Replay Ingestion Controls
     When feature flags reload and "replay-flag" is still enabled
     Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
+  Scenario: The report after the first flags response carries the fresh value
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And the remote config links recording to boolean flag "replay-flag"
+    And no feature flags are cached or bootstrapped
+    When a flags response arrives in which feature flag "replay-flag" is enabled for the user
+    Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
+    And the "$feature_flag_called" event for flag "replay-flag" with value "true" should have property "$used_bootstrap_value" equal to false
+
+  Scenario: A changed value in the flags response sends a second event
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And the remote config links recording to boolean flag "replay-flag"
+    And feature flag "replay-flag" is bootstrapped as enabled
+    And a "$feature_flag_called" event has been enqueued for flag "replay-flag" with value "true"
+    When a flags response arrives in which feature flag "replay-flag" is evaluated as false for the user
+    Then exactly two events named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "false"
+    And the "$feature_flag_called" event for flag "replay-flag" with value "false" should have property "$used_bootstrap_value" equal to false
+
+  @keeps_cached_flags_on_quota_limit
+  Scenario: A quota-limited flags response reports the cached value
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And the SDK keeps its cached feature flags on a quota-limited flags response
+    And the remote config links recording to boolean flag "replay-flag"
+    And feature flag "replay-flag" is cached as enabled
+    When a flags response arrives that is quota-limited for feature flags
+    Then session recording should be active
+    And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
+
   Scenario: A disabled client-level feature flag event setting suppresses the report
     Given the SDK is initialized with token "test-token" and session replay enabled
     And the client-level feature flag event setting is disabled
@@ -116,6 +153,16 @@ Feature: Session Replay Ingestion Controls
     Given the SDK is initialized with token "test-token" and session replay enabled
     And the remote config links recording to boolean flag "replay-flag"
     And the loaded feature flags contain no value for "replay-flag"
+    When the SDK resolves whether to record the current session
+    Then session recording should not be active
+    And no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
+  @variant_linked_flag_read_as_string
+  Scenario: A variant linked flag with a boolean value sends no event on the mobile V1 path
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And the SDK reads a variant linked flag as a string
+    And the remote config links recording to flag "replay-flag" variant "test"
+    And feature flag "replay-flag" is enabled for the user
     When the SDK resolves whether to record the current session
     Then session recording should not be active
     And no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
@@ -319,7 +366,8 @@ Feature: Session Replay Ingestion Controls
   Scenario: One layer reports the replay flag in a hybrid SDK
     Given a hybrid SDK whose managed layer captures analytics and whose native layer owns replay
     And session replay is enabled
-    And the remote config selects trigger groups with one group whose flag leg is boolean flag "replay-flag"
+    And the remote config sets the trigger configuration version to 2
+    And the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
     And feature flag "replay-flag" is enabled for the user
     When the SDK resolves whether to record the current session
     Then the managed layer should report "replay-flag" as called

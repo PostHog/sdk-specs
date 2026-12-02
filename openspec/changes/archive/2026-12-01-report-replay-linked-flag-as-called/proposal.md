@@ -9,33 +9,37 @@ A project that gates session replay behind a feature flag expects the usage data
 
 ## What Changes
 
-- **V1, "Linked feature flag gating" (session-replay-ingestion-controls).** Evaluating the linked flag SHALL report the flag as called through the SDK's ordinary flag-called path. The `feature-flag-called-tracker` dedupe, the client-level feature flag event setting (where the SDK has one) and the event shape apply unchanged.
+- **V1, "Linked feature flag gating" (session-replay-ingestion-controls).** Evaluating the linked flag SHALL report the flag as called through the SDK's ordinary flag-called path, subject to the SDK's switch for flag-called events, where the SDK has one. The `feature-flag-called-tracker` dedupe and the event shape apply unchanged.
   - A flag with a value (`true`, `false`, or a variant) is reported with that value.
-  - A flag with no value (absent, failed) sends no event from this read. A quota-limited response is not a no-value case: iOS and Android report the cached value.
+  - A flag with no value (absent, failed) sends no event from this read. This is a deliberate exception to "A missing flag reports no value" in `feature-flag-called-tracker`.
+  - A quota-limited response is not a separate case: an SDK that keeps its cached flags on that response evaluates and reports the cached value, and the satisfaction rules now say so.
   - No flag key is skipped: a linked flag is a customer flag.
   - The SDK reports where it evaluates the linked flag, not on each recording decision. The requirement lists where each SDK evaluates it.
   - The report runs after the `/flags` response state is committed. A report before the first `/flags` response can carry a cached or bootstrapped value, and a changed value then sends a second event.
   - An SDK that reports several flags in one pass SHOULD stop the pass when `reset()` made the load stale.
   - Known exception: mobile V1 sends nothing for a `{ flag, variant }` linked flag with a boolean value.
-  - The event counts as an experiment exposure for an experiment on the linked flag. The browser also sends `$experiment_exposure` for an experiment split.
-  - New scenarios: enabled flag, variant value, `false` value, reload with the same value, setting off, absent flag.
-- **Hybrid SDKs (session-replay-ingestion-controls).** Exactly one layer reports each evaluation. In posthog-react-native, native reports V1 and the JavaScript layer reports V2 flag legs.
-- **V2, "Flag leg" (session-replay-trigger-groups).** The "SHALL NOT capture `$feature_flag_called`" sentence is reversed. The SDK SHALL report each flag that a group's flag leg names, by the same rules as V1.
-  - One report per flag, not one per group. Several groups that name the same flag give one report per evaluation, and the tracker dedupe then applies.
-  - iOS and Android report flag legs on each path where they report the V1 linked flag: the cached config at start-up, the remote config, and the `/flags` response.
+  - The event counts as an experiment exposure for an experiment on the linked flag. posthog-js and `@posthog/browser` also send `$experiment_exposure` for an experiment split.
+  - New scenarios: enabled flag, variant value, `false` value, reload with the same value, the report after the first `/flags` response, a changed value, a quota-limited response, setting off, absent flag, and the mobile V1 exception.
+  - Both browser products, posthog-js and `@posthog/browser`, report. `@posthog/browser` has no SDK-wide switch for flag-called events.
+- **Hybrid SDKs (session-replay-ingestion-controls).** The layer that owns the replay gating decision reports, and exactly one layer reports. In posthog-react-native, native reports V1 and the JavaScript layer reports V2 flag legs while replay is on in that layer. The native V1 report follows the native SDK's own switch for flag-called events, because the JavaScript layer does not pass its `sendFeatureFlagEvent` option to native.
+- **Behavior steps (session-replay-ingestion-controls).** Step 1 says that iOS and Android still report the linked flag when the app has replay off locally. Step 2 and the error-handling list use the new quota-limited wording.
+- **V2, "Flag leg" (session-replay-trigger-groups).** The "SHALL NOT capture `$feature_flag_called`" sentence is reversed. The SDK SHALL report each flag that a group's flag leg names, by the V1 rules, which the requirement refers to instead of restating them.
+  - One report per flag, not one per group. Events cannot show this, because the tracker dedupe collapses a repeated report of one value, so no scenario covers it.
+  - A `{ flag, variant }` leg whose flag has a boolean value is reported with that value: the mobile V1 exception does not apply.
+  - iOS and Android report flag legs on each path where they report the V1 linked flag: the cached config at start-up, the remote config, and the `/flags` response. As for V1, the posthog-ios report at start-up sends nothing.
   - The V1 `linkedFlag` is still not applied under trigger groups, and the SDK does not report it.
-  - The scenario "Evaluating a flag leg captures no $feature_flag_called event" is replaced by scenarios for one group, two groups with the same flag, two groups with two flags, the setting off, a flag with no value, repeated decisions, and the ignored V1 `linkedFlag`.
+  - The scenario "Evaluating a flag leg captures no $feature_flag_called event" is replaced by scenarios for one group, a variant leg with a boolean value, two groups with two flags, the setting off, a flag with no value, repeated decisions, and the ignored V1 `linkedFlag`.
 
 ## Reference mapping
 
-The reference for this behavior is not posthog-js. posthog-js `origin/main` `4d7ccd3bebd5a4ab8c05d17370df3ce4f942c528` sends no event when it evaluates a linked flag or a flag leg (`packages/browser-common/src/replay/trigger-matching.ts:477-501`). The spec treats this as a gap in posthog-js, by decision.
+The reference for this behavior is not posthog-js. posthog-js `origin/main` `66c908867a1d6ed86448c9f749360892df3756b1` sends no event when it evaluates a linked flag or a flag leg (`packages/browser-common/src/replay/trigger-matching.ts:477-501`), and no code under its replay folders calls `getFeatureFlag` or `isFeatureEnabled`. `@posthog/browser` runs the same matcher (`packages/browser-next/src/products/session-recording/recorder.ts:208`, `:304-305`). The spec treats this as a gap in posthog-js, by decision.
 
-- **V1 reference:** posthog-ios `origin/main` `b31b041e2b91f6a2109eed183ec7c6cd04abcc19`, `PostHog/PostHogRemoteConfig.swift:402-456`. Tests: `PostHogTests/PostHogRemoteConfigTest.swift:723` (boolean), `:797` (variant), `:936` (setting disabled).
-- **V1 reference:** posthog-android `origin/main` `30b710d632c0d508bf6a57a3c0741748d25af940`, `posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:238-295`. Tests: `posthog/src/test/java/com/posthog/PostHogTest.kt:5520` (event sent, assertion `:5566`), `:5672` (setting disabled), `posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:4531` (quota-limited response).
+- **V1 reference:** posthog-ios `origin/main` `c9f13f9d6444035811b0f03eb6ee732c92c9dfe9`, `PostHog/PostHogRemoteConfig.swift:402-456`. Tests: `PostHogTests/PostHogRemoteConfigTest.swift:723` (boolean), `:797` (variant), `:936` (setting disabled).
+- **V1 reference:** posthog-android `origin/main` `9655a57226aa2ce2ec8d7c5663e19cc6c98c5db5`, `posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:238-295`. Tests: `posthog/src/test/java/com/posthog/PostHogTest.kt:5520` (event sent, assertion `:5566`), `:5672` (setting disabled), `posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:4531` (quota-limited response).
 - **Report order:** PostHog/posthog-ios#1140 (merge `48072ee9`, released in 4.2.3, tests `PostHogRemoteConfigTest.swift:824`, `:873`, `:903`) and PostHog/posthog-android#1013 (merge `faf16573`, test `PostHogBootstrapTest.kt:561`).
 - **Decision-based parts of V1:** the dedupe, the `false` value, the absent flag and the `reset()` rule for a pass over several flags have no merged test.
 - **V2:** decision-based. No merged SDK code ships the flag leg report yet, and no test covers it.
-- **Hybrid:** decision-based.
+- **Hybrid:** decision-based. The native setting fact comes from posthog-js `packages/react-native/src/posthog-rn.ts:3834-3853` at `66c908867a` and PostHog/posthog-react-native-session-replay `985f4e442733afa2f1a08bbd0a6347db7cf51716` (`ios/PosthogReactNativeSessionReplay.swift:34`, `android/src/main/java/com/posthogreactnativesessionreplay/PosthogReactNativeSessionReplayModule.kt:81-104`).
 
 ## Capabilities
 
@@ -50,6 +54,6 @@ _None._
 
 ## Impact
 
-- posthog-js (browser and react-native) does not conform until its change ships. A browser with a linked flag sends one more `$feature_flag_called` event per identity and value.
+- posthog-js (browser and react-native) and `@posthog/browser` do not conform until their changes ship. A browser with a linked flag sends one more `$feature_flag_called` event per identity and value.
 - posthog-ios and posthog-android conform to V1 and need a change for V2.
 - Wrapper SDKs (posthog-flutter, posthog-kmp) follow the native SDKs they embed.

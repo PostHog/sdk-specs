@@ -215,6 +215,8 @@ Feature: Session Replay Trigger Groups
   # Flag leg reported as called
   # New steps, not yet bound by any adapter: see the same note in session-replay-ingestion-controls.feature,
   # plus "the remote config also sets V1 linked flag ..." and "... again without a flags load".
+  # "Two groups that name the same flag" has no scenario: the tracker dedupe collapses a repeated report
+  # of one value, so one report per flag cannot be told apart from one report per group.
   # Not tagged @sdk:client until an adapter runs them end to end.
 
   Scenario: One group's flag leg is reported as called
@@ -227,14 +229,15 @@ Feature: Session Replay Trigger Groups
     And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
     And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
 
-  Scenario: Two groups that name the same flag produce one report
+  Scenario: A variant flag leg whose flag has a boolean value is reported with that value
     Given the SDK is initialized with token "test-token" and session replay enabled
     And the remote config sets the trigger configuration version to 2
-    And the remote config configures a trigger group "A" with boolean flag condition "replay-flag" and a sample rate of 1.0
-    And the remote config configures a trigger group "B" with boolean flag condition "replay-flag" and a sample rate of 1.0
+    And the remote config configures a trigger group with flag condition "replay-flag" variant "test" and a sample rate of 1.0
     And feature flag "replay-flag" is enabled for the user
     When the SDK resolves whether to record the current session
-    Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    Then session recording should not be active
+    And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
 
   Scenario: Two groups that name two flags produce one report each
     Given the SDK is initialized with token "test-token" and session replay enabled

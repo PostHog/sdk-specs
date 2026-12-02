@@ -27,3 +27,13 @@
 - [x] 5.1 Run `OPENSPEC_TELEMETRY=0 openspec validate report-replay-linked-flag-as-called --strict --no-interactive`
 - [x] 5.2 Run `openspec validate --specs --strict --no-interactive` after the sync
 - [x] 5.3 Archive the change under `openspec/changes/archive/`. `openspec archive` refuses a MODIFIED block that drops a scenario, and "Flag leg" replaces one, so tasks 1.1 and 1.2 synced the requirement blocks by hand and the archive ran with `--skip-specs`
+
+## 6. Review fixes
+
+- [x] 6.1 Add scenarios that can fail for the report after the first `/flags` response, the second event on a changed value, the quota-limited cached report, the mobile V1 exception, and a boolean value on a `{ flag, variant }` flag leg, with the same steps in the spec and the acceptance features
+- [x] 6.2 Make "Flag leg" refer to the V1 rules and keep only the V2-only rules; drop the same-flag scenario, because the tracker dedupe hides it, and say so in the requirement and the feature file
+- [x] 6.3 Reword the quota-limited satisfaction rule in both specs (Behavior step 2, error handling, "Linked feature flag gating", "Flag leg")
+- [x] 6.4 Hybrid rule: the layer that owns the replay gating decision reports; state that the React Native native report follows the native SDK's own switch for flag-called events
+- [x] 6.5 Name the replay read as a deliberate exception to "A missing flag reports no value" in `feature-flag-called-tracker`
+- [x] 6.6 Cover `@posthog/browser` next to posthog-js, and word the gate as "subject to the SDK's switch for flag-called events, where the SDK has one"
+- [x] 6.7 Refresh the reference SHAs and lines; update the compliance notes for posthog-js, posthog-ios, posthog-android and posthog-react-native

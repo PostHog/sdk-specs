@@ -1,7 +1,7 @@
 ## 1. Spec delta
 
 - [x] 1.1 Remove **Send message category**
-- [x] 1.2 Modify **Send code form** so the message category is no longer a code-form input, and keep the test sender rule and `sandbox_fields_unsupported` for category-free sends
+- [x] 1.2 Modify **Send code form** so the message category is no longer a code-form input, and keep the test sender rule, `sandbox_fields_unsupported` and `sandbox_recipient_not_member` for category-free sends
 - [x] 1.3 Modify **Send request** so the code form body no longer holds `category`
 - [x] 1.4 Modify **Scheduled send request** so a scheduled code-form send no longer lists the message category
 
@@ -11,7 +11,7 @@
 
 ## 3. Acceptance feature
 
-- [x] 3.1 Remove the message-category scenarios from `acceptance/public/emails.feature`, and add a `sandbox_fields_unsupported` scenario for a category-free code send
+- [x] 3.1 Remove the message-category scenarios from `acceptance/public/emails.feature`, and add `sandbox_fields_unsupported` and `sandbox_recipient_not_member` scenarios for a category-free code send
 
 ## 4. Validation
 

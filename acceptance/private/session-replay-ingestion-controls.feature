@@ -365,3 +365,14 @@ Feature: Session Replay Ingestion Controls
     When the SDK resolves whether to record the current session
     Then the layer that owns the replay gating decision should report "replay-flag" as called
     And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
+  @hybrid @requires:flag_event_default
+  Scenario: A disabled managed-layer flag event setting suppresses the native report in a hybrid SDK
+    Given a hybrid SDK whose managed layer captures analytics and whose native layer reports the V1 linked flag
+    And session replay is enabled
+    And the managed layer's client-level feature flag event setting is disabled
+    And the remote config links recording to boolean flag "replay-flag"
+    And feature flag "replay-flag" is enabled for the user
+    When the SDK resolves whether to record the current session
+    Then session recording should be active
+    And no event named "$feature_flag_called" should be enqueued for flag "replay-flag" by either layer

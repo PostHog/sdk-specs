@@ -33,10 +33,12 @@
 - [x] 6.1 Add scenarios that can fail for the report after the first `/flags` response, the second event on a changed value, the quota-limited cached report, the mobile V1 exception, and a boolean value on a `{ flag, variant }` flag leg, with the same steps in the spec and the acceptance features
 - [x] 6.2 Make "Flag leg" refer to the V1 rules and keep only the V2-only rules; drop the same-flag scenario, because the tracker dedupe hides it, and say so in the requirement and the feature file
 - [x] 6.3 Reword the quota-limited satisfaction rule in both specs (Behavior step 2, error handling, "Linked feature flag gating", "Flag leg")
-- [x] 6.4 Hybrid rule: the layer that owns the replay gating decision reports; state that the React Native native report follows the native SDK's own switch for flag-called events
+- [x] 6.4 Hybrid rule: the layer that owns the replay gating decision reports; state which switch for flag-called events governs the React Native native report (superseded by 6.11)
 - [x] 6.5 Name the replay read as a deliberate exception to "A missing flag reports no value" in `feature-flag-called-tracker`
 - [x] 6.6 Cover `@posthog/browser` next to posthog-js, and word the gate as "subject to the SDK's switch for flag-called events, where the SDK has one"
 - [x] 6.7 Refresh the reference SHAs and lines; update the compliance notes for posthog-js, posthog-ios, posthog-android and posthog-react-native
 - [x] 6.8 Add the MAY to skip the report during a failed or stale flags load to "Linked feature flag gating"; "Flag leg" inherits it through its reference; no scenario, because a MAY cannot fail
 - [x] 6.9 Second review fixes: drop the same-value reload scenario (the tracker MAY clear its dedupe on reload), make the repeat-decision scenario able to fail, tag the flag-event-setting scenarios `@requires:flag_event_default`, name the gating owner in the hybrid rule and scenario, clarify step 9, the enablement gate, the failed-flag and quota-limited cases, fix citations, and mark the posthog-flutter row partial
 - [x] 6.10 Final-pass fixes: scope the "Replay enablement gate" precondition so it does not cover the flag-called report (carried as a MODIFIED requirement), and drop the deleted dedupe scenario from the covering-tests note
+- [x] 6.11 Third review, hybrid switch: the report is subject to the managed layer's client-level flag-called setting, which the managed layer passes to native; add a scenario for a disabled setting in a hybrid SDK; state the missing React Native pass-through as an implementation gap
+- [x] 6.12 Third review, exposure: separate config version 1 (exposure derived from the event) from config version 2 (the report follows "Experiment exposure trigger" in `experiment-exposure`)

@@ -77,7 +77,7 @@ How a batch's request fails as a whole. A recipient is Failed when PostHog didn'
 | A failure before the request, such as a failed argument check, `missing_secret_key`, `missing_app_host`, `client_disabled` or `client_closed` | Every recipient fails, and no request is made | The check's code |
 | `409` with `batch_unavailable` | Every recipient Failed | `batch_unavailable`: batch sends aren't available for the project, so send each recipient on its own with `send`, with its key and the email the batch would have sent |
 | `409` with any other code, or with no code | Every recipient Unconfirmed | PostHog's code, or `api_error`; says PostHog didn't confirm the emails, never that they weren't sent; `idempotency_key_in_flight` is retried first |
-| `413` | Every recipient Failed | PostHog's code, or `content_too_large` when it has none or it is empty or only whitespace, with advice to split the recipients into smaller batches, or for one recipient to make the email smaller |
+| `413` | Every recipient Failed | PostHog's code, or `content_too_large` when it has none or it isn't a string or is empty or only whitespace, with advice to split the recipients into smaller batches, or for one recipient to make the email smaller |
 | `400` with `content_too_large` | Every recipient Failed | `content_too_large`, with PostHog's message and no advice to split |
 | `404` that names no field, with code `not_found`, `api_error`, or none | Every recipient Failed, and nothing was sent | `not_found` with status 404: no template with this ID, or batch sends aren't available for this project |
 | Any other refusal, such as a `400`, `403`, `422`, or `429` once the retries are spent | Every recipient Failed | PostHog's code |
@@ -707,8 +707,8 @@ PostHog answers `"status": "queued"` with `"scheduled_at": null` when the time h
 - **THEN** the result has ID `msg_1` and shows that the email goes out now
 
 #### Scenario: An upload doesn't start the window
-- **GIVEN** a code-form send with one attachment and a controlled clock, whose upload takes 60 seconds before the first request to the send route
-- **AND** a scheduled time 30 seconds after that first request to the send route
+- **GIVEN** a code-form send with one attachment and a controlled clock, whose upload takes 2 seconds before the first request to the send route
+- **AND** a scheduled time 59 seconds after that first request to the send route, so 61 seconds after the upload started
 - **WHEN** the response is `202` with `{"message_id": "msg_1", "status": "queued", "scheduled_at": null}`
 - **THEN** the result has ID `msg_1` and shows that the email goes out now
 
@@ -853,10 +853,10 @@ The SDK SHALL retry a batch's request as "Retryable responses" and "Retry timing
 
 ### Requirement: Batch recipient results
 
-A `200` with one result per recipient, in request order, SHALL settle each recipient as one of three statuses. Each result SHALL carry the recipient's position, `to`, idempotency key, status, the message ID when PostHog named one as a string that isn't empty or only whitespace, and an error unless the recipient is Queued. Any other `message_id`, an empty or whitespace-only string included, SHALL be left out of the result.
+A `2xx` with one result per recipient, in request order, SHALL settle each recipient as one of three statuses, whatever its success status: PostHog answers `200`. Each result SHALL carry the recipient's position, `to`, idempotency key, status, the message ID when PostHog named one as a string that isn't empty or only whitespace, and an error unless the recipient is Queued. Any other `message_id`, an empty or whitespace-only string included, SHALL be left out of the result.
 
 - **Queued**: the result has `"status": "queued"`, a message ID that is a string that isn't empty or only whitespace, and no error. The result SHALL carry the message ID and `replayed`. A result with `"status": "queued"` and no error but without such a message ID leaves the recipient Unconfirmed. A result with an error follows the rules for its error, whatever its `status`.
-- **Unconfirmed**: the result's error has code `delivery_unavailable` or `idempotency_key_in_flight`, or no code, or the result is neither Queued nor an error. A code that is empty or only whitespace counts as no code. PostHog may still send the email.
+- **Unconfirmed**: the result's error has code `delivery_unavailable` or `idempotency_key_in_flight`, or no code, or the result is neither Queued nor an error. A code that isn't a string, or is empty or only whitespace, counts as no code. PostHog may still send the email.
 - **Failed**: the result's error has any other code, such as `recipient_suppressed`. The error SHALL carry that code, a message from `detail`, and the status from the result's error.
 
 PostHog derives a recipient's message ID from its idempotency key, so the ID names the email PostHog keeps for that key, if any. When the key was also used for another email, that may be the other email, whatever the recipient's status: Queued means PostHog accepted the request, not that the ID is this recipient's email. When a result has `idempotency_key_reused`, whether the recipient is Failed or, after a lost answer, stays Unconfirmed, its error SHALL name that conflict whether or not the result has a message ID, and its fix SHALL NOT say to send it again with that key, since PostHog holds the key for another request. After a lost answer, in either outcome, its error and fix SHALL NOT advise sending it again with a new key either, even when PostHog's `detail` does, since the first attempt may still have queued it. A Failed recipient's error carries the code itself. When the result has a message ID, the error SHALL say that the ID belongs to an earlier request that used this key, not to this recipient's email, and SHALL NOT say whether that email went out: its status is for `get` to tell. When it has none, the error SHALL NOT name an ID.
@@ -935,6 +935,11 @@ A `2xx` without a result for each recipient SHALL produce the error `api_error`,
 - **WHEN** the response is `200` with `{"results": [{"message_id": "m0", "error": {"code": "  ", "detail": "Not confirmed.", "status": 503, "retryable": true}}]}`
 - **THEN** the recipient is Unconfirmed with message ID `m0`, not Failed
 
+#### Scenario: A recipient error with a code that isn't a string is Unconfirmed
+- **GIVEN** a batch of one recipient
+- **WHEN** the response is `200` with `{"results": [{"message_id": "m0", "error": {"code": 503, "detail": "Not confirmed.", "status": 503, "retryable": true}}]}`
+- **THEN** the recipient is Unconfirmed with message ID `m0`, not Failed
+
 ### Requirement: Batch refusals
 
 When the batch fails as a whole, the SDK SHALL report the error through "Error channel", and the error SHALL carry every recipient's result once the request was sent. Which recipients fail and which stay Unconfirmed SHALL follow the Batch errors table of this spec. In particular:
@@ -994,7 +999,7 @@ PostHog answers an unknown template, batch sends that are off for the project, a
 
 ### Requirement: Batch content too large
 
-A `413` SHALL fail every recipient with PostHog's code, or `content_too_large` when the response has none or its code is empty or only whitespace, and a fix that says to split the recipients into smaller batches: the request is more than PostHog takes at once. When the batch has one recipient, the fix MAY say to make the email smaller instead, such as its template data, since one recipient can't be split. A `400` with code `content_too_large` SHALL fail every recipient without that advice: the content or data sent to every recipient is over PostHog's limit for a batch, so splitting doesn't help, and the error SHALL keep PostHog's message and fix.
+A `413` SHALL fail every recipient with PostHog's code, or `content_too_large` when the response has none or its code isn't a string or is empty or only whitespace, and a fix that says to split the recipients into smaller batches: the request is more than PostHog takes at once. When the batch has one recipient, the fix MAY say to make the email smaller instead, such as its template data, since one recipient can't be split. A `400` with code `content_too_large` SHALL fail every recipient without that advice: the content or data sent to every recipient is over PostHog's limit for a batch, so splitting doesn't help, and the error SHALL keep PostHog's message and fix.
 
 #### Scenario: A 413 says to split the batch
 - **GIVEN** a batch of two recipients

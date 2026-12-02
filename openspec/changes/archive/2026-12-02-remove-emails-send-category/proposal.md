@@ -4,6 +4,7 @@ Code-sent emails are staying strictly transactional, so message category support
 
 ## What Changes
 
+- **Added `Retired message category`**: an SDK that published the category keeps it as a deprecated input, never sends it, and refuses a set value before any request with `invalid_form` and the field `category`, pointing marketing email to a PostHog workflow. A send without it is unchanged.
 - **Removed `Send message category`**: the code form no longer takes `category`. The category refusal codes `category_not_found` and `marketing_copies_unsupported` go with it.
 - **`Send code form`**: drops the message category from the code form's inputs and from the one-form rule. It keeps the PostHog test sender rule from the earlier change without the category: a code send goes out from the test sender with the `sandbox_sender` warning, only to a verified address of an active organization member (`sandbox_recipient_not_member` otherwise, checked after the fields), and one with `cc`, `bcc`, attachments, headers or tags is refused with `sandbox_fields_unsupported`. An SDK with a closed set of codes includes both sandbox codes.
 - **`Send request`**: the code form body no longer holds `category`.

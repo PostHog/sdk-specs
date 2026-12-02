@@ -14,8 +14,13 @@ are what make it large, and the rest of the event is small and still useful.
 - A stripped event is delivered, so it is logged as one warning with the event name and sizes, never
   content, and is not reported as a loss.
 - Capture applies the same removal on every v1 route for `$ai_*` events against the project's own cap, and ingestion
-  raises an `ai_content_removed` ingestion warning for each such event.
+  raises an `ai_content_removed` ingestion warning for an `$ai_*` event whose reason is `event_too_large`.
+  Capture-side stripping is pending the ingestion team's decision.
 - The analytics lane never removes content.
+
+This is a contract update, not a deployment claim: the PostHog ingestion warning ships in
+PostHog/posthog#145678, and capture-side stripping is proposed in PostHog/posthog#145680, pending the
+ingestion team's decision.
 
 ## Capabilities
 

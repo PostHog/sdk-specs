@@ -69,6 +69,36 @@ Feature: Capture AI
     And the log output should not contain the event's property values
 
   @server
+  Scenario: capture_ai replaces caller-supplied removal properties on an oversized event
+    Given the SDK is initialized with token "test-token"
+    When capture_ai is called with distinct id "user-123", event "$ai_generation", an "$ai_input" property larger than the per-event cap, and custom properties represented by JSON:
+      """json
+      {"$ai_content_removal_reason":"custom","$ai_event_bytes_before_removal":1}
+      """
+    And the SDK is flushed
+    Then one event named "$ai_generation" should be received on the AI batch endpoint
+    And its properties should not include "$ai_input"
+    And its properties should include "$ai_content_removal_reason" "event_too_large"
+    And its "$ai_event_bytes_before_removal" should be an integer above the per-event cap
+
+  @server @requires:immediate_delivery
+  Scenario: capture_ai sends an oversized event without its content on immediate delivery
+    Given the SDK is initialized with token "test-token"
+    And the SDK supports immediate delivery
+    And capture_ai is configured for immediate delivery
+    When capture_ai is called with distinct id "user-123", event "$ai_generation", an "$ai_input" property larger than the per-event cap, and custom properties represented by JSON:
+      """json
+      {"$ai_model":"gpt"}
+      """
+    And the immediate send completes
+    Then one event named "$ai_generation" should be received on the AI batch endpoint
+    And its properties should not include "$ai_input"
+    And its properties should include "$ai_model" "gpt"
+    And its properties should include "$ai_content_removal_reason" "event_too_large"
+    And its "$ai_event_bytes_before_removal" should be an integer above the per-event cap
+    And the SDK should not report the event as dropped
+
+  @server
   Scenario: capture_ai drops an AI event still oversized without its content
     Given the SDK is initialized with token "test-token"
     When capture_ai is called with distinct id "user-123", event "$ai_generation", an "$ai_input" property of a few bytes, and a custom property larger than the per-event cap

@@ -10,7 +10,7 @@ Code-sent emails are staying strictly transactional, so message category support
 - **`Send request`**: the code form body no longer holds `category`.
 - **`Scheduled send request`**: a scheduled code-form send no longer lists the message category among its fields.
 - Prose alignment at archive: the Purpose, the "Not covered" line, and the code-form rows of the public surface and HTTP mapping tables.
-- `acceptance/public/emails.feature`: drops the message-category scenarios, and adds two for a code send whose test-sender refusal keeps its code without a retry: `400` with `sandbox_fields_unsupported`, and `422` with `sandbox_recipient_not_member`.
+- `acceptance/public/emails.feature`: drops the message-category scenarios, and adds two for a code send whose test-sender refusal keeps its code without a retry: `400` with `sandbox_fields_unsupported`, and `422` with `sandbox_recipient_not_member`. A third, tagged `@requires:retired_email_category`, checks that a set category fails locally with `invalid_form` and makes no request.
 - The `Error names` wording from the earlier change stays: "a coarse class" still reads clearer than "a coarse category".
 
 ## Capabilities
@@ -25,5 +25,5 @@ _None._
 
 ## Impact
 
-- **Server SDKs**: an SDK that added `category` to the code form removes it. A send without `category` keeps today's body.
+- **Server SDKs**: an SDK that published `category` on the code form keeps it as a deprecated input, never sends it, and refuses a set value locally, as "Retired message category" says; it does not remove it. A send without `category` keeps today's body.
 - **Client SDKs**: not applicable. Sending needs a secret key.

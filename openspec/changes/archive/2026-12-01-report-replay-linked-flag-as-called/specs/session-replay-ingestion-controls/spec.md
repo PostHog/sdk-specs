@@ -33,7 +33,7 @@ This requirement applies to all replay-capable SDKs.
 
 Reference: this behavior is decided, not taken from posthog-js. posthog-js `origin/main` `66c908867a1d6ed86448c9f749360892df3756b1` sends no event when it evaluates the linked flag (`packages/browser-common/src/replay/trigger-matching.ts:477-501`), and the spec treats that as a gap in posthog-js. `@posthog/browser` runs the same matcher (`packages/browser-next/src/products/session-recording/recorder.ts:208`) and has no SDK-wide switch for flag-called events, only a per-read option (`packages/browser-next/src/products/flags/flags-options.ts:29`). The reference is posthog-ios `origin/main` `c9f13f9d6444035811b0f03eb6ee732c92c9dfe9` (`PostHog/PostHogRemoteConfig.swift:402-456`; the `{ flag, variant }` string read at `:429-432`; the start-up report at `:347-376` reaches `PostHog/PostHogSDK.swift:3648-3650` before the SDK sets `remoteConfig` at `:249`) and posthog-android `origin/main` `9655a57226aa2ce2ec8d7c5663e19cc6c98c5db5` (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:238-295`; the string read at `:272`; the start-up report at `:215` and `:1305` reaches `posthog/src/main/java/com/posthog/PostHog.kt:2823-2825` before the SDK sets `remoteConfigHolder` at `:490`). The report after the committed `/flags` state comes from PostHog/posthog-ios#1140 (merge `48072ee9`, released in 4.2.3) and PostHog/posthog-android#1013 (merge `faf16573`). The MAY to skip the report during a failed or stale flags load is decision-based: posthog-js `origin/main` treats its flag cache as stale past `cacheTtlMs` (`packages/browser-common/src/feature-flags.ts:802-809`), and a read of a stale cache returns `undefined` (`:1579-1581`), but posthog-js does not yet send the replay report that this rule applies to. The browser's `$experiment_exposure` for an experiment split is built at posthog-js `packages/browser-common/src/flag-events.ts:243-245` (its dedupe key at `:214`), and its dedupe check is `exposureIsNew` at `packages/browser-common/src/feature-flags.ts:1644`.
 
-Covering tests: posthog-ios `PostHogTests/PostHogRemoteConfigTest.swift:723` (boolean linked flag), `:797` (variant linked flag), `:936` (client-level setting disabled), `:824` (the report after a `/flags` response sees the committed flags), `:873` and `:903` (`reset()` during the load or the V1 report); posthog-android `posthog/src/test/java/com/posthog/PostHogTest.kt:5520` (event sent, assertion at `:5566`) and `:5672` (client-level setting disabled), `posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:4531` (quota-limited response reports the cached value), `:4549` (cached config at start-up), `posthog/src/test/java/com/posthog/PostHogBootstrapTest.kt:561` (`$used_bootstrap_value: false` after `/flags`). No test on these SDKs covers the dedupe, the `false` value, the absent flag, or the second event on a changed value: those scenarios are decision-based. The `reset()` rule for a pass over several flags is a SHOULD: no merged SDK code covers it yet.
+Covering tests: posthog-ios `PostHogTests/PostHogRemoteConfigTest.swift:723` (boolean linked flag), `:797` (variant linked flag), `:936` (client-level setting disabled), `:824` (the report after a `/flags` response sees the committed flags), `:873` and `:903` (`reset()` during the load or the V1 report); posthog-android `posthog/src/test/java/com/posthog/PostHogTest.kt:5520` (event sent, assertion at `:5566`) and `:5672` (client-level setting disabled), `posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:4531` (quota-limited response reports the cached value), `:4549` (cached config at start-up), `posthog/src/test/java/com/posthog/PostHogBootstrapTest.kt:561` (`$used_bootstrap_value: false` after `/flags`). No test on these SDKs covers the `false` value, the absent flag, or the second event on a changed value: those scenarios are decision-based. The `reset()` rule for a pass over several flags is a SHOULD: no merged SDK code covers it yet.
 
 #### Scenario: Boolean linked flag enabled activates recording
 - **GIVEN** session replay is enabled
@@ -192,3 +192,27 @@ This requirement applies only to hybrid SDKs that span a managed layer and an em
 - **WHEN** the SDK resolves whether to record the current session
 - **THEN** the layer that owns the replay gating decision should report "replay-flag" as called
 - **AND** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
+### Requirement: Replay enablement gate
+
+The SDK SHALL capture session replay only when replay is enabled **both** locally (the SDK's replay configuration) **and** remotely (the `sessionRecording` remote config resolves to active). If either source disables replay, the SDK SHALL NOT record, regardless of any other ingestion control. This gate is a precondition for every other requirement in this capability, except the flag-called report of "Linked feature flag gating", which does not record.
+
+This requirement applies to all replay-capable SDKs.
+
+#### Scenario: Remote config disables replay
+- **GIVEN** session replay is configured locally
+- **AND** the remote config reports session recording as disabled
+- **WHEN** the SDK resolves whether to record the current session
+- **THEN** session recording should not be active
+
+#### Scenario: Local config disables replay even when remote is active
+- **GIVEN** session replay is disabled in local config
+- **AND** the remote config reports session recording as active
+- **WHEN** the SDK resolves whether to record the current session
+- **THEN** session recording should not be active
+
+#### Scenario: Both local and remote enable replay with no other controls
+- **GIVEN** session replay is configured locally
+- **AND** the remote config reports session recording as active with no linked flag, sampling, or triggers
+- **WHEN** the SDK resolves whether to record the current session
+- **THEN** session recording should be active

@@ -1,7 +1,7 @@
 ## 1. Spec delta
 
 - [x] 1.1 Remove **Send message category**
-- [x] 1.2 Modify **Send code form** so the message category is no longer a code-form input
+- [x] 1.2 Modify **Send code form** so the message category is no longer a code-form input, and keep the test sender rule and `sandbox_fields_unsupported` for category-free sends
 - [x] 1.3 Modify **Send request** so the code form body no longer holds `category`
 - [x] 1.4 Modify **Scheduled send request** so a scheduled code-form send no longer lists the message category
 

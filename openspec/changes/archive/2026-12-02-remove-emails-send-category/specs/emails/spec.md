@@ -63,6 +63,8 @@ The SDK SHALL check only that headers and tags are each a mapping, and SHALL sen
 
 PostHog refuses a send that sets both `capture_engagement` and `tracking`. The SDK SHALL send both as given when the caller sets both, and SHALL report PostHog's refusal as it reports any other.
 
+When the project has no verified sending domain and the PostHog test sender can send for it, a code send goes out from the PostHog test sender with the `sandbox_sender` warning. PostHog refuses a code send that would go out from the test sender with `cc`, `bcc`, attachments, headers or tags with `400` and the code `sandbox_fields_unsupported`. "Error fields", "Error names" and "Retryable responses" apply to it as to any other code. An SDK that types PostHog's error codes as a closed set, such as an enum or a union, SHALL include it.
+
 The shared send inputs (the recipient, the distinct ID, the idempotency key and the per-send retry limit) apply to both forms.
 
 One call SHALL carry exactly one form. The SDK SHALL refuse, before any request, a call that names neither form, a call that names both, and a call that sets a field belonging to the other form, such as template data on a code send or a subject on a template send. Capture engagement, `cc`, `bcc`, attachments, `sensitive` and `tracking` belong to the code form only: a template made in PostHog sets its own recipients, files and tracking, and follows the project's engagement setting.

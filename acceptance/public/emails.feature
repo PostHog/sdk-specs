@@ -61,7 +61,7 @@ Feature: Emails
   @requires:retired_email_category
   Scenario: A set category on a code send fails locally and points to workflows
     Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
-    When the caller sends to "user@example.com" with template key "newsletter", subject "News", HTML "<p>Hi</p>" and category "newsletter"
+    When the caller sends to "user@example.com" with template key "newsletter", subject "News", HTML "<p>Hi</p>", category "newsletter" and an attachment "report.pdf"
     Then the send should fail with error code "invalid_form" on field "category", explain that code-sent emails are transactional only, and point marketing email to a PostHog workflow
     And the mock server should receive no requests
 

@@ -12,6 +12,14 @@ An SDK that published a message category on the code form SHALL keep it as a dep
 - **WHEN** the caller sends a code-form email without `category` from an SDK that published it
 - **THEN** the request body holds no `category` and matches the body of the same send from an SDK that never had it
 
+#### Scenario: An empty category string is refused in a dynamic language
+- **WHEN** the caller of an SDK with a separate unset value, such as posthog-node, sends a code-form email with `category` `""`
+- **THEN** the send fails with `invalid_form` and the field `category`, and makes no request
+
+#### Scenario: A language's unset value keeps the send
+- **WHEN** the caller sends a code-form email with Go's `Category` `""`, or with PHP's `category` `null` or Elixir's `category` `nil`
+- **THEN** the request body holds no `category` and the send goes out as before
+
 ## MODIFIED Requirements
 
 ### Requirement: Send request
@@ -77,7 +85,7 @@ The SDK SHALL check only that headers and tags are each a mapping, and SHALL sen
 
 PostHog refuses a send that sets both `capture_engagement` and `tracking`. The SDK SHALL send both as given when the caller sets both, and SHALL report PostHog's refusal as it reports any other.
 
-When the project has no verified sending domain and the PostHog test sender can send for it, a code send goes out from the PostHog test sender with the `sandbox_sender` warning. PostHog refuses a code send that would go out from the test sender with `cc`, `bcc`, attachments, headers or tags with `400` and the code `sandbox_fields_unsupported`. Otherwise the test sender sends only to the verified email address of an active member of the project's organization. When PostHog finishes that check at intake and the recipient fails it, it refuses the send with `422` and the code `sandbox_recipient_not_member`. PostHog can take a send whose recipient it has not checked yet, and it checks every send it took, such as a scheduled send, again before delivery: a recipient that fails that check gets no email, and the status read returns the status `failed` with a reason such as `not_member` or `ambiguous_member`, not an error code. A project that emails customers needs a verified sending domain. "Error fields", "Error names" and "Retryable responses" apply to both codes as to any other code. An SDK that types PostHog's error codes as a closed set, such as an enum or a union, SHALL include `sandbox_fields_unsupported` and `sandbox_recipient_not_member`.
+When the project has no verified sending domain and the PostHog test sender can send for it, a code send PostHog newly takes goes out from the PostHog test sender with the `sandbox_sender` warning. PostHog refuses a code send that would go out from the test sender with `cc`, `bcc`, attachments, headers or tags with `400` and the code `sandbox_fields_unsupported`. Otherwise the test sender sends only to the verified email address of an active member of the project's organization. When PostHog finishes that check at intake and the recipient fails it, it refuses the send with `422` and the code `sandbox_recipient_not_member`. PostHog can take a send whose recipient it has not checked yet, and it checks every send it took, such as a scheduled send, again before delivery: a recipient that fails that check gets no email, and the status read returns the status `failed` with a reason such as `not_member` or `ambiguous_member`, not an error code. A project that emails customers needs a verified sending domain. "Error fields", "Error names" and "Retryable responses" apply to both codes as to any other code. An SDK that types PostHog's error codes as a closed set, such as an enum or a union, SHALL include `sandbox_fields_unsupported` and `sandbox_recipient_not_member`.
 
 The shared send inputs (the recipient, the distinct ID, the idempotency key and the per-send retry limit) apply to both forms.
 

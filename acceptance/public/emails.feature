@@ -62,7 +62,7 @@ Feature: Emails
   Scenario: A set category on a code send fails locally and points to workflows
     Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
     When the caller sends to "user@example.com" with template key "newsletter", subject "News", HTML "<p>Hi</p>", category "newsletter" and an attachment "report.pdf" with Base64 content "JVBERi0xLjQK"
-    Then the send should fail with error code "invalid_form" on field "category", explain that code-sent emails are transactional only, and point marketing email to a PostHog workflow
+    Then the send should fail with error code "invalid_form" on field "category" (or the SDK's own name for it, such as Go's "Category"), explain that code-sent emails are transactional only, and point marketing email to a PostHog workflow
     And the mock server should receive no requests
 
   # Requirement: Custom host refusal

@@ -661,6 +661,23 @@ Feature: Local Feature Flag Evaluator
       | true     | false   |
 
   @server
+  Scenario Outline: A dependency on an inactive flag with an untyped filter is unresolved
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And inactive local feature flag "A" is retained for dependency evaluation
+    And local feature flag "A" has a condition filter with the "type" field omitted on key "plan", operator "exact", and condition value "pro"
+    And active local feature flag "dependent" requires flag "A" to evaluate to <expected>
+    When local feature flag "dependent" is evaluated
+    Then local evaluation should be inconclusive for "dependent"
+    And the unresolved reason should be "unresolved_dependency"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | expected |
+      | false    |
+      | true     |
+
+  @server
   Scenario Outline: Omitted and null operators default to exact
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And local feature flag "operator-default" has a person property condition with <operator_state> and condition value "PRO"
@@ -1447,15 +1464,79 @@ Feature: Local Feature Flag Evaluator
       | with person property key "created_at" listed as known absent |
 
   @server
-  Scenario Outline: A person filter on created_at still matches caller properties
+  Scenario: A person filter on created_at still matches caller properties
     Given the SDK is initialized with token "test-token" and local evaluation enabled
-    And local feature flag "created-person-prop" has a condition filter with <type_state> on key "created_at", operator "is_date_after", and condition value "2025-01-01"
+    And local feature flag "created-person-prop" has a condition filter with type "person" on key "created_at", operator "is_date_after", and condition value "2025-01-01"
     When local feature flag "created-person-prop" is evaluated with person property "created_at" equal to "2026-06-01"
     Then the local evaluation result should be true
 
+  @server
+  Scenario Outline: A filter without a usable type is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "created-untyped" has a condition filter with <type_state> on key "created_at", operator "is_date_after", and condition value "2025-01-01"
+    When local feature flag "created-untyped" is evaluated <property_context>
+    Then local evaluation should be inconclusive for "created-untyped"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | type_state               | property_context                                             |
+      | the "type" field omitted | with person property "created_at" equal to "2026-06-01"      |
+      | a JSON null type         | with person property "created_at" equal to "2026-06-01"      |
+      | an empty-string type     | with person property "created_at" equal to "2026-06-01"      |
+      | the "type" field omitted | with person property key "created_at" listed as known absent |
+
+  @server
+  Scenario: A filter without a usable type defers the flag even when another condition matches
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "untyped-or-catch-all" has a first condition with a filter with the "type" field omitted on key "plan", operator "exact", and condition value "pro"
+    And its second condition is a catch-all with rollout percentage 100.0
+    When local feature flag "untyped-or-catch-all" is evaluated with person property "plan" equal to "free"
+    Then local evaluation should be inconclusive for "untyped-or-catch-all"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario: A filter without a usable type defers the flag even when a sibling filter is false
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "untyped-and-false" has one condition with a filter with the "type" field omitted on key "region" and a "person" filter requiring "plan" to equal "pro"
+    When local feature flag "untyped-and-false" is evaluated with person property "plan" equal to "free"
+    Then local evaluation should be inconclusive for "untyped-and-false"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario Outline: A filter without a usable type defers the flag before the inactive check, enrollment, and holdout
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "untyped-early" has a condition filter with the "type" field omitted on key "plan", operator "exact", and condition value "pro"
+    And <early_return>
+    When local feature flag "untyped-early" is evaluated <property_context>
+    Then local evaluation should be inconclusive for "untyped-early"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | early_return                                                                        | property_context                                                       |
+      | the local feature flag definition for "untyped-early" is inactive                   | with person property "plan" equal to "pro"                             |
+      | local feature flag "untyped-early" has feature enrollment enabled                   | with person property "$feature_enrollment/untyped-early" equal to true |
+      | local feature flag "untyped-early" has holdout id 727 with exclusion percentage 100 | with person property "plan" equal to "pro"                             |
+
+  @server
+  Scenario Outline: A cohort leaf without a usable type is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "cohort-untyped" requires membership in a dynamic cohort with one leaf with <type_state> on key "plan", operator "exact", and condition value "pro"
+    When local feature flag "cohort-untyped" is evaluated with person property "plan" equal to "pro"
+    Then local evaluation should be inconclusive for "cohort-untyped"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
     Examples:
       | type_state               |
-      | type "person"            |
       | the "type" field omitted |
       | a JSON null type         |
       | an empty-string type     |

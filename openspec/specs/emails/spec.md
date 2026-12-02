@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Send one transactional email, such as a password reset or a receipt, to one recipient — from a transactional template in PostHog, or from content the caller's code rendered — now or at a scheduled time on PostHog Cloud, or send a template's email to each of up to 100 recipients in one batch, and read each email's delivery status by its message ID. Every attempt of one call uses the same idempotency key, one per recipient in a batch, so PostHog can deduplicate retries, and an error keeps PostHog's stable code.
+Send one email, such as a password reset, a receipt or, from code, a newsletter in a marketing message category, to one recipient — from a transactional template in PostHog, or from content the caller's code rendered — now or at a scheduled time on PostHog Cloud, or send a template's email to each of up to 100 recipients in one batch, and read each email's delivery status by its message ID. Every attempt of one call uses the same idempotency key, one per recipient in a batch, so PostHog can deduplicate retries, and an error keeps PostHog's stable code.
 
 ## Applicability
 
 Server SDKs only. Every operation needs a secret key (a project secret API key), which must never reach a client. The reference surfaces are `posthog.emails` in posthog-node and `client.emails`, `Emails` and `AsyncEmails` in posthog-python's `posthog.emails`. Other SDKs can use native names, async conventions, and error channels, as the requirements allow.
 
-Not covered: local templates (template data on a code send, the content hash, the upload by key), and the code form on `batch`, which PostHog's batch route takes without `cc`, `bcc`, attachments, headers or tags. A later change specifies each. Cancelling, moving or listing scheduled emails is not covered either: PostHog doesn't offer it.
+Not covered: local templates (template data on a code send, the content hash, the upload by key), the code form on `batch`, which PostHog's batch route takes without `cc`, `bcc`, attachments, headers, tags or a message category, and managing message categories and recipients' opt-outs outside a send. A later change specifies local templates and the code form on `batch`. Cancelling, moving or listing scheduled emails is not covered either: PostHog doesn't offer it.
 
 ## Public surface
 
@@ -17,7 +17,7 @@ Names below use posthog-node spelling, then posthog-python spelling.
 | Operation | Inputs and defaults | Result |
 |---|---|---|
 | `send`, template form | Required `to`, `templateId` / `template_id`; optional `templateData` / `template_data`, `distinctId` / `distinct_id`, `idempotencyKey` / `idempotency_key` (default: a UUID v4 for the call), `maxRetries` (default: the client's), `scheduledAt` / `scheduled_at` | Send result: `id`, `replayed`, `warnings`, and for a scheduled send the confirmed scheduled time, or none when the email goes out now |
-| `send`, code form | Required `to`, `templateKey` / `template_key`, `subject`, and `html`, `text` or both; optional `from` / `from_`, `replyTo` / `reply_to`, `cc`, `bcc`, `attachments`, `sensitive`, `tracking`, `captureEngagement` / `capture_engagement` (deprecated), `headers`, `tags`, plus the same `distinctId`, `idempotencyKey`, `maxRetries` and `scheduledAt` | Send result: `id`, `replayed`, `warnings`, and for a scheduled send the confirmed scheduled time, or none when the email goes out now |
+| `send`, code form | Required `to`, `templateKey` / `template_key`, `subject`, and `html`, `text` or both; optional `from` / `from_`, `replyTo` / `reply_to`, `cc`, `bcc`, `attachments`, `sensitive`, `tracking`, `captureEngagement` / `capture_engagement` (deprecated), `headers`, `tags`, `category` (default: none sent), plus the same `distinctId`, `idempotencyKey`, `maxRetries` and `scheduledAt` | Send result: `id`, `replayed`, `warnings`, and for a scheduled send the confirmed scheduled time, or none when the email goes out now |
 | `batch` | Required `templateId` / `template_id` and 1 to 100 `recipients`, each with required `to` and optional `distinctId` / `distinct_id`, `templateData` / `template_data` and `idempotencyKey` / `idempotency_key` (default: a UUID v4 for the recipient); optional shared `templateData` / `template_data`, `maxRetries` (default: the client's) | Batch result: one result per recipient, in order, with its position, `to`, idempotency key, status (`queued`, `failed` or `unconfirmed`), message ID, `replayed` and error; and `warnings` |
 | `get` | Message ID from a send or batch result | Status record: `id`, `status`, `createdAt` / `created_at`, `statusAt` / `status_at`, `reason` |
 
@@ -34,7 +34,7 @@ Names below use posthog-node spelling, then posthog-python spelling.
 | Operation | Request | Success |
 |---|---|---|
 | `send`, template form | `POST {app host}/api/messaging/send/email/` with `{"template_id", "to", "message_data", "distinct_id"}` | `2xx` with `{"message_id", "replayed", "warnings"}` |
-| `send`, code form | the same route, with `{"template_key", "subject", "html" and/or "text", "to", "capture_engagement", "from", "reply_to", "cc", "bcc", "sensitive", "tracking", "headers", "tags", "attachments", "distinct_id"}` | `2xx` with `{"message_id", "replayed", "warnings"}` |
+| `send`, code form | the same route, with `{"template_key", "subject", "html" and/or "text", "to", "capture_engagement", "from", "reply_to", "cc", "bcc", "sensitive", "tracking", "headers", "tags", "attachments", "distinct_id", "category"}` | `2xx` with `{"message_id", "replayed", "warnings"}` |
 | `send` with a scheduled time | Either form, with `"scheduled_at"` in UTC to the millisecond | `202` with `"status": "scheduled"` and the time, or `"status": "queued"` and `"scheduled_at": null` when the time had passed |
 | Upload URLs for attachments, before a send | `POST {app host}/api/messaging/attachments/uploads/` with `{"files": [{"sha256", "size"}]}` | `2xx` with `{"files": [{"sha256", "status", "url", "method", "headers"}]}` |
 | Upload of one file | `{method} {url}` (`PUT` today) with the answer's `headers` and the file's bytes, to PostHog's file storage | `2xx` |
@@ -159,7 +159,7 @@ For a client host that is not PostHog Cloud and no caller-set app host, the SDK 
 
 The template form SHALL hold `template_id` (the template ID in lowercase), `to`, `message_data` (the template data, or an empty object), and `distinct_id` only when the caller passed a distinct ID.
 
-The code form SHALL hold `template_key`, `subject`, `to`, and `html`, `text` or both. It SHALL hold `capture_engagement`, `from`, `reply_to`, `cc`, `bcc`, `sensitive`, `tracking`, `headers`, `tags`, `attachments` and `distinct_id` only when the caller passed them. A reply-to, cc or bcc given as one address SHALL be sent as a one-item list. An empty reply-to, cc, bcc or attachments list, and an empty or unset headers or tags mapping, SHALL be left out of the body. `attachments` SHALL hold the references that "Attachment upload" describes, not the files' bytes.
+The code form SHALL hold `template_key`, `subject`, `to`, and `html`, `text` or both. It SHALL hold `capture_engagement`, `from`, `reply_to`, `cc`, `bcc`, `sensitive`, `tracking`, `headers`, `tags`, `attachments`, `distinct_id` and `category` only when the caller passed them. A reply-to, cc or bcc given as one address SHALL be sent as a one-item list. An empty reply-to, cc, bcc or attachments list, and an empty or unset headers or tags mapping, SHALL be left out of the body. `attachments` SHALL hold the references that "Attachment upload" describes, not the files' bytes.
 
 #### Scenario: The template and its data reach the send route
 - **WHEN** the caller sends to `user@example.com` with template ID `0190F6D2-7C1E-7B3A-9F5E-1C2D3E4F5A6B`, template data `{"name": "Ada"}` and distinct ID `user_123`
@@ -217,7 +217,7 @@ A send SHALL carry `Content-Type: application/json`, `Accept: application/json`,
 
 ### Requirement: Send code form
 
-The code form SHALL take a required template key and subject, with `html`, `text` or both, and SHALL take an optional sender address, an optional reply-to of one address or a list of addresses, an optional capture-engagement flag, deprecated in favor of the `tracking` option, which PostHog treats as on when left out, optional email headers, a mapping of header names to string values that PostHog puts on the email itself, not on the HTTP request, and optional tags, a mapping of tag names to string values that PostHog adds to the email's events. The template key names the email so PostHog can group its metrics, logs and status under it; it is not a template stored in PostHog. PostHog sends the content as given and does not store it.
+The code form SHALL take a required template key and subject, with `html`, `text` or both, and SHALL take an optional sender address, an optional reply-to of one address or a list of addresses, an optional capture-engagement flag, deprecated in favor of the `tracking` option, which PostHog treats as on when left out, optional email headers, a mapping of header names to string values that PostHog puts on the email itself, not on the HTTP request, and optional tags, a mapping of tag names to string values that PostHog adds to the email's events, and an optional message category, as "Send message category" says. The template key names the email so PostHog can group its metrics, logs and status under it; it is not a template stored in PostHog. PostHog sends the content as given and does not store it.
 
 The code form SHALL also take optional `cc` and `bcc`, each one address or a list of addresses that get a copy, a hidden one for `bcc`; optional attachments, as "Attachments" describes; an optional `sensitive` flag, which marks an email that carries login links, reset tokens or codes; and an optional `tracking` setting: `true` to turn on opens, clicks and engagement events, `false` to turn off all tracking, or a mapping that turns `opens`, `clicks` and `engagement` on or off one by one. Left out, PostHog chooses the defaults for `sensitive` and `tracking`. An SDK whose language types these fields MAY take `cc` and `bcc` as a list only.
 
@@ -227,7 +227,7 @@ PostHog refuses a send that sets both `capture_engagement` and `tracking`. The S
 
 The shared send inputs (the recipient, the distinct ID, the idempotency key and the per-send retry limit) apply to both forms.
 
-One call SHALL carry exactly one form. The SDK SHALL refuse, before any request, a call that names neither form, a call that names both, and a call that sets a field belonging to the other form, such as template data on a code send or a subject on a template send. Capture engagement, `cc`, `bcc`, attachments, `sensitive` and `tracking` belong to the code form only: a template made in PostHog sets its own recipients, files and tracking, and follows the project's engagement setting.
+One call SHALL carry exactly one form. The SDK SHALL refuse, before any request, a call that names neither form, a call that names both, and a call that sets a field belonging to the other form, such as template data on a code send or a subject on a template send. Capture engagement, `cc`, `bcc`, attachments, `sensitive`, `tracking` and the message category belong to the code form only: a template made in PostHog sets its own recipients, files and tracking, follows the project's engagement setting, and sends in its own category. An SDK whose types already keep a field off the template form refuses it through its types.
 
 #### Scenario: An unset capture engagement is left out
 - **WHEN** the caller sends a code-form email without a capture-engagement value
@@ -271,6 +271,11 @@ One call SHALL carry exactly one form. The SDK SHALL refuse, before any request,
 #### Scenario: Tags that are not a mapping send nothing
 - **WHEN** the caller sends a code-form email with tags `plan=pro` as a string
 - **THEN** the SDK reports an argument error
+- **AND** no request is made
+
+#### Scenario: A template send refuses a message category
+- **WHEN** the caller sends an email with a template ID and a message category
+- **THEN** the SDK refuses the call, through its types or with an argument error
 - **AND** no request is made
 
 ### Requirement: Argument checks
@@ -384,7 +389,7 @@ An error from a PostHog response SHALL carry the response's `code` unchanged, or
 
 ### Requirement: Error names
 
-An error SHALL carry a `name`, a coarse category for callers that branch on the kind of failure rather than the exact code. The name SHALL follow the mapping in the Error names table of this spec, which keys on the HTTP status, on the code for `409`, `422` and `429`, and on the code `attachment_upload_failed`, whose status is the storage's.
+An error SHALL carry a `name`, a coarse class for callers that branch on the kind of failure rather than on the exact code. The name SHALL follow the mapping in the Error names table of this spec, which keys on the HTTP status, on the code for `409`, `422` and `429`, and on the code `attachment_upload_failed`, whose status is the storage's.
 
 An error without an HTTP status SHALL be named `service_unavailable` for `network_error`; `validation_error` for a local argument error with an `invalid_*` code, `too_many_attachments` or `message_too_large`; and `application_error` for every other SDK code, such as `client_disabled`, `client_closed`, `missing_app_host` or `unexpected_error`. An SDK MAY report codes of its own for failures that only it can have, such as an unusable HTTP transport or a response too large to read, and SHALL name them by the same rules.
 
@@ -591,9 +596,31 @@ An error from the upload request names fields of that request. The SDK SHALL rep
 - **THEN** the SDK reports the error code `not_found` with the field `attachments`
 - **AND** no send request is made
 
+### Requirement: Send message category
+
+The code form SHALL take an optional message category: the key of one of the project's message categories, such as `newsletter`, as a string. The message category belongs to the code form only, as "Send code form" says.
+
+In the body, `category` SHALL be the key as the caller gave it. A category counts as left out when the caller didn't pass it, or passed the unset value of an SDK that marks unset options that way, such as null, nil or None. The SDK SHALL NOT send a default category.
+
+PostHog sends the email in the category with that key. A marketing category skips recipients who opted out of it or of all marketing email, fills `{{ unsubscribe_url }}` with the recipient's preferences link, and adds List-Unsubscribe headers. A skipped recipient is not a send error: PostHog accepts the send. A transactional category only files the email. Without a category, the email is transactional with no category, as before. When the project has no verified sending domain and the PostHog test sender can send for it, a send in a transactional category goes out from the PostHog test sender with the `sandbox_sender` warning, as a send without a category does, and a send in a marketing category is refused with `sandbox_fields_unsupported`.
+
+PostHog can refuse a send in a message category with `400` and one of these codes: `category_not_found` when the project has no category with that key or it is deleted, `marketing_copies_unsupported` when a marketing email has copies, and `sandbox_fields_unsupported` when a marketing email would go out from the PostHog test sender because the project has no verified sending domain. "Error fields", "Error names" and "Retryable responses" apply to them as to any other code. An SDK that types PostHog's error codes as a closed set, such as an enum or a union, SHALL include these three. `marketing_copies_unsupported` answers a marketing send with `cc` or `bcc`. A marketing send with attachments is refused with `workflow_can_wait`, or with `sandbox_fields_unsupported` when it would go out from the PostHog test sender.
+
+#### Scenario: A category key reaches the send route
+- **WHEN** the caller sends a code-form email with category `newsletter`
+- **THEN** the body holds `"category": "newsletter"`
+
+#### Scenario: No category leaves the field out
+- **WHEN** the caller sends a code-form email without a category
+- **THEN** the body has no `category`
+
+#### Scenario: An unknown category keeps PostHog's code
+- **WHEN** a code-form send with category `newsletter` fails with a `400` and code `category_not_found`
+- **THEN** the SDK makes 1 attempt and reports the error code `category_not_found` with the name `validation_error`
+
 ### Requirement: Scheduled send request
 
-`send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, in either form, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A scheduled code-form send SHALL take every field of the code form, `cc`, `bcc`, attachments, `sensitive` and `tracking` included, and SHALL upload its attachments as "Attachment upload" describes before it sends the email. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.
+`send` SHALL take an optional scheduled time, `scheduledAt` / `scheduled_at`, in either form, as the language's date-time or an ISO 8601 time with a UTC offset. The SDK SHALL round the time up to the next millisecond and send it in the body as `scheduled_at`, an RFC 3339 time in UTC with milliseconds. A scheduled code-form send SHALL take every field of the code form, `cc`, `bcc`, attachments, `sensitive`, `tracking` and the message category included, and SHALL upload its attachments as "Attachment upload" describes before it sends the email. A send without a scheduled time SHALL carry no `scheduled_at`. A time without a UTC offset, or one that isn't a real calendar time, such as `2026-02-30T09:00:00Z`, SHALL fail the argument check with `invalid_scheduled_at`, and SHALL NOT be normalized into another time. The SDK SHALL NOT refuse a time for being in the past or more than 7 days ahead: PostHog sends a passed time now, and refuses a time more than 7 days after the request with `400` and `scheduled_too_far`.
 
 #### Scenario: A scheduled time rounds up to the next millisecond
 - **WHEN** the caller sends an email with scheduled time `2026-11-20T09:00:00.000400Z`

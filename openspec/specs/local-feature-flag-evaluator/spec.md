@@ -834,7 +834,7 @@ A condition filter with property type `flag` SHALL use the `flag_evaluates_to` o
 
 Dependency filters SHALL be ANDed with every other filter in their condition. A dependency filter's `key` SHALL identify the referenced feature-flag key.
 
-A missing definition, unresolved dependency, or cycle SHALL make the dependent flag locally inconclusive and eligible for remote fallback. An inactive or filtered referenced definition remains resolvable as boolean `false`: a dependency expecting `false` matches definitively, while one expecting `true` definitively does not match.
+A missing definition, unresolved dependency, or cycle SHALL make the dependent flag locally inconclusive and eligible for remote fallback. An inactive or filtered referenced definition remains resolvable as boolean `false`: a dependency expecting `false` matches definitively, while one expecting `true` definitively does not match. A referenced definition with a condition filter without a usable `type` SHALL NOT resolve as `false`, even when it is inactive or filtered: the flags service drops it when it loads the definitions and fails every flag that depends on it as a missing dependency, so the dependent flag SHALL be locally inconclusive with the `unresolved_dependency` cause and eligible for remote fallback.
 
 The evaluator SHALL evaluate a referenced flag as if it were evaluated directly with the same inputs: the same distinct id, groups, person properties, group properties, and known-absent keys. The referenced flag SHALL use its own aggregation, so its conditions read the property context and bucketing identifier that its definition selects, not those of the condition that references it. The dependency filter SHALL compare only that evaluated value. The flags service does the same: it evaluates flags in dependency order, each with the full request context, and a dependency filter reads the stored result.
 
@@ -890,6 +890,18 @@ The evaluator SHALL evaluate a referenced flag as if it were evaluated directly 
 - **WHEN** `B` and `C` are evaluated locally
 - **THEN** the dependency criterion for `B` should match
 - **AND** the dependency criterion for `C` should not match
+
+#### Scenario Outline: A dependency on an inactive flag with an untyped filter is unresolved (@server)
+- **GIVEN** inactive flag `A` has a condition filter with the `type` field omitted
+- **AND** active flag `dependent` expects `A` to evaluate to <expected>
+- **WHEN** `dependent` is evaluated locally
+- **THEN** local evaluation should be inconclusive for `dependent`
+- **AND** the unresolved reason should be `unresolved_dependency`
+- **AND** remote evaluation should remain eligible
+
+  | expected |
+  | `false` |
+  | `true` |
 
 ### Requirement: Property matching criteria use a canonical operator inventory and result model
 
@@ -1648,7 +1660,7 @@ Any other value, including `person_metadata`, a type the flags service adds afte
 
 A filter without a usable `type` can still reach an SDK, because `/flags/definitions/` serves older stored definitions without adding one, but the flags service never reads it as a `person` filter. Its `PropertyFilter` requires `type`, so it can't parse such a filter: in a flag condition it skips the whole flag, returns no value for it, and sets `errors_while_computing_flags`. A dynamic-cohort leaf without a usable `type` parses as an unsupported leaf that never matches. An SDK that matched the filter against person properties would resolve a flag the flags service doesn't resolve. An SDK that decodes `type` into a plain string SHALL treat an empty string the same as an omitted field.
 
-Because the flags service skips the whole flag, a filter without a usable `type` in any flag condition SHALL make the whole flag inconclusive with the `unsupported_definition` cause. The SDK SHALL apply this check to every `filters.groups[].properties` filter once the definition is loaded, before the inactive-flag check, feature enrollment, holdout membership, and any condition. The service drops the flag when it parses the definitions, before it reads `active`, enrollment, or holdout, so an inactive flag, an enrolled person, and a held-out identifier SHALL NOT resolve the flag locally. Another condition that matches, a definitively false filter in the same condition, and `early_exit` SHALL NOT resolve it either. A dynamic-cohort leaf without a usable `type` is not a flag condition filter: it follows the per-leaf rule below.
+Because the flags service skips the whole flag, a filter without a usable `type` in any flag condition SHALL make the whole flag inconclusive with the `unsupported_definition` cause. The SDK SHALL apply this check to every `filters.groups[].properties` filter once the definition is loaded, before the inactive-flag check, feature enrollment, holdout membership, and any condition. The service drops the flag when it parses the definitions, before it reads `active`, enrollment, or holdout, so an inactive flag, an enrolled person, and a held-out identifier SHALL NOT resolve the flag locally. Another condition that matches, a definitively false filter in the same condition, and `early_exit` SHALL NOT resolve it either. A flag that depends on such a flag SHALL be unresolved, as the flag dependency filter requirement defines, even when the referenced flag is inactive. A dynamic-cohort leaf without a usable `type` is not a flag condition filter: it follows the per-leaf rule below.
 
 The rule applies to flag condition filters and to dynamic-cohort leaves, with one exception for `flag` leaves. The flags service doesn't resolve a flag dependency inside a cohort. It parses a dynamic-cohort leaf of type `flag` as an ordinary property filter, so:
 

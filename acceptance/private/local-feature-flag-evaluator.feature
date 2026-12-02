@@ -661,6 +661,23 @@ Feature: Local Feature Flag Evaluator
       | true     | false   |
 
   @server
+  Scenario Outline: A dependency on an inactive flag with an untyped filter is unresolved
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And inactive local feature flag "A" is retained for dependency evaluation
+    And local feature flag "A" has a condition filter with the "type" field omitted on key "plan", operator "exact", and condition value "pro"
+    And active local feature flag "dependent" requires flag "A" to evaluate to <expected>
+    When local feature flag "dependent" is evaluated
+    Then local evaluation should be inconclusive for "dependent"
+    And the unresolved reason should be "unresolved_dependency"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | expected |
+      | false    |
+      | true     |
+
+  @server
   Scenario Outline: Omitted and null operators default to exact
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And local feature flag "operator-default" has a person property condition with <operator_state> and condition value "PRO"

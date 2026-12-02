@@ -15,7 +15,7 @@ Any other value, including `person_metadata`, a type the flags service adds afte
 
 A filter without a usable `type` can still reach an SDK, because `/flags/definitions/` serves older stored definitions without adding one, but the flags service never reads it as a `person` filter. Its `PropertyFilter` requires `type`, so it can't parse such a filter: in a flag condition it skips the whole flag, returns no value for it, and sets `errors_while_computing_flags`. A dynamic-cohort leaf without a usable `type` parses as an unsupported leaf that never matches. An SDK that matched the filter against person properties would resolve a flag the flags service doesn't resolve. An SDK that decodes `type` into a plain string SHALL treat an empty string the same as an omitted field.
 
-Because the flags service skips the whole flag, a filter without a usable `type` in any flag condition SHALL make the whole flag inconclusive with the `unsupported_definition` cause. The SDK SHALL apply this check to every `filters.groups[].properties` filter once the definition is loaded, before the inactive-flag check, feature enrollment, holdout membership, and any condition. The service drops the flag when it parses the definitions, before it reads `active`, enrollment, or holdout, so an inactive flag, an enrolled person, and a held-out identifier SHALL NOT resolve the flag locally. Another condition that matches, a definitively false filter in the same condition, and `early_exit` SHALL NOT resolve it either. A dynamic-cohort leaf without a usable `type` is not a flag condition filter: it follows the per-leaf rule below.
+Because the flags service skips the whole flag, a filter without a usable `type` in any flag condition SHALL make the whole flag inconclusive with the `unsupported_definition` cause. The SDK SHALL apply this check to every `filters.groups[].properties` filter once the definition is loaded, before the inactive-flag check, feature enrollment, holdout membership, and any condition. The service drops the flag when it parses the definitions, before it reads `active`, enrollment, or holdout, so an inactive flag, an enrolled person, and a held-out identifier SHALL NOT resolve the flag locally. Another condition that matches, a definitively false filter in the same condition, and `early_exit` SHALL NOT resolve it either. A flag that depends on such a flag SHALL be unresolved, as the flag dependency filter requirement defines, even when the referenced flag is inactive. A dynamic-cohort leaf without a usable `type` is not a flag condition filter: it follows the per-leaf rule below.
 
 The rule applies to flag condition filters and to dynamic-cohort leaves, with one exception for `flag` leaves. The flags service doesn't resolve a flag dependency inside a cohort. It parses a dynamic-cohort leaf of type `flag` as an ordinary property filter, so:
 
@@ -163,6 +163,81 @@ The SDK SHALL check the filter type before it applies the known-absent table. A 
   | without a `key` |
   | with a JSON `null` key |
   | with an array key |
+
+### Requirement: Flag dependency filters compare evaluated flag values
+
+A condition filter with property type `flag` SHALL use the `flag_evaluates_to` operator and compare its expected value with the referenced flag's evaluated value. Expected boolean `true` SHALL match boolean `true` and any multivariate variant string, but SHALL NOT match boolean `false`. Expected boolean `false` SHALL match only boolean `false`. An expected string SHALL match only the identical multivariate variant string, using a case-sensitive comparison.
+
+Dependency filters SHALL be ANDed with every other filter in their condition. A dependency filter's `key` SHALL identify the referenced feature-flag key.
+
+A missing definition, unresolved dependency, or cycle SHALL make the dependent flag locally inconclusive and eligible for remote fallback. An inactive or filtered referenced definition remains resolvable as boolean `false`: a dependency expecting `false` matches definitively, while one expecting `true` definitively does not match. A referenced definition with a condition filter without a usable `type` SHALL NOT resolve as `false`, even when it is inactive or filtered: the flags service drops it when it loads the definitions and fails every flag that depends on it as a missing dependency, so the dependent flag SHALL be locally inconclusive with the `unresolved_dependency` cause and eligible for remote fallback.
+
+The evaluator SHALL evaluate a referenced flag as if it were evaluated directly with the same inputs: the same distinct id, groups, person properties, group properties, and known-absent keys. The referenced flag SHALL use its own aggregation, so its conditions read the property context and bucketing identifier that its definition selects, not those of the condition that references it. The dependency filter SHALL compare only that evaluated value. The flags service does the same: it evaluates flags in dependency order, each with the full request context, and a dependency filter reads the stored result.
+
+#### Scenario: Flag dependency filters compare evaluated values (@server)
+- **GIVEN** flag "banner" has a `flag_evaluates_to` condition referencing flag "checkout"
+- **WHEN** "checkout" is evaluated and compared with the dependency's expected value
+- **THEN** the dependency filter should produce these results:
+
+  | evaluated value | expected value | matches |
+  | --- | --- | --- |
+  | `true` | `true` | true |
+  | `"test"` | `true` | true |
+  | `false` | `false` | true |
+  | `true` | `false` | false |
+  | `"test"` | `"test"` | true |
+  | `"test"` | `"Test"` | false |
+  | `"control"` | `"test"` | false |
+
+#### Scenario: An unresolved dependency is inconclusive (@server)
+- **GIVEN** flag "banner" depends on a flag definition that is missing or cannot be resolved locally
+- **WHEN** "banner" is evaluated locally
+- **THEN** local evaluation should be inconclusive for "banner"
+- **AND** remote evaluation should remain eligible
+
+#### Scenario: A dependency is evaluated with its own aggregation (@server)
+- **GIVEN** flag "org-parent" has flag-level aggregation for group type "organization" and requires group property "region" equal to "us"
+- **AND** person-aggregated flag "person-child" requires "org-parent" to evaluate to true
+- **WHEN** "person-child" is evaluated locally for organization "acme" with person property "region" set to "us" and group property "region" set to "eu"
+- **THEN** "org-parent" should evaluate to false from the organization properties
+- **AND** the local evaluation result for "person-child" should be false
+- **AND** remote evaluation should not be required
+
+#### Scenario: A dependency on a matching group flag reads the group's properties (@server)
+- **GIVEN** flag "org-parent" has flag-level aggregation for group type "organization" and requires group property "region" equal to "us"
+- **AND** person-aggregated flag "person-child" requires "org-parent" to evaluate to true
+- **WHEN** "person-child" is evaluated locally for organization "acme" with person property "region" set to "eu" and group property "region" set to "us"
+- **THEN** "org-parent" should evaluate to true from the organization properties
+- **AND** the local evaluation result for "person-child" should be true
+- **AND** remote evaluation should not be required
+
+#### Scenario: A dependency whose only condition needs a missing group key resolves as false (@server)
+- **GIVEN** flag "org-parent" has flag-level aggregation for group type "organization" and requires group property "tier" with operator `is_not_set`
+- **AND** person-aggregated flag "person-child" requires "org-parent" to evaluate to true
+- **WHEN** "person-child" is evaluated locally without an "organization" group and with group property key "tier" listed as known absent for group type "organization"
+- **THEN** "org-parent" should evaluate to false
+- **AND** the local evaluation result for "person-child" should be false
+- **AND** remote evaluation should not be required
+
+#### Scenario: An inactive dependency resolves as false (@server)
+- **GIVEN** inactive flag `A` is retained as a dependency of active flags `B` and `C`
+- **AND** `B` expects `A` to evaluate to false
+- **AND** `C` expects `A` to evaluate to true
+- **WHEN** `B` and `C` are evaluated locally
+- **THEN** the dependency criterion for `B` should match
+- **AND** the dependency criterion for `C` should not match
+
+#### Scenario Outline: A dependency on an inactive flag with an untyped filter is unresolved (@server)
+- **GIVEN** inactive flag `A` has a condition filter with the `type` field omitted
+- **AND** active flag `dependent` expects `A` to evaluate to <expected>
+- **WHEN** `dependent` is evaluated locally
+- **THEN** local evaluation should be inconclusive for `dependent`
+- **AND** the unresolved reason should be `unresolved_dependency`
+- **AND** remote evaluation should remain eligible
+
+  | expected |
+  | `false` |
+  | `true` |
 
 ### Requirement: Experiment holdouts precede release conditions
 

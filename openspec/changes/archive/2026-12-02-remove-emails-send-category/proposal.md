@@ -5,7 +5,7 @@ Code-sent emails are staying strictly transactional, so message category support
 ## What Changes
 
 - **Removed `Send message category`**: the code form no longer takes `category`. The category refusal codes `category_not_found` and `marketing_copies_unsupported` go with it.
-- **`Send code form`**: drops the message category from the code form's inputs and from the one-form rule. It keeps the PostHog test sender rule from the earlier change without the category: a code send goes out from the test sender with the `sandbox_sender` warning, only to members of the project's organization (`sandbox_recipient_not_member` otherwise), and one with `cc`, `bcc`, attachments, headers or tags is refused with `sandbox_fields_unsupported`, which an SDK with a closed set of codes includes.
+- **`Send code form`**: drops the message category from the code form's inputs and from the one-form rule. It keeps the PostHog test sender rule from the earlier change without the category: a code send goes out from the test sender with the `sandbox_sender` warning, only to a verified address of an active organization member (`sandbox_recipient_not_member` otherwise, checked after the fields), and one with `cc`, `bcc`, attachments, headers or tags is refused with `sandbox_fields_unsupported`, which an SDK with a closed set of codes includes.
 - **`Send request`**: the code form body no longer holds `category`.
 - **`Scheduled send request`**: a scheduled code-form send no longer lists the message category among its fields.
 - Prose alignment at archive: the Purpose, the "Not covered" line, and the code-form rows of the public surface and HTTP mapping tables.

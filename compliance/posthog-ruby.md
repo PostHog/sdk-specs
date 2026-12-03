@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `1d5fe4255c7990e8c2c09613c600fda590baf3cb`
 **Summary:** 9 ✅ · 13 🟡 · 8 ❌ · 33 ➖ · 0 ❓
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`lib/posthog/field_parser.rb:167`, `lib/posthog/feature_flag_evaluations.rb:169` at `e209e8a25`) and `$feature_flag_payload` on `$feature_flag_called` (`lib/posthog/feature_flag_evaluations.rb:203`).
+
 Note on repo layout: `posthog-ruby` is a monorepo containing the core gem plus a Rails
 integration gem. Core SDK logic lives at `lib/posthog/`: `client.rb` — the main public API
 surface (`capture`, `identify`, `group_identify`, `alias`, `capture_exception`, the deprecated

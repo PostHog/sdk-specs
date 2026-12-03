@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `513d94c`
 **Summary:** 13 ✅ · 16 🟡 · 5 ❌ · 30 ➖ · 0 ❓ (64 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`posthog/client.py:2637`, `posthog/feature_flag_evaluations.py:330` at `3609ae363`) and `$feature_flag_payload` on `$feature_flag_called` (`posthog/client.py:5530`, `posthog/feature_flag_evaluations.py:448`).
+
 **Previous audit:** 2026-08-17 at `95c7f6e0` (62 rows, 14 ✅ · 12 🟡 · 7 ❌ · 29 ➖ · 0 ❓). This run adds the two
 contracts the file was missing (**Session Replay Debug Properties**, **MCP Analytics**) and re-verifies
 the rows the sdk-specs delta since `0ea0aba` lands on. Note ids are stable across audits: a gap in the

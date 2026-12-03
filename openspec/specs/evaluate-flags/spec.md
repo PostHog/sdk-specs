@@ -620,7 +620,7 @@ A scenario in this specification that sets neither the per-read option nor a cli
 
 ### Requirement: Reuse snapshot for capture enrichment
 
-The server SDK SHALL allow a `FeatureFlagEvaluations` snapshot to be supplied to `capture(...)` (field name and call shape per platform convention). Capture SHALL attach the exact values retained in that snapshot as `$feature/<key>` properties without evaluating flags again. Enabled keys SHALL be represented in `$active_feature_flags`; an SDK MAY omit that property when no retained flag is enabled.
+The server SDK SHALL allow a `FeatureFlagEvaluations` snapshot to be supplied to `capture(...)` (field name and call shape per platform convention). Capture SHALL attach the exact values retained in that snapshot as `$feature/<key>` properties without evaluating flags again. Capture does not attach `$active_feature_flags` (see `capture`, **Events omit the properties PostHog does not store**).
 
 By default, capture SHALL attach all flags retained by the supplied snapshot. A caller MAY pass a filtered snapshot to attach a deliberate subset. When the SDK also retains a deprecated capture-time option that fetches feature flags, the supplied snapshot SHALL take precedence so capture does not discard the exact values on which the application branched or make another evaluation request.
 
@@ -631,7 +631,7 @@ By default, capture SHALL attach all flags retained by the supplied snapshot. A 
 - **WHEN** an event is captured with the snapshot
 - **THEN** the event has `$feature/checkout` equal to "blue"
 - **AND** the event has `$feature/new-nav` equal to `false`
-- **AND** `$active_feature_flags` contains "checkout" and not "new-nav"
+- **AND** the event has no `$active_feature_flags` property
 - **AND** capture makes no feature-flag evaluation request
 
 ### Requirement: In-memory snapshot filtering

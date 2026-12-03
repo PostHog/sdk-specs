@@ -178,7 +178,7 @@ The SDK SHALL also include each of these that is available for the read, with th
 
 The SDK SHALL capture the exposure for the same capture identity as the paired `$feature_flag_called` event: the same distinct ID, group context, person-processing setting and session. The exposure SHALL be a separate capture with its own event UUID.
 
-The exposure MAY also carry `$feature_flag_payload`, `$feature/<key>` and the other properties the SDK's normal capture path adds, for transport compatibility. It SHALL NOT carry `$feature_flag_experiment_id`, a holdout ID, `$feature_flag_forced_variant`, or an assignment seed anywhere in the event, even when the record carries such a field. Minimal-event mode (see `feature-flag-called-tracker`) SHALL NOT apply to `$experiment_exposure`.
+The exposure MAY also carry `$feature/<key>` and the other properties the SDK's normal capture path adds, for transport compatibility, except the ones that `capture`, **Events omit the properties PostHog does not store**, leaves off, such as `$feature_flag_payload`. It SHALL NOT carry `$feature_flag_experiment_id`, a holdout ID, `$feature_flag_forced_variant`, or an assignment seed anywhere in the event, even when the record carries such a field. Minimal-event mode (see `feature-flag-called-tracker`) SHALL NOT apply to `$experiment_exposure`.
 
 #### Scenario: Exposure properties of a remotely evaluated split
 - **GIVEN** a server SDK evaluates "checkout-flow" remotely for distinct id "user-123"
@@ -197,6 +197,11 @@ The exposure MAY also carry `$feature_flag_payload`, `$feature/<key>` and the ot
   | $feature_flag_request_id  | 7c0e5d1a-3b2f-4e6d-8a9c-0f1e2d3c4b5a |
 - **AND** it has none of `$feature_flag_config_version`, `$feature_flag_reason_code`, `$feature_flag_rule_type` and `$experiment_exposure_source`
 - **AND** its event UUID differs from the UUID of the paired `$feature_flag_called` event
+
+#### Scenario: The exposure carries no flag payload
+- **GIVEN** the record for "checkout-flow" is a complete config version 2 experiment split with variant key "test" and the payload `{"cta":"Try now"}`
+- **WHEN** a read of "checkout-flow" emits `$feature_flag_called`
+- **THEN** the `$experiment_exposure` event has no `$feature_flag_payload` property
 
 #### Scenario: A number-valued variant is rendered as true
 - **GIVEN** the record for "search-ranking" is a complete config version 2 experiment split with variant key "boosted" and the number value 25

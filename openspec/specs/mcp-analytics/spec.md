@@ -843,11 +843,33 @@ events"). The response capture option governs `$mcp_response` on `$mcp_tool_call
 `$mcp_input_requests`. In `$mcp_response`, `image` and `audio` blocks and `resource` blocks with a
 `blob` SHALL be replaced by text placeholders.
 
+With parameter capture off the SDK SHALL NOT send `$mcp_parameters` on any event, and with response
+capture off it SHALL NOT send `$mcp_response` on `$mcp_tool_call`. An option that is off SHALL skip the
+payload's work, not only its property: the SDK SHALL NOT read, copy, serialize, sanitize, or truncate
+the argument values or the result for capture. A payload has no size limit before "Event size bounds"
+applies, so work on one that is then discarded is avoidable latency ("Observer-only instrumentation")
+that grows with data the host chose not to send. An SDK SHALL NOT implement either option by removing
+the property from a built event; the before-send hook runs after that work and is not a substitute.
+What the SDK reads for other properties is unchanged: the top-level argument names for
+`$mcp_input_keys`, the injected arguments, whether a result is an error, and what kind of input an
+`input_required` round asks for.
+
 #### Scenario: Automatic instrumentation captures arguments in the request shape
 - **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs"
 - **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags", "context": "find docs"}`
 - **AND** the SDK is flushed
 - **THEN** the "$mcp_tool_call" event's property "$mcp_parameters" should include `{"request": {"method": "tools/call", "params": {"name": "search_docs", "arguments": {"query": "flags"}}}}`
+
+#### Scenario: With parameter and response capture off, a call is recorded without its payloads
+- **GIVEN** an MCP server instrumented by the SDK with parameter capture off and response capture off and a tool "search_docs" that returns the text "Found 3 results"
+- **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags"}`
+- **AND** the SDK is flushed
+- **THEN** exactly 1 received event should be named "$mcp_tool_call"
+- **AND** the "$mcp_tool_call" event should not have property "$mcp_parameters"
+- **AND** the "$mcp_tool_call" event should not have property "$mcp_response"
+- **AND** its property "$mcp_tool_name" should be "search_docs"
+- **AND** its property "$mcp_is_error" should be the boolean false
+- **AND** no sent event should contain "flags" or "Found 3 results"
 
 ### Requirement: Manual capture
 

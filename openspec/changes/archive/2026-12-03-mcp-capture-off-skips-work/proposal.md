@@ -13,7 +13,7 @@ both off still sends its other properties.
 ## What Changes
 
 - Modify the **Payload capture** requirement: with an option off the SDK sends no such payload and does
-  not read, copy, serialize, sanitize, or truncate it for capture.
+  not copy, serialize, sanitize, or truncate anything to build it.
 - State that the before-send hook, which runs after that work, is not how an SDK implements either
   option.
 - Add a scenario: with both options off, a call is recorded without either payload.
@@ -30,6 +30,8 @@ _None._
 
 ## Impact
 
-No default changes, and no event changes for an SDK that already skips the work (posthog-go and
-posthog-rust do). posthog-python gains the options with this behavior. An SDK that adds the options
-later cannot implement them by dropping properties from a built event.
+No default changes and no event changes. posthog-go and posthog-rs already skip serializing
+`$mcp_response` and sanitizing `$mcp_parameters`, but each still parses or clones the argument map
+with parameter capture off, which this rule asks them to stop. posthog-python gains the options with
+this behavior. An SDK that adds the options later cannot implement them by dropping properties from a
+built event.

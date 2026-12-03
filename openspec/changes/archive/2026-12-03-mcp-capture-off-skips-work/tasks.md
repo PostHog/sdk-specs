@@ -13,4 +13,5 @@
 
 - [ ] 3.1 posthog-python: `capture_parameters`, `capture_responses`, `capture_error_messages` (PostHog/posthog-python#1346)
 - [ ] 3.2 posthog-js and posthog-ruby: add the options
+- [ ] 3.4 posthog-go and posthog-rs: stop parsing or cloning the argument map with parameter capture off
 - [ ] 3.3 posthog-sdk-test-harness: step bindings for the new scenario

@@ -7,13 +7,16 @@ work, so the cost of a payload that is not sent does not depend on the payload's
 
 - The rule lives in **Payload capture**, next to what the options govern, and points at
   "Observer-only instrumentation" for why: work on a discarded payload is avoidable latency.
-- It lists the work by name (read, copy, serialize, sanitize, truncate). "Does not send" was already
-  true of an SDK that built the payload and dropped it.
-- What the SDK reads from the arguments for other properties is unchanged. `$mcp_input_keys` needs the
-  top-level argument names, and the injected arguments (intent, model, conversation handle) are read
-  as before. Their cost does not grow with the values.
-- The response capture rule covers `$mcp_response` on `$mcp_tool_call`. Reading whether a result is an
-  error, or which kind of input a round asks for, stays: those are single fields, not the content.
+- It lists the work by name (copy, serialize, sanitize, truncate) and scopes it to building
+  `$mcp_parameters` and `$mcp_response`. "Does not send" was already true of an SDK that built the
+  payload and dropped it.
+- Work other requirements ask for is unchanged, and the list of it is examples, not a closed set:
+  argument names for `$mcp_input_keys` and `$mcp_input_aliases_used`, the injected arguments, host
+  callbacks that receive the request or the result, and an `isError` result's text while error
+  message capture is on. A host that wants no failure text read turns that option off too.
+- The SHALL covers `$mcp_parameters` and `$mcp_response` on `$mcp_tool_call`. For
+  `$mcp_input_requests` it is a SHOULD: a round's requests are the server's own questions, small in
+  practice, and posthog-go and posthog-rs serialize them before reducing them today.
 - No scenario asserts that work was skipped. Sent events cannot show it, so each SDK proves it in its
   own tests. The added scenario covers what events can show.
 - The error message capture option is left alone. Its text is bounded at 2,048 characters, and the

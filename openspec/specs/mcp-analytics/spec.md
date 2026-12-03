@@ -845,14 +845,20 @@ events"). The response capture option governs `$mcp_response` on `$mcp_tool_call
 
 With parameter capture off the SDK SHALL NOT send `$mcp_parameters` on any event, and with response
 capture off it SHALL NOT send `$mcp_response` on `$mcp_tool_call`. An option that is off SHALL skip the
-payload's work, not only its property: the SDK SHALL NOT read, copy, serialize, sanitize, or truncate
-the argument values or the result for capture. A payload has no size limit before "Event size bounds"
-applies, so work on one that is then discarded is avoidable latency ("Observer-only instrumentation")
-that grows with data the host chose not to send. An SDK SHALL NOT implement either option by removing
-the property from a built event; the before-send hook runs after that work and is not a substitute.
-What the SDK reads for other properties is unchanged: the top-level argument names for
-`$mcp_input_keys`, the injected arguments, whether a result is an error, and what kind of input an
-`input_required` round asks for.
+work that builds its payload, not only the property: the SDK SHALL NOT copy, serialize, sanitize, or
+truncate the argument values to build `$mcp_parameters`, nor the result to build `$mcp_response`. A
+payload has no size limit before "Event size bounds" applies, so work on one that is then discarded is
+avoidable latency ("Observer-only instrumentation") that grows with data the host chose not to send.
+An SDK SHALL NOT implement either option by removing the property from a built event; the before-send
+hook runs after that work and is not a substitute. For `$mcp_input_requests` with response capture
+off, the SDK SHOULD read only each request's `method` and an elicitation's `mode`, without serializing
+the request.
+
+This rule covers only the work done for those payloads. Work another requirement asks for is
+unchanged, such as reading the top-level argument names for `$mcp_input_keys` and
+`$mcp_input_aliases_used`, reading the injected arguments, reading an `isError` result's text for
+`$mcp_error_message` while error message capture is on ("Failure capture"), and passing the request or
+the result to a host callback.
 
 #### Scenario: Automatic instrumentation captures arguments in the request shape
 - **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs"
@@ -864,7 +870,7 @@ What the SDK reads for other properties is unchanged: the top-level argument nam
 - **GIVEN** an MCP server instrumented by the SDK with parameter capture off and response capture off and a tool "search_docs" that returns the text "Found 3 results"
 - **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags"}`
 - **AND** the SDK is flushed
-- **THEN** exactly 1 received event should be named "$mcp_tool_call"
+- **THEN** exactly one event named "$mcp_tool_call" should be sent
 - **AND** the "$mcp_tool_call" event should not have property "$mcp_parameters"
 - **AND** the "$mcp_tool_call" event should not have property "$mcp_response"
 - **AND** its property "$mcp_tool_name" should be "search_docs"

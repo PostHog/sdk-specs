@@ -141,6 +141,17 @@ Feature: MCP analytics
     Then the "$mcp_tool_call" event property "$mcp_input_responses" should equal JSON {"password":{"action":"accept"}}
     And no received event should contain "hunter2"
 
+  @server @mcp_input_required_capable
+  Scenario: A request that is not an elicitation keeps only its method
+    Given an instrumented MCP server with a tool "summarize" that first returns a result with resultType "input_required" carrying one "sampling/createMessage" request under key "draft" with systemPrompt "Reply to Ada Lovelace"
+    When the MCP client calls tool "summarize" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_input_required" event property "$mcp_input_requests" should equal JSON {"draft":{"method":"sampling/createMessage"}}
+    And no received event should contain "Ada Lovelace"
+
   @server
   Scenario: A task handle is never counted as a successful call
     Given an instrumented MCP server with a tool "export_report" that returns a task and completes it later

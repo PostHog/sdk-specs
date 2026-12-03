@@ -125,7 +125,7 @@ means set whenever the SDK can determine the value. Events: "call" is `$mcp_tool
 | `$mcp_client_name`, `$mcp_client_version`, `$mcp_protocol_version`, `$mcp_server_name`, `$mcp_server_version`, `$mcp_client_user_agent`, `$mcp_vendor_client` | all | string, at most 256 characters | known |
 | `$mcp_listed_tool_names` | `$mcp_tools_list` | JSON array of strings | required on that event |
 | `$mcp_input_request_methods` | `$mcp_input_required` | JSON array of the `method` of each `inputRequests` value, sorted by key, duplicates kept, at most 100 entries; `[]` when the round has only `requestState` | required on that event |
-| `$mcp_input_requests` | `$mcp_input_required` | JSON object: the round's `inputRequests` under their keys, sorted by key, at most 100 entries, each without `_meta`, `params.task`, or the `default` keywords of `params.requestedSchema`; keys and each `method` at most 256 characters; each `params.message` sanitized as free text, at most 2,048 characters; other limits as `$mcp_parameters`; `{}` when the round has only `requestState` | required on that event |
+| `$mcp_input_requests` | `$mcp_input_required` | JSON object: the round's `inputRequests` under their keys, sorted by key, at most 100 entries; an elicitation without `_meta`, `params.task`, or the `default` keywords of `params.requestedSchema`, and only the `method` of any other request; keys and each `method` at most 256 characters; each `params.message` sanitized as free text, at most 2,048 characters; other limits as `$mcp_parameters`; `{}` when the round has only `requestState` | required on that event |
 | `$mcp_input_responses` | call, `$mcp_input_required` | JSON object: one entry per key of the request's `inputResponses`, sorted by key, at most 100 entries, keys at most 256 characters; `{"action": <action>}` for an answer whose `action` is `accept`, `decline`, or `cancel`, otherwise `{}` | when the request carries `inputResponses` |
 | `$mcp_feedback_summary`, `_details`, `_friction_points`, `_suggested_improvement` | `$mcp_feedback` | string, sanitized as free text, at most 2,048 characters | per field |
 | `$mcp_feedback_type` | `$mcp_feedback` | `"missing_capability"`, `"issue"`, `"praise"`, or `"other"` (an unknown value becomes `"other"`) | required on that event |
@@ -1107,15 +1107,16 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
   state is evicted with the session's.
 
   `$mcp_input_requests` holds what the round asks for, so the server owner sees what a tool needed
-  before it could run. The SDK SHALL keep each request's `method` and `params` as the client receives
-  them, without `_meta` or `task` (a legacy field, dropped as a precaution). It
-  SHALL NOT capture the result's `requestState`, which is server state. It SHALL drop every `default`
+  before it could run. The SDK SHALL keep an elicitation's `method` and `params` as the client
+  receives them, without `_meta` or `task` (a legacy field, dropped as a precaution), and only the
+  `method` of any other request: a sampling request is a prompt built from the conversation, the kind of
+  text dropped from answers. It SHALL NOT capture the result's `requestState`, which is server state. It SHALL drop every `default`
   keyword from `params.requestedSchema`: a server pre-fills a form with the user's details, so a default
   is an answer the user has not typed yet. A field named `default` is not a keyword and is kept. Each
   request's `params.message` SHALL be sanitized as free text ("Payload privacy"), because a server often
   writes the user's own details into its question, such as the address an invoice goes to. That pass
   SHALL run before any pass that rewrites URLs, within the bounded cost of "Payload privacy", because a
-  percent-encoded address no longer matches the email pattern. The rest of each request gets the
+  percent-encoded address no longer matches the email pattern. The rest of an elicitation gets the
   credential passes only, as `$mcp_response` does. With the response capture option off, each request
   SHALL keep only its `method` and, for an elicitation, `params.mode` when present; `params` is omitted
   when nothing in it is kept.
@@ -1210,6 +1211,13 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
 - **AND** the SDK is flushed
 - **THEN** the "$mcp_tool_call" event's property "$mcp_input_responses" should be `{"password": {"action": "accept"}}`
 - **AND** no event should contain "hunter2"
+
+#### Scenario: A request that is not an elicitation keeps only its method (@mcp_input_required_capable)
+- **GIVEN** an MCP server instrumented by the SDK with a tool "summarize" that first returns a result with resultType "input_required" and one "sampling/createMessage" request under key "draft" with systemPrompt "Reply to Ada Lovelace"
+- **WHEN** an MCP client calls tool "summarize"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_input_required" event's property "$mcp_input_requests" should be `{"draft": {"method": "sampling/createMessage"}}`
+- **AND** no event should contain "Ada Lovelace"
 
 ### Requirement: Virtual tools
 

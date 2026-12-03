@@ -16,10 +16,12 @@ protocol already names, so it never carries what the user typed.
   catches the common cases. It runs on the message as received, before the URL pass: that pass
   percent-encodes `@`, after which the email pattern no longer matches (found in review of
   posthog-python#1305).
-- **Treat the rest of a request like `$mcp_response`.** The schema, the URL of a URL-mode elicitation,
-  and a sampling request are server output, and get the credential passes only, as tool results do.
-  Response capture governs them, so no new option is needed. With it off, `method` and `mode` still say
-  what kind of input the round asked for.
+- **Treat the rest of an elicitation like `$mcp_response`.** The schema and the URL of a URL-mode
+  elicitation are server output, and get the credential passes only, as tool results do. Response capture
+  governs them, so no new option is needed. With it off, `method` and `mode` still say what kind of input
+  the round asked for.
+- **Keep only the `method` of any other request.** A sampling request is a prompt built from the
+  conversation: the kind of text dropped from answers, and the part most likely to hit the size bound.
 - **Drop a form's pre-filled values.** A server fills `default` with the user's details, so a default is
   an answer the user has not typed yet. It is dropped for the same reason as `content`: masking misses
   names and addresses, and the question is clear without it.

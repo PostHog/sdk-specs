@@ -984,6 +984,7 @@ Filtered snapshots returned by `only(...)` / `onlyAccessed()` scope capture enri
   | local feature flag definitions include a flag "checkout" matching person property "plan" with an operator this SDK version does not recognize | with person property "plan" equal to "enterprise" | unsupported_definition |
   | local feature flag definitions include a flag "checkout" matching a static cohort | without person properties | unsupported_definition |
   | local feature flag definitions include a flag "checkout" matching a static cohort and person property "plan" with operator "exact" and value "pro" | without person property "plan" | unsupported_definition |
+  | local feature flag definitions include a flag "checkout" matching person property "plan" with operator "exact" and value "pro" and a static cohort | without person property "plan" | unsupported_definition |
 
 #### Scenario: A flag blocked by an unresolved dependency reports the dependency (@unresolved_flags_capable)
 - **GIVEN** the local feature flag definition for "checkout" has experience continuity enabled

@@ -8,6 +8,7 @@
 - [x] 2.1 Write the delta spec for `identity-resolution` with eight requirements and their scenarios
 - [x] 2.2 Add `acceptance/private/identity-resolution.examples.json` with one or more cases for each scenario
 - [x] 2.3 Check that every scenario title has a case and every case names a scenario
+- [x] 2.4 Add cases that mirror the identity scenarios in `acceptance/public/identify.feature`, `alias.feature` and `create-person-profile.feature`
 
 ## 3. Sync and discoverability
 

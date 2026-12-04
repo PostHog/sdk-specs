@@ -53,6 +53,9 @@ Each case names its requirement and scenario by title, and has:
 A case starts from a project with no persons.
 A scenario that says "a link" has one case for `$identify` and one for `$create_alias`.
 
+Some cases also carry `mirrors`, which names an SDK acceptance scenario.
+The `when` events of such a case are the events that scenario expects the SDK to send, so the case shows what PostHog does with them.
+
 A contract test in `PostHog/posthog` replays the file through ingestion.
 A change to a scenario here SHALL change its case in the same PR.
 
@@ -65,6 +68,22 @@ A change to a scenario here SHALL change its case in the same PR.
 - **`bootstrap`**: sends no event. It only chooses the distinct ID that later events carry. A bootstrapped identified ID is not a link, so it does not restrict the person.
 - **`capture`**: person processing decides whether an event creates a person. "Caller-supplied event properties take precedence" keeps a registered `$process_person_profile` off the identity events, because ingestion drops a link event with person processing off.
 - **`create-person-profile`**: sends a `$set` event with person processing on. It creates the person for the current distinct ID and links nothing.
+
+## What the SDK scenarios do today
+
+Each row is an SDK acceptance scenario, replayed as a case in the examples file.
+The outcome depends on the persons that exist before the call, so some scenarios have two rows.
+
+| SDK scenario | Starting state | Outcome | Case |
+| --- | --- | --- | --- |
+| `identify`: Server identify sends a profile update for explicit distinct id | none | One person owns the ID, with the properties. It is not restricted. | `sdk-server-identify-explicit-id` |
+| `identify`: Server identify without explicit or contextual identity generates a personless UUID | none | The event is dropped. No person is created and no property is set. | `sdk-server-identify-personless-uuid` |
+| `identify`: Client identify changes the current distinct id and sends identity properties | The anonymous visitor has a person. The user does not. | One person owns both IDs. | `sdk-client-identify-new-user` |
+| same | The user already has a person, from another device. | The visitor's person is merged into the user's person. | `sdk-client-identify-returning-user` |
+| `alias`: Client alias links the current anonymous identity to a known identity | The anonymous visitor has a person. The user does not. | One person owns both IDs. | `sdk-client-alias` |
+| `alias`: Server alias links explicit previous and new identities | Both have a person. The user's person is not restricted. | The user's person is merged into the anonymous visitor's person. The visitor's properties win. | `sdk-server-alias-user-not-identified` |
+| same | Both have a person. The user's person is restricted. | The link is refused. The two persons stay separate. | `sdk-server-alias-user-identified` |
+| `create-person-profile`: Create person profile emits an empty set event for the current identity | none | One person owns the ID. It is not restricted. | `sdk-create-person-profile` |
 
 ## Known sharp edges
 
@@ -356,6 +375,13 @@ The same drop applies to `$groupidentify`, which is not a link.
 - **GIVEN** no person owns `user_1` or `anon_1`
 - **WHEN** ingestion processes an `$identify` event with `distinct_id` `user_1`, `$anon_distinct_id` `anon_1` and `$process_person_profile` `false`
 - **THEN** no person owns `user_1` or `anon_1`
+- **AND** the event is dropped
+- **AND** ingestion emits the warning `invalid_event_when_process_person_profile_is_false`
+
+#### Scenario: An identify event that links nothing is also dropped when person processing is off
+- **GIVEN** no person owns the distinct ID on the event
+- **WHEN** ingestion processes an `$identify` event with `$set` `{"source": "server"}`, `$process_person_profile` `false` and no `$anon_distinct_id`
+- **THEN** no person owns that distinct ID
 - **AND** the event is dropped
 - **AND** ingestion emits the warning `invalid_event_when_process_person_profile_is_false`
 

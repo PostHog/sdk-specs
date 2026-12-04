@@ -92,6 +92,7 @@ A case has:
 - `then.warnings`: the ingestion warning types that the `when` events emit.
 - `then.when_events`: `dropped` or `dead_lettered`, when the `when` events are not stored.
 - `config`, when the case needs a deployment setting.
+- `mirrors`, when the case replays the event stream of an SDK acceptance scenario. Eight cases do, so the outcome of what the SDK specs prescribe is tested and not only described.
 
 The starting state is given as earlier events, not as database rows.
 That keeps the file independent of how ingestion stores persons, and it means any implementation can replay a case.
@@ -121,7 +122,7 @@ That is the "journey scenarios" follow-up.
 
 The data file refers to scenarios by title.
 A check at review time confirms that every scenario has at least one case and every case names a real scenario.
-It was run for this change: 27 scenarios, 34 cases plus the blocked ID table.
+It was run for this change: 28 scenarios, 42 cases plus the blocked ID table.
 
 ## Risks / Trade-offs
 

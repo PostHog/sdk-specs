@@ -281,6 +281,13 @@ The same drop applies to `$groupidentify`, which is not a link.
 - **AND** the event is dropped
 - **AND** ingestion emits the warning `invalid_event_when_process_person_profile_is_false`
 
+#### Scenario: An identify event that links nothing is also dropped when person processing is off
+- **GIVEN** no person owns the distinct ID on the event
+- **WHEN** ingestion processes an `$identify` event with `$set` `{"source": "server"}`, `$process_person_profile` `false` and no `$anon_distinct_id`
+- **THEN** no person owns that distinct ID
+- **AND** the event is dropped
+- **AND** ingestion emits the warning `invalid_event_when_process_person_profile_is_false`
+
 ### Requirement: A merge is refused when the source's person owns too many distinct IDs
 
 Ingestion SHALL refuse to merge a source's person that owns more distinct IDs than the merge limit.

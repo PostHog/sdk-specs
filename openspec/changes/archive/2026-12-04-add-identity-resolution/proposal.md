@@ -22,6 +22,7 @@ The ingestion contract has to be written down before those specs can be judged a
 - **`acceptance/private/identity-resolution.examples.json`**: the same scenarios as data.
   Each case is a list of wire events and the persons that must exist afterwards.
   A test in `PostHog/posthog` can replay the file through real ingestion, so the spec cannot drift from the code without a failing test.
+  Eight cases replay the event stream of an existing SDK acceptance scenario, so the outcome of what those scenarios prescribe is tested.
 - A row in the capability table in `README.md`.
 
 ## Capabilities

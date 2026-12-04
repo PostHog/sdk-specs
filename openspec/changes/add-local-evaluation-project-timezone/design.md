@@ -29,7 +29,7 @@
 
 ### 3. Config version 2 falls back without the timezone
 
-**Choice.** Without a known timezone, a predicate that compares a date without an offset, or a relative date, is `missing_context`, and the flag falls back. A date with an offset and epoch seconds still decide.
+**Choice.** Without a known timezone, a predicate that compares a date without an offset, or a relative date, is `missing_context`, and the flag falls back. A date with an offset and epoch seconds still decide. The evaluator reads the property before it asks for the timezone, as the flags service does, so a property that is not a date is still a no-match.
 
 **Why.** A date read in the wrong timezone is a wrong value, not a fallback. Without the timezone the SDK cannot tell a right reading from a wrong one, so it asks the flags service, which can.
 
@@ -56,7 +56,7 @@
 
 Safe in any deploy order: without the field, config version 2 falls back on these predicates and config version 1 is unchanged.
 
-1. Release contract 12.1.0 (posthog-sdk-test-harness#126), and point this change at the release.
+1. Release contract 13.1.0 (posthog-sdk-test-harness#126), and point this change at the release.
 2. The flags service sends the field (PostHog/posthog#145585).
 3. posthog-python and posthog-node read it, in the releases that request `v=2` or earlier.
 4. Archive this change in this PR, as the repository requires.

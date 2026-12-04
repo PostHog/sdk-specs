@@ -129,10 +129,11 @@ A single read falls back for its own flag. A bulk read and an evaluated snapshot
 
 The config version 2 evaluator SHALL read a date, or a date and time, without an offset, in a filter value and in a property value, and a relative date, in the project's timezone when the SDK knows it, as "Definition snapshots retain the project's timezone" in `flag-definition-loader` defines. The flags service reads such dates in the project's timezone, and counts a relative date back from the current time on the wall clock of that timezone.
 
-- With a known timezone, the SDK SHALL pass it to the config version 2 evaluator, which reads dates without an offset and relative dates in it, as contract 12.1.0 of the public rules v2 contract defines (`v2_boolean.property.timezone`, `v2_boolean.property.wall_clock_no_offset` and the `relative_dst` cases).
+- With a known timezone, the SDK SHALL pass it to the config version 2 evaluator, which reads dates without an offset and relative dates in it, as contract 13.1.0 of the public rules v2 contract defines (`v2_boolean.property.timezone`, `v2_boolean.property.wall_clock_no_offset` and the `relative_dst` cases).
 - With an unknown timezone, the SDK SHALL pass no timezone. A predicate that compares a date without an offset, in its filter value or in the supplied property value, or a relative date, cannot be decided: the evaluation ends there as inconclusive with the reason `missing_context`, as "Local outcomes use the existing fallback paths" defines.
+- The evaluator SHALL read the supplied property value before it asks for the timezone, as the flags service does. A property value that is not a date is a no-match in every timezone, so the predicate decides without one.
 
-A value with `Z` or an offset denotes that instant, and Unix epoch seconds denote theirs, with or without a timezone. The local corpus of contract 12.1.0 pins these outcomes with its `unknown_timezone` cases. The SDK SHALL NOT use the host's timezone. The only exception is the in-process replay of "Evidence for the harness capability", which passes each case's own timezone.
+A value with `Z` or an offset denotes that instant, and Unix epoch seconds denote theirs, with or without a timezone. The local corpus of contract 13.1.0 pins these outcomes with its `unknown_timezone` cases. The SDK SHALL NOT use the host's timezone. The only exception is the in-process replay of "Evidence for the harness capability", which passes each case's own timezone.
 
 Why: a date read in the wrong timezone gives a wrong value with no fallback. Without the timezone the SDK cannot tell a right reading from a wrong one, so it asks the flags service, which can.
 
@@ -167,7 +168,7 @@ Why: a date read in the wrong timezone gives a wrong value with no fallback. Wit
   | `timezone` "" | `is_date_after` "-1d" | "2024-03-30T12:30:00Z" |
   | `timezone` "Mars/Olympus_Mons", which the runtime cannot resolve | `is_date_before` "2024-03-31" | "2024-03-30T23:30:00Z" |
 
-#### Scenario Outline: Without a known timezone dates with an offset still decide (@server)
+#### Scenario Outline: Without a known timezone dates with an offset, and a property that is not a date, still decide (@server)
 - **GIVEN** the definitions feed has no `timezone`
 - **AND** the boolean flag "launch-window" has one rule that targets persons whose "signed_up_at" <predicate>
 - **WHEN** it is read locally with person property "signed_up_at" equal to <signed_up_at>
@@ -177,6 +178,7 @@ Why: a date read in the wrong timezone gives a wrong value with no fallback. Wit
   | predicate | signed_up_at |
   | `is_date_after` "2024-03-31T00:00:00+01:00" | "2024-03-30T23:30:00Z" |
   | `is_date_before` "2024-03-31T00:00:00Z" | `1711841400` |
+  | not `is_date_before` "2024-03-31" | "not-a-date", a no-match for `is_date_before` in every timezone |
 
 ### Requirement: Evidence for the harness capability
 

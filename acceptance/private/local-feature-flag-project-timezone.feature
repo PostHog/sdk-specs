@@ -4,7 +4,7 @@ Feature: The project's timezone in local evaluation of config version 1 flags
   version 1 date without an offset is read in that timezone when the SDK knows it, as the
   flags service reads it.
 
-  # Contract 12.1.0 of the rules v2 contract (posthog-sdk-test-harness#126) adds the feed's
+  # Contract 13.1.0 of the rules v2 contract (posthog-sdk-test-harness#126) adds the feed's
   # "timezone". The definitions service serves each document as given.
 
   Background:

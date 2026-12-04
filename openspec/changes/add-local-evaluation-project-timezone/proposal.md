@@ -4,8 +4,8 @@ The flags service reads a date without a UTC offset, and a relative date, in the
 
 ## What Changes
 
-- The definitions feed names the project's timezone in an optional top-level `timezone`, the IANA name that the flags service evaluates with, in the legacy and the version 2 feed ([PostHog/posthog#145585](https://github.com/PostHog/posthog/pull/145585)). Contract 12.1.0 of the public rules v2 contract adds the field to the feed schema, and six local cases with an unknown timezone ([posthog-sdk-test-harness#126](https://github.com/PostHog/posthog-sdk-test-harness/pull/126)).
-- `flag-rules-v2-local-evaluation`: "Dates are read in UTC" becomes "Dates are read in the project's timezone". With a known timezone, dates without an offset and relative dates are read in it. Without one, a predicate that needs it cannot be decided (`missing_context`) and the flag falls back; dates with an offset and epoch seconds still decide. The feed loading, the evaluator inputs, the outcome table and the in-process replay follow.
+- The definitions feed names the project's timezone in an optional top-level `timezone`, the IANA name that the flags service evaluates with, in the legacy and the version 2 feed ([PostHog/posthog#145585](https://github.com/PostHog/posthog/pull/145585)). Contract 13.1.0 of the public rules v2 contract adds the field to the feed schema, and seven local cases with an unknown timezone ([posthog-sdk-test-harness#126](https://github.com/PostHog/posthog-sdk-test-harness/pull/126)).
+- `flag-rules-v2-local-evaluation`: "Dates are read in UTC" becomes "Dates are read in the project's timezone". With a known timezone, dates without an offset and relative dates are read in it. Without one, a predicate that needs it cannot be decided (`missing_context`) and the flag falls back; dates with an offset, epoch seconds and a property that is not a date still decide. The feed loading, the evaluator inputs, the outcome table and the in-process replay follow.
 - `flag-definition-loader`: a snapshot retains the feed's `timezone` as it retains the property matching version, and a shared cache keeps it in a top-level field of the same name. An unknown timezone never fails a load.
 - `local-feature-flag-evaluator`: config version 1 dates use the feed's timezone as the effective timezone when the SDK knows it, and are unchanged otherwise.
 - `evaluate-flags`: the unresolved reason `missing_context` also covers a config version 2 date that needs a timezone the SDK does not know.
@@ -28,7 +28,7 @@ None.
 
 ## Impact
 
-- posthog-sdk-test-harness: contract 12.1.0 (#126), and the local evaluation suite serves each case's timezone (#127).
+- posthog-sdk-test-harness: contract 13.1.0, and the local evaluation suite serves each case's timezone (#126).
 - posthog-python: [PostHog/posthog-python#1328](https://github.com/PostHog/posthog-python/pull/1328) (config version 2) and [PostHog/posthog-python#1329](https://github.com/PostHog/posthog-python/pull/1329) (config version 1).
 - posthog-node: [PostHog/posthog-js#5992](https://github.com/PostHog/posthog-js/pull/5992) (config version 2) and [PostHog/posthog-js#5993](https://github.com/PostHog/posthog-js/pull/5993) (config version 1).
 

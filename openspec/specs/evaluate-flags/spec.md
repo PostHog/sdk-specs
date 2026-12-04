@@ -941,11 +941,11 @@ A server SDK that loads local flag definitions MAY expose the unresolved flags o
 
 A flag is unresolved when it has a loaded local definition, is inside the requested key scope, local evaluation for it was inconclusive, and the snapshot holds no value for it. When the call is unscoped, every loaded definition is in scope. A definition outside the requested scope that the evaluator inspects only to resolve a dependency is not in scope.
 
-A flag that a remote `/flags` (or equivalent) fallback resolved is not unresolved. A flag that has no value because the fallback failed or did not return it is unresolved. A key with no loaded local definition is never unresolved; it remains a missing flag. An inactive flag resolves to `false` locally and is never unresolved.
+A flag that a remote `/flags` (or equivalent) fallback resolved is not unresolved. A flag that has no value because the fallback failed or did not return it is unresolved. A key with no loaded local definition is never unresolved; it remains a missing flag. An inactive flag of a config version that the SDK evaluates resolves locally and is never unresolved: a config version 1 flag resolves to `false`, and a config version 2 flag to the `flag_disabled` record of `flag-rules-v2-local-evaluation`. An inactive flag whose `filters.version` the SDK does not evaluate is unresolved with `unsupported_definition`, as "The config version selects the evaluator" in `local-feature-flag-evaluator` defines: the SDK cannot know what `active` means in that version.
 
 The snapshot SHALL expose each unresolved key with a reason (member name and shape per platform convention). The reason SHALL be one of the values below, chosen by what the caller can do about it. The reason describes the flag's own definition and the call that evaluated it, not a dependency's.
 
-- `experience_continuity`: the flag's definition has experience continuity enabled. Local evaluation never resolves it; the fix is to change the flag.
+- `experience_continuity`: the flag's config version 1 definition has experience continuity enabled. Local evaluation never resolves it; the fix is to change the flag. A definition of another config version never has this reason: the flags service evaluates a config version 2 flag without experience continuity, and an SDK cannot read a definition of a version it does not evaluate.
 - `unsupported_definition`: the flag's definition uses something the local evaluator does not support, such as a static cohort, an unrecognized operator, a malformed value, a dependency with no loaded definition, or a circular dependency. The fix is to change the flag or upgrade the SDK.
 - `missing_context`: the call did not supply a property, group property or device id the flag needs, or supplied it in a form the evaluator cannot use. The fix is to pass it. A missing or unusable group key is a `missing_context` cause only for a flag whose holdout needs it, as the local evaluator spec defines. Otherwise a condition that needs a missing or unusable group key does not match, and the flag is not unresolved for that reason.
 - `unresolved_dependency`: a flag the definition depends on has a loaded definition but was unresolved. The dependency's own entry carries its reason when the dependency is in the requested scope.
@@ -1053,6 +1053,12 @@ Filtered snapshots returned by `only(...)` / `onlyAccessed()` scope capture enri
 - **WHEN** evaluate flags is called for distinct id "user-123" with local-only evaluation enabled
 - **THEN** the snapshot should contain "checkout" with value false
 - **AND** the snapshot unresolved flags should be empty
+
+#### Scenario: An inactive flag of an unknown config version is unresolved (@unresolved_flags_capable)
+- **GIVEN** the local feature flag definition for "checkout" is inactive and has `filters.version` 3
+- **WHEN** evaluate flags is called for distinct id "user-123" with local-only evaluation enabled
+- **THEN** the snapshot should not contain "checkout"
+- **AND** the snapshot unresolved flags should contain "checkout" with reason "unsupported_definition"
 
 ### Requirement: Warning for flags local evaluation never resolves
 

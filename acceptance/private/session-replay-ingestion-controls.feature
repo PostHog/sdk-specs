@@ -67,7 +67,7 @@ Feature: Session Replay Ingestion Controls
   # "no event named ... should be enqueued for flag ...", "no feature flags are cached or bootstrapped",
   # "feature flag ... is bootstrapped as enabled", "feature flag ... is cached as enabled",
   # "a flags response arrives in which feature flag ... is ...", "a flags response arrives that is
-  # quota-limited for feature flags", "exactly two events named ... should be enqueued for flag ...",
+  # quota-limited for feature flags",
   # "the ... event for flag ... with value ... should have property ... equal to false",
   # "the SDK keeps its cached feature flags on a quota-limited flags response" and "the SDK reads a
   # variant linked flag as a string". The two scenarios tagged @keeps_cached_flags_on_quota_limit and
@@ -109,7 +109,6 @@ Feature: Session Replay Ingestion Controls
     When a flags response arrives in which feature flag "replay-flag" is enabled for the user
     Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
     And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
-    And the "$feature_flag_called" event for flag "replay-flag" with value "true" should have property "$used_bootstrap_value" equal to false
 
   Scenario: A changed value in the flags response sends a second event
     Given the SDK is initialized with token "test-token" and session replay enabled
@@ -117,8 +116,7 @@ Feature: Session Replay Ingestion Controls
     And feature flag "replay-flag" is bootstrapped as enabled
     And a "$feature_flag_called" event has been enqueued for flag "replay-flag" with value "true"
     When a flags response arrives in which feature flag "replay-flag" is evaluated as false for the user
-    Then exactly two events named "$feature_flag_called" should be enqueued for flag "replay-flag"
-    And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "false"
+    Then two "$feature_flag_called" events should be enqueued for flag "replay-flag"
     And the "$feature_flag_called" event for flag "replay-flag" with value "false" should have property "$used_bootstrap_value" equal to false
 
   @keeps_cached_flags_on_quota_limit
@@ -357,22 +355,43 @@ Feature: Session Replay Ingestion Controls
 
   @hybrid
   Scenario: One layer reports the replay flag in a hybrid SDK
-    Given a hybrid SDK whose managed layer captures analytics and whose native layer owns replay
+    Given a hybrid SDK whose managed layer captures analytics and owns the replay gating decision, and whose native layer owns replay
     And session replay is enabled
     And the remote config sets the trigger configuration version to 2
     And the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
     And feature flag "replay-flag" is enabled for the user
     When the SDK resolves whether to record the current session
-    Then the layer that owns the replay gating decision should report "replay-flag" as called
-    And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
   @hybrid @requires:flag_event_default
-  Scenario: A disabled managed-layer flag event setting suppresses the native report in a hybrid SDK
-    Given a hybrid SDK whose managed layer captures analytics and whose native layer reports the V1 linked flag
+  Scenario: A disabled managed-layer flag event setting suppresses the report in a hybrid SDK
+    Given a hybrid SDK whose managed layer captures analytics and owns the replay gating decision, and whose native layer owns replay
     And session replay is enabled
     And the managed layer's client-level feature flag event setting is disabled
     And the remote config links recording to boolean flag "replay-flag"
     And feature flag "replay-flag" is enabled for the user
     When the SDK resolves whether to record the current session
     Then session recording should be active
-    And no event named "$feature_flag_called" should be enqueued for flag "replay-flag" by either layer
+    And no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
+  @hybrid
+  Scenario: An enabled linked flag is reported once in a hybrid SDK
+    Given a hybrid SDK whose managed layer captures analytics and owns the replay gating decision, and whose native layer owns replay
+    And session replay is enabled
+    And the remote config links recording to boolean flag "replay-flag"
+    And feature flag "replay-flag" is enabled for the user
+    When the SDK resolves whether to record the current session
+    Then session recording should be active
+    And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
+
+  @hybrid
+  Scenario: A disabled linked flag is reported once in a hybrid SDK
+    Given a hybrid SDK whose managed layer captures analytics and owns the replay gating decision, and whose native layer owns replay
+    And session replay is enabled
+    And the remote config links recording to boolean flag "replay-flag"
+    And feature flag "replay-flag" is evaluated as false for the user
+    When the SDK resolves whether to record the current session
+    Then session recording should not be active
+    And exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "false"

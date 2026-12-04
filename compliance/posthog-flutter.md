@@ -188,7 +188,7 @@ Emails ➖ (all server-only).
 | 50 | Screen | ✅ | [n27] |
 | 51 | Session Manager | ✅ | |
 | 52 | Session Replay Debug Properties | 🟡 | [n28] |
-| 53 | Session Replay Ingestion Controls | 🟡 | was ✅; the pinned native SDKs (posthog-ios 4.0.5, posthog-android 4.0.3) predate the linked flag report ([posthog-ios#1140](https://github.com/PostHog/posthog-ios/pull/1140), [posthog-android#1013](https://github.com/PostHog/posthog-android/pull/1013), both 4.2.3); the flag-leg report is in progress (change `report-replay-linked-flag-as-called`) |
+| 53 | Session Replay Ingestion Controls | 🟡 | was ✅; the pinned native SDKs (posthog-ios 4.0.5, posthog-android 4.0.3) report the V1 linked flag but predate the report-order fix ([posthog-ios#1140](https://github.com/PostHog/posthog-ios/pull/1140), [posthog-android#1013](https://github.com/PostHog/posthog-android/pull/1013), both 4.2.3); the flag-leg report is in progress (change `report-replay-linked-flag-as-called`) |
 | 54 | Session Replay Privacy | 🟡 | [n29] |
 | 55 | Set Group Properties For Flags | ✅ | |
 | 56 | Set Person Properties | ✅ | [n30] |

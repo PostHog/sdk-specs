@@ -242,7 +242,8 @@ still apply unchanged, as does an explicit `flush()`.
 
 The trigger SHOULD be evaluated against the per-event byte sizes the batcher already tracks for
 the byte-aware batch boundary. An SDK whose queue stores events unserialized MAY instead size each
-queued event once for this check, off the caller's thread, and serialize it again at flush,
+queued event once for this check, after the `capture()` call that queued it has returned, and
+serialize it again at flush,
 rather than hold the serialized form in memory until the flush.
 The SDK MAY defer the check until the current `capture()` call has returned — for example on a
 zero-delay timer — so that sizing is not paid on the caller's thread, provided the flush still

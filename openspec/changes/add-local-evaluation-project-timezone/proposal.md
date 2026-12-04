@@ -8,6 +8,7 @@ The flags service reads a date without a UTC offset, and a relative date, in the
 - `flag-rules-v2-local-evaluation`: "Dates are read in UTC" becomes "Dates are read in the project's timezone". With a known timezone, dates without an offset and relative dates are read in it. Without one, a predicate that needs it cannot be decided (`missing_context`) and the flag falls back; dates with an offset and epoch seconds still decide. The feed loading, the evaluator inputs, the outcome table and the in-process replay follow.
 - `flag-definition-loader`: a snapshot retains the feed's `timezone` as it retains the property matching version, and a shared cache keeps it in a top-level field of the same name. An unknown timezone never fails a load.
 - `local-feature-flag-evaluator`: config version 1 dates use the feed's timezone as the effective timezone when the SDK knows it, and are unchanged otherwise.
+- `evaluate-flags`: the unresolved reason `missing_context` also covers a config version 2 date that needs a timezone the SDK does not know.
 - Acceptance: scenarios for a known Europe/Oslo timezone and an unknown one in `acceptance/private/flag-rules-v2-local-evaluation.feature`, and a new `acceptance/private/local-feature-flag-project-timezone.feature` for config version 1.
 
 Config version 1 results change only where the feed names a timezone other than UTC, and then match the flags service. A config version 2 date predicate that needs a timezone falls back when the feed has none, where it was read in UTC.
@@ -23,6 +24,7 @@ None.
 - `flag-rules-v2-local-evaluation`: dates in the project's timezone, and a fallback without it.
 - `flag-definition-loader`: the project's timezone in snapshots and shared caches.
 - `local-feature-flag-evaluator`: config version 1 dates use the project's timezone.
+- `evaluate-flags`: `missing_context` covers an unknown project timezone.
 
 ## Impact
 

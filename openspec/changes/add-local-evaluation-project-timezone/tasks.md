@@ -4,6 +4,7 @@
 - [x] 1.2 Add the feed's `timezone` to "Loading the version 2 feed", the evaluator inputs of "Ordered evaluation of config version 2 flags", the outcome table of "Local outcomes use the existing fallback paths" and the replay of "Evidence for the harness capability".
 - [x] 1.3 Add "Definition snapshots retain the project's timezone" to `flag-definition-loader`.
 - [x] 1.4 Add "Config version 1 dates use the project's timezone" to `local-feature-flag-evaluator`.
+- [x] 1.5 Extend `missing_context` in "Snapshot unresolved flag reporting" of `evaluate-flags` to a config version 2 date that needs a timezone the SDK does not know, as that requirement asks of a new cause.
 
 ## 2. Contract
 

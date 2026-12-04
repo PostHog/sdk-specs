@@ -2,8 +2,8 @@
 
 **Repo:** [PostHog/posthog-react-native](https://github.com/PostHog/posthog-react-native) (archived; code lives in `packages/react-native` + `packages/react-native-plugin` of the `posthog-js` monorepo)
 **Audited commit:** `3ddaa65402896c91dcb7b04cfe433e0b1d2f3313` ([commit](https://github.com/PostHog/posthog-js/commit/3ddaa65402896c91dcb7b04cfe433e0b1d2f3313)) — audited on 2026-10-19. **Nine rows re-audited on 2026-11-10 for `@posthog/react-native-plugin` 3.0** at `210bf35d8c19a15003d0643999ae63bcc2102fb6` ([commit](https://github.com/PostHog/posthog-js/commit/210bf35d8c19a15003d0643999ae63bcc2102fb6), head of [PostHog/posthog-js#5194](https://github.com/PostHog/posthog-js/pull/5194)) — see [react-native-plugin 3.0](#react-native-plugin-30-re-audit-2026-11-10). **Fifteen rows re-audited on 2026-12-03 for posthog-react-native 5.0.0** at `10bb9d1e4141bcb18073f8e3e4051236356f2c60` ([commit](https://github.com/PostHog/posthog-js/commit/10bb9d1e4141bcb18073f8e3e4051236356f2c60), tag `posthog-react-native@5.0.0`, [PostHog/posthog-js#5990](https://github.com/PostHog/posthog-js/pull/5990)) — see [posthog-react-native 5.0.0](#posthog-react-native-500-re-audit-2026-12-03)
-**Audited against sdk-specs commit:** `c72e367` (2026-10-19 rows); `752f899` plus [#146](https://github.com/PostHog/sdk-specs/pull/146) at `d387ab79`, treated as merged, for the nine plugin 3.0 rows; `d48814f` (with [#259](https://github.com/PostHog/sdk-specs/pull/259), [#276](https://github.com/PostHog/sdk-specs/pull/276) and [#277](https://github.com/PostHog/sdk-specs/pull/277) merged) plus [#271](https://github.com/PostHog/sdk-specs/pull/271) at `f4b96c9e`, treated as merged, for the 5.0.0 rows
-**Summary:** 35 ✅ · 23 🟡 · 2 ❌ · 4 ➖ · 0 ❓ (64 rows; before the 5.0.0 re-audit 28/29/2/5/0; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
+**Audited against sdk-specs commit:** `c72e367` (2026-10-19 rows); `752f899` plus [#146](https://github.com/PostHog/sdk-specs/pull/146) at `d387ab79`, treated as merged, for the nine plugin 3.0 rows; `d48814f` (with [#259](https://github.com/PostHog/sdk-specs/pull/259), [#276](https://github.com/PostHog/sdk-specs/pull/276) and [#277](https://github.com/PostHog/sdk-specs/pull/277) merged) plus [#271](https://github.com/PostHog/sdk-specs/pull/271) at `fb709d3`, treated as merged, for the 5.0.0 rows
+**Summary:** 36 ✅ · 22 🟡 · 2 ❌ · 4 ➖ · 0 ❓ (64 rows; before the 5.0.0 re-audit 28/29/2/5/0; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
 
 **Repo layout (unchanged, re-confirmed):** `PostHog/posthog-react-native` is archived; the SDK lives at
 `packages/react-native/src` (`PostHog extends PostHogCore`, `posthog-rn.ts`, now 3,345 lines — up from
@@ -36,7 +36,7 @@ spec baseline is sdk-specs `main` at `d48814f`, which includes [#259](https://gi
 events sent without their content) and [#277](https://github.com/PostHog/sdk-specs/pull/277) (React Native 5.0
 capture known gaps), with [#271](https://github.com/PostHog/sdk-specs/pull/271) (byte-target flush trigger) treated as
 merged. Merge this section after #271 merges: Event Batcher ([n36](#n36)) is scored against its
-clause, which can still change.
+byte-trigger requirement.
 
 **Scope.** Fifteen rows were re-audited: the rows whose recorded gap 5.0 touches, plus Capture AI and Event Batcher,
 which 5.0 brings under capture v1 rules. Group and Shutdown were re-read for their recorded gaps, which 5.0 doesn't
@@ -55,7 +55,7 @@ didn't re-verify, and the next full audit must:
 | Application Lifecycle | 🟡 | ✅ | `Application Opened` carries `from_background` (`false` at launch, `true` on return), and repeated `AppState` callbacks for the state the app is already in emit nothing ([n2](#n2)) |
 | Capture | 🟡 | 🟡 | Both recorded gaps are closed: an empty event name is dropped before sending, and null-valued members are removed recursively. New gap: a `Set` property value serializes as `{}` ([n5](#n5)) |
 | Capture AI | ➖ | 🟡 | `captureAi()` ships, so the client applicability now covers RN. The AI lane conforms to the parts read; it inherits Capture's `Set` gap ([n35](#n35)) |
-| Event Batcher | ✅ | 🟡 | Defaults are `flushAt` 20, `maxBatchSize` 50 and `flushInterval` 30 s, batches close before 5 MiB, and 5 MiB queued triggers a flush (#271). Gap: that trigger serializes each event for its own size cache, which the flush doesn't reuse, against #271's "no event is serialized a second time only to run this check" ([n36](#n36)) |
+| Event Batcher | ✅ | ✅ | Defaults are `flushAt` 20, `maxBatchSize` 50 and `flushInterval` 30 s, batches close before 5 MiB, and 5 MiB queued triggers a flush (#271). The trigger sizes each queued event once after `capture()` returns and the flush serializes it again, which #271 allows for a queue of unserialized events ([n36](#n36)) |
 | Flush | 🟡 | ✅ | A retryable failure (`404`, `408`, `429`, `500`/`502`/`503`/`504`, no response) keeps the batch queued ([n9](#n9)) |
 | Retry Queue | 🟡 | ✅ | Retryable failures are kept with no attempt limit, resent after 1 s doubling to 30 s with jitter and `Retry-After` as a floor; terminal ones are dropped and reported ([n22](#n22)) |
 | Get Feature Flag Payload | 🟡 | ✅ | `getFeatureFlagPayload()` is removed, as #170 permits; `getFeatureFlagResult(key, { sendFeatureFlagEvent: false })?.payload` reads a malformed payload as `null` and logs it ([n10](#n10)) |
@@ -186,7 +186,7 @@ on its pre-existing empty-event-name gap.
 | 11 | Debug | ✅ | |
 | 12 | Device ID Generator | 🟡 | [n6] |
 | 13 | Evaluate Flags | ➖ | |
-| 14 | Event Batcher | 🟡 | [n36]; was ✅ before 5.0 |
+| 14 | Event Batcher | ✅ | [n36]; byte trigger in 5.0 |
 | 15 | Exception Event Metadata | 🟡 | [n7] |
 | 16 | Exception Steps | ✅ | |
 | 17 | Feature Flag Cache | ✅ | |
@@ -486,11 +486,11 @@ audit, and node is the one package that wires it. See the matching entry in
 - **Backwards compatibility:** New API in 5.0.
 - **Remediation:** As [n5](#n5); measure `event.propertiesBytes` against 8 MiB for the removal trigger and the drop.
 
-### n36 — Event Batcher (🟡 Partial; was ✅)
-- **Spec requires:** count and interval triggers, FIFO batches, capture v1 batches closed before the 5 MiB target, and (#271) a client flush once a lane's queued bytes reach the target, "evaluated against the per-event byte sizes the batcher already tracks for the byte-aware batch boundary, so no event is serialized a second time only to run this check".
-- **SDK currently (`10bb9d1e`):** defaults are `flushAt` 20 (`packages/core/src/posthog-core-stateless.ts:478`), `flushInterval` 30 s and `maxBatchSize` 50 (`packages/react-native/src/posthog-rn.ts:270-271`); `countWithinBatchByteTarget()` (`packages/core/src/posthog-core-stateless.ts:1452-1466`) closes each batch before 5 MiB, an oversize event going alone. `_scheduleQueuedBytesCheck()` (`packages/react-native/src/posthog-rn.ts:1613-1639`) runs on a zero-delay timer after `enqueue()` and flushes once queued bytes reach 5 MiB, as #271 allows. **Gap:** the check sizes events with `_queuedEventBytes()` (`:1641`), which serializes each queued message into its own `_queuedEventSizes` cache; the flush then normalizes the stored message into a new object and serializes it again in `_serializeForCapture()` (`:1418`) for `batchEventBytes()` and `sendBatch()`. So an event the check sized is serialized twice, which #271's wording rules out.
+### n36 — Event Batcher (✅ Compliant)
+- **Spec requires:** count and interval triggers, FIFO batches, capture v1 batches closed before the 5 MiB target, and (#271) a client flush once a lane's queued bytes reach the target, "evaluated against the per-event byte sizes the batcher already tracks" (SHOULD); an SDK whose queue stores events unserialized "MAY instead size each queued event once for this check, off the caller's thread, and serialize it again at flush".
+- **SDK currently (`10bb9d1e`):** defaults are `flushAt` 20 (`packages/core/src/posthog-core-stateless.ts:478`), `flushInterval` 30 s and `maxBatchSize` 50 (`packages/react-native/src/posthog-rn.ts:270-271`); `countWithinBatchByteTarget()` (`packages/core/src/posthog-core-stateless.ts:1452-1466`) closes each batch before 5 MiB, an oversize event going alone. `_scheduleQueuedBytesCheck()` (`packages/react-native/src/posthog-rn.ts:1613-1639`) runs on a zero-delay timer after `enqueue()` and flushes once queued bytes reach 5 MiB, as #271 allows. The check sizes events with `_queuedEventBytes()` (`:1641`), which serializes each queued message once and keeps only its size in `_queuedEventSizes`; the flush then normalizes the stored message into a new object and serializes it again in `_serializeForCapture()` (`:1418`) for `batchEventBytes()` and `sendBatch()`. RN's queue holds event objects, so this is the MAY case; it doesn't reuse the batch-boundary sizes, an unmet SHOULD that isn't scored.
 - **Backwards compatibility:** Internal.
-- **Remediation:** Have the flush reuse the check's size (or the check reuse the flush's serialization), or relax the clause in #271 before it merges.
+- **Remediation:** None. Keeping the serialized form until the flush would hold up to 5 MiB more in memory.
 
 ### n37 — Get Feature Flags (✅ Compliant)
 - **Spec requires:** a cache-only bulk read of flag values, tracking suppressible. #259 records React Native 5.0's `getAllFeatureFlags()` result list, `undefined` when flags are unavailable, each entry matching `getFeatureFlagResult`. #274 lets each entry of that list carry its payload (Behavior step 4).

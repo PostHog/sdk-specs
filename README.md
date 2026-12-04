@@ -78,6 +78,7 @@ capability-driven selection.
 | Group | [`openspec/specs/group/spec.md`](openspec/specs/group/spec.md) | public API | Canonical |
 | Group Identify | [`openspec/specs/group-identify/spec.md`](openspec/specs/group-identify/spec.md) | public API | Canonical |
 | Identify | [`openspec/specs/identify/spec.md`](openspec/specs/identify/spec.md) | public API | Canonical |
+| Identity Resolution | [`openspec/specs/identity-resolution/spec.md`](openspec/specs/identity-resolution/spec.md) | ingestion contract | Canonical |
 | Is Feature Enabled | [`openspec/specs/is-feature-enabled/spec.md`](openspec/specs/is-feature-enabled/spec.md) | public API | Canonical |
 | Is Opt Out | [`openspec/specs/is-opt-out/spec.md`](openspec/specs/is-opt-out/spec.md) | public API | Canonical |
 | Is Session Replay Active | [`openspec/specs/is-session-replay-active/spec.md`](openspec/specs/is-session-replay-active/spec.md) | public API | Canonical |

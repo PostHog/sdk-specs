@@ -518,7 +518,7 @@ stalest pointer and its only 59-row file.
 | posthog-js | Session Replay Debug Properties | Backward-compatible | **New this run** — re-scored against `d078270` after #96; tiering, the `$`-prefix gate, and the 30 s throttle conform, but after `stopSessionRecording()` on a loaded recorder events keep `active`/`buffering` instead of `$recording_status: disabled` — [posthog-js.md#n36](posthog-js.md) |
 
 Full contract-by-contract detail (33 posthog-js, 21 posthog-python, 16 posthog-android, 17
-posthog-ios, 26 posthog-node, 36 posthog-flutter, 44 posthog-kmp, 30 posthog-react-native, 19 posthog-php, 21
+posthog-ios, 26 posthog-node, 36 posthog-flutter, 44 posthog-kmp, 26 posthog-react-native, 19 posthog-php, 21
 posthog-ruby, 23 posthog-go, 19 posthog-java, and 29 posthog-dotnet non-Pass/non-N/A cells) is in
 the respective per-SDK files.
 

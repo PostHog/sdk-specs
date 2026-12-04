@@ -12,7 +12,11 @@ capture.
 
 `capture_ai` is a pipe: it sends the payload as given. Redaction, truncation,
 and media handling are wrapper concerns governed by configuration — never
-applied to manual `capture_ai` payloads.
+applied to manual `capture_ai` payloads. Two normalizations are the exception:
+null-valued properties are dropped (see **AI capture drops null-valued object
+properties**), and an event over the per-event size cap loses its content
+properties instead of being dropped (see **Oversized AI events are sent
+without their content**).
 
 On capture v1 the AI route is `POST /i/v1/ai/events`, the AI lane of the same
 API that serves `/i/v1/analytics/events`; see `capture` for the shared wire
@@ -144,7 +148,8 @@ lane configuration is scoped to the AI lane**.
    size caps, batching, and retry policy; they never share a send cycle with
    analytics events. On server SDKs the queue starts lazily, so clients that
    never capture AI events pay no overhead; client SDKs start their durable
-   queue at launch.
+   queue at launch (see the allowed variation in **AI events travel on their own
+   lane to the capture v1 AI endpoint**).
 4. **Delivery.** At-least-once delivery is permitted (retries may duplicate):
    a retry MUST resend the event with its entire original envelope
    unchanged — timestamp, distinct id, event name, and UUID, all stamped once
@@ -159,11 +164,15 @@ lane configuration is scoped to the AI lane**.
 ## Error handling
 
 - `capture_ai` never throws under normal operation, matching `capture`.
-- Events exceeding the operational per-event size cap are dropped locally,
-  logging only the event name and byte size, never payload content, which
-  may be unredacted multimodal data. An SDK that stops measuring once an
-  event passes the cap logs "over N bytes" instead of the full size. Client
-  SDKs MAY log this drop only in debug mode, like their other drop lines.
+- Events exceeding the operational per-event size cap are sent without their
+  content properties (see **Oversized AI events are sent without their
+  content**), logging one warning with only the event name and byte sizes,
+  never payload content, which may be unredacted multimodal data. An event
+  still over the cap after that, or with no content property to remove, is
+  dropped locally and logged the same way. An SDK that stops measuring once an
+  event passes the cap logs "over N bytes" instead of the full size. Server
+  SDKs SHALL log the stripped-event warning; client SDKs MAY log it, like
+  this drop, only in debug mode.
 - Delivery failures surface through the SDK's existing error hooks
   (`on_error` and equivalents), not through the return value.
 
@@ -181,8 +190,9 @@ promise. Reference forms (e.g. `phaiblob://`) may join the schema additively.
 These are current operational values and may change without notice. Capture
 v1: endpoint `/i/v1/ai/events`; the request body limit is larger than the
 analytics endpoint's (20 MiB compressed and 100 MiB decompressed today);
-capture drops an event whose `properties` exceed 8 MiB
-(`ai_event_too_big`) and an event over the project's AI byte budget
+capture removes the content properties of an event whose `properties` exceed
+the project's own per-event cap and drops it (`ai_event_too_big`) only if it is
+still over the cap or has none to remove. Capture-side stripping is proposed in PostHog/posthog#145680 and pending the ingestion team's decision; the `ai_content_removed` ingestion warning ships in PostHog/posthog#145678. This is a contract update, not a deployment claim. It drops an event over the project's AI byte budget
 (`ai_byte_rate_limited`); SDKs target about 5 MiB per request; retries follow
 `retry-queue`. Legacy capture: endpoint `/i/v0/ai/batch/` with the v0 batch
 wire shape, where a non-AI event rejected the whole batch. The exposure of the
@@ -240,15 +250,6 @@ the scenarios below.
 - **AND** the SDK is flushed
 - **THEN** the event received on the AI batch endpoint should carry exactly that uuid
 - **AND** handling of an invalid supplied uuid is platform-idiomatic (replace or reject)
-
-#### Scenario: oversized events are dropped logging name and size only (@server)
-- **GIVEN** a fresh SDK acceptance test harness
-- **AND** the SDK is initialized with token "test-token"
-- **WHEN** capture_ai is called with an event whose serialized size exceeds the per-event cap
-- **AND** the SDK is flushed
-- **THEN** no event should reach the AI batch endpoint
-- **AND** the SDK should report the drop or log the event name and byte size
-- **AND** the log output should not contain the event's property values
 
 #### Scenario: capture_ai never throws (@server)
 - **GIVEN** a fresh SDK acceptance test harness
@@ -374,7 +375,7 @@ Where it applies:
 
 An SDK that delivers events through capture v1 and supports AI capture SHALL send events captured through its AI method with `POST {host}/i/v1/ai/events`, using the request body, headers, per-event results and retry rules defined for analytics capture in `capture` and `retry-queue`. The AI method SHALL send the event as given, with the same event-building order as `capture`, and SHALL NOT reroute by event name: a non-`$ai_` event captured through the AI method is sent to the AI endpoint, where capture drops it with `details: misrouted_event`, and an `$ai_*` event captured through `capture` is sent to the analytics endpoint. The SDK MAY log at debug level when the AI method receives a non-`$ai_` name.
 
-The AI lane SHALL have its own queue, flush cycle, retry state and in-flight request, started lazily on the first AI event on server SDKs, so that a slow or failing AI lane never delays, drops or resends analytics events, and the reverse. `flush()` and `shutdown()` SHALL signal both lanes before waiting on either, under one deadline. Client SDKs: the AI queue is durable (on disk), starts at launch so events left from an earlier launch are sent, and `flush()` and `close()` signal both lanes without blocking.
+The AI lane SHALL have its own queue, flush cycle, retry state and in-flight request, started lazily on the first AI event on server SDKs, so that a slow or failing AI lane never delays, drops or resends analytics events, and the reverse. `flush()` and `shutdown()` SHALL signal both lanes before waiting on either, under one deadline. Client SDKs: the AI queue is durable (on disk), starts at launch so events left from an earlier launch are sent, and `flush()` and `close()` signal both lanes without blocking. Allowed variation: a client SDK that has no file location it controls for the AI queue (for example custom or key-value storage) MAY keep it in memory. posthog-react-native 5.0 keeps it on disk, in the app's cache directory, only when it uses Expo's file system; with `persistence: 'memory'`, `customStorage` or AsyncStorage the queue is kept in memory and is lost when the app exits.
 
 Every platform of an SDK that delivers events through capture v1 SHALL ship this lane and the AI method; a wrapper SDK SHALL NOT leave a capture v1 platform without them. On a platform still on legacy capture (for example a wrapper's web platform that sends through posthog-js), the AI method SHALL send nothing, log that AI capture is unsupported there, and return the SDK's not-admitted value, and SHALL NOT fall back to `capture`.
 
@@ -492,7 +493,7 @@ The analytics lane's compression and queue capacity, including environment varia
 - **AND** the mock PostHog server is reset
 - **AND** the SDK exposes a per-event size cap for the AI lane
 - **WHEN** the SDK is initialized with a per-event cap below the SDK's ceiling
-- **AND** capture_ai is called with an event whose properties exceed the configured cap but not the ceiling
+- **AND** capture_ai is called with an event whose properties, none of them content properties, exceed the configured cap but not the ceiling
 - **AND** pending captures are flushed
 - **THEN** no event should reach the AI batch endpoint
 - **AND** the SDK should report the event as dropped locally
@@ -501,18 +502,18 @@ The analytics lane's compression and queue capacity, including environment varia
 
 ### Requirement: AI event size and batching on capture v1
 
-An SDK that delivers events through capture v1 and supports AI capture SHALL NOT send an AI event it measures over the 8 MiB ceiling on `properties`. With the default cap and an exact `properties` measure, it SHALL NOT refuse one at or under that size; a lowered cap, or the whole-event measure described next, MAY refuse a smaller event. The SDK SHALL either measure `properties` exactly or measure the whole serialized event against the ceiling plus a fixed envelope headroom (64 KiB in posthog-python and posthog-go); an event the whole-event measure admits but capture rejects comes back as `details: ai_event_too_big` and is surfaced like any other drop. An event over the SDK's measure SHALL be dropped on every send path, including immediate and synchronous ones, and reported through the SDK's error surface or a log line that names the event and its byte size (or "over N bytes" when the SDK stops measuring at the cap) and never its content.
+An SDK that delivers events through capture v1 and supports AI capture SHALL NOT send an AI event it measures over the 8 MiB ceiling on `properties`. With the default cap, it SHALL NOT refuse one at or under that size; a lowered cap MAY refuse a smaller event. The SDK SHALL measure the serialized `properties` of the event against the cap, as PostHog capture does. An event over the SDK's measure SHALL have its content properties removed on every send path, including immediate and synchronous ones, as **Oversized AI events are sent without their content** describes. An event still over the measure after that removal, or with none to remove, SHALL be dropped on every send path and reported through the SDK's error surface or a log line that names the event and its byte size (or "over N bytes" when the SDK stops measuring at the cap) and never its content.
 
 The AI lane SHALL batch by bytes with a 5 MiB target, checked before appending: when the batch is non-empty and the next event would exceed the target, the batch is sent first and the event starts the next one, so order is kept and an event over the target ships alone.
 
-Capture drops an AI event over its own ceiling with `details: ai_event_too_big` and one over the project's AI byte budget with `details: ai_byte_rate_limited`; the SDK SHALL surface both as opaque `details` strings like any other drop.
+Capture drops an AI event still over its own ceiling after removing its content properties, or with none to remove, with `details: ai_event_too_big` and one over the project's AI byte budget with `details: ai_byte_rate_limited`; the SDK SHALL surface both as opaque `details` strings like any other drop.
 
 #### Scenario: An event at the ceiling is sent and one over it is dropped with a content-free log (@server)
 - **GIVEN** an isolated SDK with empty persistent storage
 - **AND** the mock PostHog server is reset
 - **AND** the SDK is initialized with token "phc_test_key" and flush threshold 2
 - **WHEN** capture_ai is called with event "$ai_generation" named "at-ceiling" whose properties serialize to exactly 8388608 bytes
-- **AND** capture_ai is called with event "$ai_generation" named "over-ceiling" whose properties serialize to 9437184 bytes and contain the marker "SECRET-MARKER"
+- **AND** capture_ai is called with event "$ai_generation" named "over-ceiling" whose properties serialize to 9437184 bytes, none of them content properties, and contain the marker "SECRET-MARKER"
 - **AND** pending captures are flushed
 - **THEN** the AI batch endpoint should receive exactly 1 event
 - **AND** the received event should be "at-ceiling"
@@ -529,3 +530,64 @@ Capture drops an AI event over its own ceiling with `details: ai_event_too_big` 
 - **AND** no received request body should exceed the SDK's byte target plus envelope overhead
 - **AND** the events "gen-0", "gen-1" and "gen-2" should all have been received, in any order across the requests
 
+### Requirement: Oversized AI events are sent without their content
+
+When an event sent through `capture_ai`, whatever its name, is over the SDK's per-event size cap (see **AI event size and batching on capture v1**), the SDK SHALL remove each of these content properties that the event has, `$ai_input`, `$ai_output`, `$ai_output_choices`, `$ai_input_state`, `$ai_output_state` and `$ai_tools`, then set `$ai_content_removal_reason` to `"event_too_large"` and `$ai_event_bytes_before_removal` to the serialized byte size of the event's `properties` before removal, which is the measure PostHog capture's per-event AI cap uses. An SDK that stops measuring at the cap SHALL still measure the full `properties` size before removing content. It sets both properties even when the caller supplied them. It SHALL then measure again: an event now under the cap is sent, and an event still over the cap, or with none of the six properties to remove, is dropped as **AI event size and batching on capture v1** describes and gets neither property. The analytics lane never removes content; `capture` keeps dropping an event over its cap.
+
+Removing content is not a drop: the SDK SHALL NOT report the removal as a dropped event or a delivery failure, and where the AI method returns a value it returns the event's UUID. Later outcomes for the stripped event (a per-event drop such as `misrouted_event`, `ai_event_too_big` or `ai_byte_rate_limited`, or a transport failure) are reported like any other event's. Server SDKs SHALL log one warning that names the event and its byte sizes before and after removal, and never its content; client SDKs MAY log it only in debug mode, like their drop lines. Capture removes the same properties and sets the same two properties on every v1 route for `$ai_*` events against the project's own per-event cap, so an event the SDK already stripped passes through as received, and PostHog ingestion raises an `ai_content_removed` ingestion warning for an `$ai_*` event whose `$ai_content_removal_reason` is `event_too_large`.
+
+#### Scenario: oversized AI events are sent without their content (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK is initialized with token "test-token"
+- **WHEN** capture_ai is called with distinct id "user-123", event "$ai_generation", an "$ai_input" property larger than the per-event cap, and custom properties represented by JSON `{"$ai_model":"gpt"}`
+- **AND** the SDK is flushed
+- **THEN** one event named "$ai_generation" should be received on the AI batch endpoint
+- **AND** its properties should not include "$ai_input"
+- **AND** its properties should include "$ai_model" "gpt"
+- **AND** its properties should include "$ai_content_removal_reason" "event_too_large"
+- **AND** its "$ai_event_bytes_before_removal" should be an integer above the per-event cap
+- **AND** the SDK should log one warning naming the event and its byte sizes
+- **AND** the SDK should not report the event as dropped
+- **AND** the log output should not contain the event's property values
+
+#### Scenario: capture_ai replaces caller-supplied removal properties on an oversized event (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK is initialized with token "test-token"
+- **WHEN** capture_ai is called with distinct id "user-123", event "$ai_generation", an "$ai_input" property larger than the per-event cap, and custom properties represented by JSON `{"$ai_content_removal_reason":"custom","$ai_event_bytes_before_removal":1}`
+- **AND** the SDK is flushed
+- **THEN** one event named "$ai_generation" should be received on the AI batch endpoint
+- **AND** its properties should not include "$ai_input"
+- **AND** its properties should include "$ai_content_removal_reason" "event_too_large"
+- **AND** its "$ai_event_bytes_before_removal" should be an integer above the per-event cap
+
+#### Scenario: oversized AI events are sent without their content on immediate delivery (@server @requires:immediate_delivery)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK is initialized with token "test-token"
+- **AND** the SDK supports immediate delivery
+- **AND** capture_ai is configured for immediate delivery
+- **WHEN** capture_ai is called with distinct id "user-123", event "$ai_generation", an "$ai_input" property larger than the per-event cap, and custom properties represented by JSON `{"$ai_model":"gpt"}`
+- **AND** the immediate send completes
+- **THEN** one event named "$ai_generation" should be received on the AI batch endpoint
+- **AND** its properties should not include "$ai_input"
+- **AND** its properties should include "$ai_model" "gpt"
+- **AND** its properties should include "$ai_content_removal_reason" "event_too_large"
+- **AND** its "$ai_event_bytes_before_removal" should be an integer above the per-event cap
+- **AND** the SDK should not report the event as dropped
+
+#### Scenario: AI events still oversized without their content are dropped logging name and size only (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK is initialized with token "test-token"
+- **WHEN** capture_ai is called with distinct id "user-123", event "$ai_generation", an "$ai_input" property of a few bytes, and a custom property larger than the per-event cap
+- **AND** the SDK is flushed
+- **THEN** the AI batch endpoint should receive no events
+- **AND** the SDK should report the drop or log the event name and byte size
+- **AND** the log output should not contain the event's property values
+
+#### Scenario: an oversized AI event with no content properties is dropped (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK is initialized with token "test-token"
+- **WHEN** capture_ai is called with distinct id "user-123", event "$ai_generation", and a custom property larger than the per-event cap
+- **AND** the SDK is flushed
+- **THEN** the AI batch endpoint should receive no events
+- **AND** the SDK should report the drop or log the event name and byte size
+- **AND** the log output should not contain the event's property values

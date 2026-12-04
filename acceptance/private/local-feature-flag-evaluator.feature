@@ -292,6 +292,49 @@ Feature: Local Feature Flag Evaluator
     And the local evaluation result should be true from the second condition
 
   @server
+  Scenario: A later filter that does not match rules out a condition with missing context
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "beta-ui" has a single condition requiring person property "plan" equal to "pro" and person property "region" equal to "US"
+    When local feature flag "beta-ui" is evaluated with person property "region" equal to "EU" and no "plan" property
+    Then the condition should be a definitive no-match
+    And the local evaluation result should be false
+    And local evaluation should not be inconclusive
+
+  @server
+  Scenario: A condition stays inconclusive when every checkable filter matches
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "beta-ui" has a single condition requiring person property "plan" equal to "pro" and person property "region" equal to "US"
+    When local feature flag "beta-ui" is evaluated with person property "region" equal to "US" and no "plan" property
+    Then local evaluation should be inconclusive
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario: A ruled-out condition does not keep the flag inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "beta-ui" has a first condition requiring person property "plan" equal to "pro" and person property "region" equal to "US"
+    And its second condition requires person property "region" equal to "APAC"
+    When local feature flag "beta-ui" is evaluated with person property "region" equal to "EU" and no "plan" property
+    Then the first condition should be a definitive no-match
+    And the local evaluation result should be false
+    And local evaluation should not be inconclusive
+
+  @server
+  Scenario: A ruled-out condition lets a later condition trigger early exit
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "beta-ui" has early exit enabled
+    And its first condition requires person property "plan" equal to "pro" and person property "region" equal to "US"
+    And its second condition matches person property "region" equal to "EU" with rollout percentage 0.0
+    When local feature flag "beta-ui" is evaluated with person property "region" equal to "EU" and no "plan" property
+    Then the first condition should be a definitive no-match
+    And the second condition should trigger early exit
+    And the local evaluation result should be false
+    And local evaluation should not be inconclusive
+
+  @server
   Scenario: Early exit stops after a targeted rollout exclusion
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And local feature flag "beta-ui" has early exit enabled
@@ -451,7 +494,7 @@ Feature: Local Feature Flag Evaluator
   Scenario: Missing device id blocks only person-aggregated conditions
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And local feature flag "mixed-device" uses device-id bucketing
-    And it has a person-aggregated condition followed by a group-aggregated condition
+    And it has a person-aggregated condition with a partial rollout followed by a group-aggregated condition
     And no device id is supplied
     And the required group key is supplied and the group condition matches
     When local feature flag "mixed-device" is evaluated
@@ -554,9 +597,79 @@ Feature: Local Feature Flag Evaluator
   Scenario: A device-bucketed person flag without a device id is inconclusive
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled
-    And local feature flag "device-only" uses device-id bucketing and has only person-aggregated conditions
+    And local feature flag "device-only" uses device-id bucketing and has only person-aggregated conditions with a partial rollout
     When local feature flag "device-only" is evaluated without a device id
     Then local evaluation should be inconclusive
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario Outline: A device-bucketed condition the hash doesn't decide resolves without a device id
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "device-only" uses device-id bucketing and has only person-aggregated conditions
+    And its matching condition has <condition>
+    When local feature flag "device-only" is evaluated without a device id
+    Then the local evaluation result should be <result>
+    And the SDK should not require remote fallback
+
+    Examples:
+      | condition                                                   | result |
+      | a 100% rollout and no variants                              | true   |
+      | a 100% rollout and a pinned variant "test" of a 50/50 split | "test" |
+      | a 100% rollout and variants where "test" has 100%           | "test" |
+
+  @server
+  Scenario Outline: A device-bucketed condition the hash decides stays inconclusive without a device id
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "device-only" uses device-id bucketing and has only person-aggregated conditions
+    And its matching condition has <condition>
+    When local feature flag "device-only" is evaluated without a device id
+    Then local evaluation should be inconclusive
+    And remote evaluation should remain eligible
+
+    Examples:
+      | condition                                                      |
+      | a 100% rollout and an unpinned 50/50 split                     |
+      | a 100% rollout and a single variant "test" with 50%            |
+      | a 100% rollout and a pinned variant "missing" of a 50/50 split |
+
+  @server
+  Scenario: A device-bucketed condition whose filters don't match is false without a device id
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And local feature flag "device-only" uses device-id bucketing and its only condition has a 50% rollout and person property "plan" exact "pro"
+    When local feature flag "device-only" is evaluated with person property "plan" equal to "free" and without a device id
+    Then the local evaluation result should be false
+    And the SDK should not require remote fallback
+
+  @server
+  Scenario Outline: Skipped release conditions don't contribute causes to a holdout without its identity
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "checkout" uses device-id bucketing and has only person-aggregated conditions
+    And local feature flag "checkout" has holdout id 727 with exclusion percentage <percentage>
+    And local feature flag "checkout" requires flag "parent" to evaluate to true
+    And local feature flag "parent" has experience continuity enabled
+    When local feature flag "checkout" is evaluated without a device id
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "<reason>"
+    And remote evaluation should remain eligible
+
+    # A 0% holdout needs no device id, so the release conditions run and the dependency is unresolved.
+    Examples:
+      | percentage | reason                |
+      | 20         | missing_context       |
+      | 0          | unresolved_dependency |
+
+  @server
+  Scenario: A static definition cause in skipped release conditions still outranks a holdout without its identity
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "checkout" uses device-id bucketing and has only person-aggregated conditions
+    And local feature flag "checkout" has holdout id 727 with exclusion percentage 20
+    And local feature flag "checkout" matches person property "plan" with an operator this SDK version does not recognize
+    When local feature flag "checkout" is evaluated without a device id
+    Then local evaluation should be inconclusive
+    And the flag should remain unresolved with reason "unsupported_definition"
     And remote evaluation should remain eligible
 
   @server
@@ -628,6 +741,23 @@ Feature: Local Feature Flag Evaluator
       | expected | matches |
       | false    | true    |
       | true     | false   |
+
+  @server
+  Scenario Outline: A dependency on an inactive flag with an untyped filter is unresolved
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And inactive local feature flag "A" is retained for dependency evaluation
+    And local feature flag "A" has a condition filter with the "type" field omitted on key "plan", operator "exact", and condition value "pro"
+    And active local feature flag "dependent" requires flag "A" to evaluate to <expected>
+    When local feature flag "dependent" is evaluated
+    Then local evaluation should be inconclusive for "dependent"
+    And the unresolved reason should be "unresolved_dependency"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | expected |
+      | false    |
+      | true     |
 
   @server
   Scenario Outline: Omitted and null operators default to exact
@@ -1416,15 +1546,79 @@ Feature: Local Feature Flag Evaluator
       | with person property key "created_at" listed as known absent |
 
   @server
-  Scenario Outline: A person filter on created_at still matches caller properties
+  Scenario: A person filter on created_at still matches caller properties
     Given the SDK is initialized with token "test-token" and local evaluation enabled
-    And local feature flag "created-person-prop" has a condition filter with <type_state> on key "created_at", operator "is_date_after", and condition value "2025-01-01"
+    And local feature flag "created-person-prop" has a condition filter with type "person" on key "created_at", operator "is_date_after", and condition value "2025-01-01"
     When local feature flag "created-person-prop" is evaluated with person property "created_at" equal to "2026-06-01"
     Then the local evaluation result should be true
 
+  @server
+  Scenario Outline: A filter without a usable type is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "created-untyped" has a condition filter with <type_state> on key "created_at", operator "is_date_after", and condition value "2025-01-01"
+    When local feature flag "created-untyped" is evaluated <property_context>
+    Then local evaluation should be inconclusive for "created-untyped"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | type_state               | property_context                                             |
+      | the "type" field omitted | with person property "created_at" equal to "2026-06-01"      |
+      | a JSON null type         | with person property "created_at" equal to "2026-06-01"      |
+      | an empty-string type     | with person property "created_at" equal to "2026-06-01"      |
+      | the "type" field omitted | with person property key "created_at" listed as known absent |
+
+  @server
+  Scenario: A filter without a usable type defers the flag even when another condition matches
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "untyped-or-catch-all" has a first condition with a filter with the "type" field omitted on key "plan", operator "exact", and condition value "pro"
+    And its second condition is a catch-all with rollout percentage 100.0
+    When local feature flag "untyped-or-catch-all" is evaluated with person property "plan" equal to "free"
+    Then local evaluation should be inconclusive for "untyped-or-catch-all"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario: A filter without a usable type defers the flag even when a sibling filter is false
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "untyped-and-false" has one condition with a filter with the "type" field omitted on key "region" and a "person" filter requiring "plan" to equal "pro"
+    When local feature flag "untyped-and-false" is evaluated with person property "plan" equal to "free"
+    Then local evaluation should be inconclusive for "untyped-and-false"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+  @server
+  Scenario Outline: A filter without a usable type defers the flag before the inactive check, enrollment, and holdout
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "untyped-early" has a condition filter with the "type" field omitted on key "plan", operator "exact", and condition value "pro"
+    And <early_return>
+    When local feature flag "untyped-early" is evaluated <property_context>
+    Then local evaluation should be inconclusive for "untyped-early"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
+    Examples:
+      | early_return                                                                        | property_context                                                       |
+      | the local feature flag definition for "untyped-early" is inactive                   | with person property "plan" equal to "pro"                             |
+      | local feature flag "untyped-early" has feature enrollment enabled                   | with person property "$feature_enrollment/untyped-early" equal to true |
+      | local feature flag "untyped-early" has holdout id 727 with exclusion percentage 100 | with person property "plan" equal to "pro"                             |
+
+  @server
+  Scenario Outline: A cohort leaf without a usable type is inconclusive
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag "cohort-untyped" requires membership in a dynamic cohort with one leaf with <type_state> on key "plan", operator "exact", and condition value "pro"
+    When local feature flag "cohort-untyped" is evaluated with person property "plan" equal to "pro"
+    Then local evaluation should be inconclusive for "cohort-untyped"
+    And the unresolved reason should be "unsupported_definition"
+    And remote evaluation should remain eligible
+
     Examples:
       | type_state               |
-      | type "person"            |
       | the "type" field omitted |
       | a JSON null type         |
       | an empty-string type     |

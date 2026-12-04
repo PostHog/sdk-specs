@@ -264,6 +264,8 @@ The SDK MAY compress the body with `gzip`, `deflate`, `br` or `zstd`, offering o
 
 For capture requests the transport SHALL follow a redirect only when the status is `307` or `308` and the target has the same origin (scheme, host and port) as the configured host, at most five times, resending the same method, headers and body. Any other redirect, a cross-origin target or a sixth hop is a terminal failure of that request. A caller-supplied HTTP client either keeps its own redirect policy or, where the SDK can intercept its redirects, gets this same rule applied to capture requests; both are compliant.
 
+Known gap: posthog-react-native 5.0 follows every redirect the platform follows, including a cross-origin target and a `301`, `302` or `303` that turns the `POST` into a `GET`. React Native's `fetch` follows redirects before the SDK sees a response, and on react-native-web `redirect: 'manual'` returns an opaque response with status `0` that hides a `307` or `308`, so the batch would be dropped.
+
 Legacy capture: the token was sent as `api_key` in the body and most SDKs followed the HTTP library's default redirect policy, which can turn a `POST` into a `GET` or send the body to another host.
 
 #### Scenario: A compressed request declares exactly its encoding (@server)
@@ -369,3 +371,4 @@ When compression fails locally, for example when a gzip encoder throws, the SDK 
 - **AND** flush is called
 - **THEN** the SDK should not resend the "Save" payload uncompressed
 - **AND** the ingestion request containing event "Next" should still be compressed with the configured encoding
+

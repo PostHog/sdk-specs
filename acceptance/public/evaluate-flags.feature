@@ -1433,10 +1433,11 @@ Feature: Evaluate Flags
     Examples:
       | definition                                                                                                                                         | call                                              | reason                 |
       | local feature flag definitions include a flag "checkout" matching person property "plan" with operator "exact" and value "pro"                   | without person property "plan"                    | missing_context        |
-      | local feature flag definitions include a device-bucketed flag "checkout" with only person-aggregated conditions                                  | without a device id                               | missing_context        |
+      | local feature flag definitions include a device-bucketed flag "checkout" with only person-aggregated conditions with a partial rollout          | without a device id                               | missing_context        |
       | local feature flag definitions include a flag "checkout" matching person property "plan" with an operator this SDK version does not recognize    | with person property "plan" equal to "enterprise" | unsupported_definition |
       | local feature flag definitions include a flag "checkout" matching a static cohort                                                                | without person properties                         | unsupported_definition |
       | local feature flag definitions include a flag "checkout" matching a static cohort and person property "plan" with operator "exact" and value "pro" | without person property "plan"                    | unsupported_definition |
+      | local feature flag definitions include a flag "checkout" matching person property "plan" with operator "exact" and value "pro" and a static cohort | without person property "plan"                    | unsupported_definition |
 
   @unresolved_flags_capable
   Scenario: A flag blocked by an unresolved dependency reports the dependency

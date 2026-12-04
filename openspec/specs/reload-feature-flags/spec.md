@@ -24,7 +24,7 @@ reloadFeatureFlags(callback?: (flags?: Record<string, boolean | string>, error?:
 - **flutter:** `reloadFeatureFlags(): Future<PostHogFeatureFlagsLoaded>` (6.0+; before 6.0 it returned `Future<void>`)
 - **react-native:**
   - `reloadFeatureFlags(): void`
-  - `reloadFeatureFlagsAsync(): Promise<Record<string, boolean | string> | undefined>`
+  - `reloadFeatureFlagsAsync(): Promise<PostHogFeatureFlagsLoaded>`, which resolves with `{ flags, variants, errorsLoading }` as `onFeatureFlags` callbacks receive it, and after a failed reload with the last known values and `errorsLoading: true` (5.0+; 4.x resolves with `Record<string, boolean | string> | undefined`, `undefined` after a failed reload)
 - **iOS:**
   - `reloadFeatureFlags()`
   - `reloadFeatureFlags(_ callback: @escaping (PostHogFeatureFlagsLoaded) -> Void)` (4.0+; before 4.0 the callback took no arguments)
@@ -78,7 +78,7 @@ reloadFeatureFlags(callback?: (flags?: Record<string, boolean | string>, error?:
 
 - Reload should not throw in normal operation.
 - Failure is surfaced via callback error parameters, logs, or an unresolved/empty result depending on SDK.
-- iOS (4.0+) passes the last known flags with `errorsLoading` to the reload completion, the same shape as `onFeatureFlags`.
+- iOS (4.0+) and Android (4.0+) pass the last known flags with `errorsLoading` to the reload completion, and Flutter (6.0+) resolves `reloadFeatureFlags()` with them, the same `PostHogFeatureFlagsLoaded` shape as `onFeatureFlags`.
 - If the network is unavailable, SDKs typically keep existing cached flags and invoke completion callbacks without crashing.
 - Quota-limited or partial-computation responses may leave cached flags partially unchanged rather than clearing everything.
 

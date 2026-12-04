@@ -18,6 +18,44 @@ Feature: Emails
     And the request body should equal JSON {"template_id":"0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b","to":"user@example.com","message_data":{"name":"Ada"},"distinct_id":"user_123"}
     And the send result should have ID "msg_1" and replayed false
 
+  # Requirements: Send request, Send code form
+
+  Scenario: A code-form send posts the rendered content to the app host
+    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
+    And the mock server will accept the next email send with message ID "msg_1"
+    When the caller sends to "user@example.com" with template key "password-reset", subject "Reset your password", HTML "<p>Hi</p>" and distinct ID "user_123"
+    Then the mock server should receive 1 email send request to "https://us.posthog.com/api/projects/@current/messaging/send/email/"
+    And the request body should equal JSON {"template_key":"password-reset","subject":"Reset your password","html":"<p>Hi</p>","to":"user@example.com","distinct_id":"user_123"}
+    And the send result should have ID "msg_1" and replayed false
+
+  Scenario: A code-form send posts its headers as given
+    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
+    And the mock server will accept the next email send with message ID "msg_1"
+    When the caller sends to "user@example.com" with template key "report", subject "Your report", HTML "<p>Hi</p>" and headers {"X-Entity-Ref-ID":"order-1234"}
+    Then the request body should equal JSON {"template_key":"report","subject":"Your report","html":"<p>Hi</p>","to":"user@example.com","headers":{"X-Entity-Ref-ID":"order-1234"}}
+
+  Scenario: A code-form send posts its tags as given
+    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
+    And the mock server will accept the next email send with message ID "msg_1"
+    When the caller sends to "user@example.com" with template key "report", subject "Your report", HTML "<p>Hi</p>" and tags {"plan":"pro","flow":"order-shipped"}
+    Then the request body should equal JSON {"template_key":"report","subject":"Your report","html":"<p>Hi</p>","to":"user@example.com","tags":{"plan":"pro","flow":"order-shipped"}}
+
+  Scenario: A test-sender refusal of a code-form send keeps PostHog's code and is not retried
+    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
+    And the mock server will fail the next email send with status 400 and code "sandbox_fields_unsupported"
+    And the mock server will accept the next email send with message ID "msg_1"
+    When the caller sends to "user@example.com" with template key "report", subject "Your report", HTML "<p>Hi</p>" and tags {"plan":"pro"}
+    Then the mock server should receive 1 email send request
+    And the send should fail with error code "sandbox_fields_unsupported", name "validation_error" and status 400
+
+  Scenario: A test-sender recipient refusal of a code-form send keeps PostHog's code and is not retried
+    Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
+    And the mock server will fail the next email send with status 422 and code "sandbox_recipient_not_member"
+    And the mock server will accept the next email send with message ID "msg_1"
+    When the caller sends to "user@example.com" with template key "password-reset", subject "Reset your password", HTML "<p>Hi</p>" and distinct ID "user_123"
+    Then the mock server should receive 1 email send request
+    And the send should fail with error code "sandbox_recipient_not_member", name "validation_error" and status 422
+
   # Requirement: Custom host refusal
 
   Scenario: A custom host without an app host never receives the secret key
@@ -80,7 +118,7 @@ Feature: Emails
 
   # Requirements: Error fields, Error names
 
-  Scenario Outline: Errors keep PostHog's code and carry a category name
+  Scenario Outline: Errors keep PostHog's code and carry an error name
     Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com" and secret key "phs_test"
     And the mock server will fail the next email send with status <status> and code "<code>"
     When the caller sends to "user@example.com" with template ID "0190f6d2-7c1e-7b3a-9f5e-1c2d3e4f5a6b" and a per-send retry limit of 0

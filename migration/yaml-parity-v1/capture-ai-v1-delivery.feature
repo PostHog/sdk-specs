@@ -39,7 +39,7 @@ Feature: AI capture v1 delivery
   Scenario: An event at the ceiling is sent and one over it is dropped with a content-free log
     Given the SDK is initialized with token "phc_test_key" and flush threshold 2
     When capture_ai is called with event "$ai_generation" named "at-ceiling" whose properties serialize to exactly 8388608 bytes
-    And capture_ai is called with event "$ai_generation" named "over-ceiling" whose properties serialize to 9437184 bytes and contain the marker "SECRET-MARKER"
+    And capture_ai is called with event "$ai_generation" named "over-ceiling" whose properties serialize to 9437184 bytes, none of them content properties, and contain the marker "SECRET-MARKER"
     And pending captures are flushed
     Then the AI batch endpoint should receive exactly 1 event
     And the received event should be "at-ceiling"

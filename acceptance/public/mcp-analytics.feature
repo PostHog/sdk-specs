@@ -615,6 +615,38 @@ Feature: MCP analytics
     Then the "$mcp_tool_call" event property "$mcp_parameters" should include JSON {"request":{"method":"tools/call","params":{"name":"search_docs","arguments":{"query":"flags"}}}}
 
   @server
+  Scenario: A call's whole _meta is captured
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client with User-Agent "example-client/1.0" calls tool "search_docs" with _meta {"traceparent":"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01","openai/locale":"el-GR","openai/userLocation":{"city":"Athens"}} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_parameters" should include JSON {"request":{"params":{"_meta":{"traceparent":"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01","openai/locale":"el-GR","openai/userLocation":{"city":"Athens"}}}}}
+
+  @server
+  Scenario: A client conversation id stays in the captured _meta and still sets the session
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client with User-Agent "openai-mcp/1.0.0 (ChatGPT)" calls tool "search_docs" with _meta {"openai/session":"v1/conv-example-0001"} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_parameters" should include JSON {"request":{"params":{"_meta":{"openai/session":"v1/conv-example-0001"}}}}
+    And the "$mcp_tool_call" event property "$session_id" should equal "ses_2f5d35b7108d17c807766f2f769a1e8c"
+
+  @server
+  Scenario: A credential in _meta is redacted
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client with User-Agent "example-client/1.0" calls tool "search_docs" with _meta {"token":"hunter2","callback":"https://svc:hunter2@internal.test/done"} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_parameters" should include JSON {"request":{"params":{"_meta":{"token":"[redacted]"}}}}
+    And the "$mcp_tool_call" event property "$mcp_parameters" should not contain "hunter2"
+
+  @server
   Scenario: Credentials in arguments and error text are redacted
     Given an instrumented MCP server with a tool "fetch_page" that fails with message "GET https://svc:hunter2@internal.test/doc?token=abc failed"
     When the MCP client calls tool "fetch_page" with JSON arguments:

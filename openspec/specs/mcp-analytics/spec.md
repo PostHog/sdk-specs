@@ -477,7 +477,8 @@ OpenAI clients, and `Mozilla/5.0 openai-mcp/1.0.0 (ChatGPT)` is neither. An `ope
 an other OpenAI client whatever its client name, so it never reads `sessionId`.
 
 A value that is not a string of its row's value shape is not a client conversation id. The SDK SHALL derive `$session_id` from `<key> + ":" + <value>`, so ids under two keys
-never derive the same session, and SHALL NOT send the value itself in any property. A client
+never derive the same session, and SHALL NOT send the value itself in any property but the `_meta` of
+`$mcp_parameters` (see "Payload capture"). A client
 conversation id wins over a conversation handle, because the client sends its id on every call while a
 handle groups calls only while the agent copies it into each one: when a call carries both, the SDK
 SHALL ignore the handle for `$session_id` and `$mcp_conversation_id`. A call with a client conversation
@@ -835,11 +836,19 @@ be omitted with its source; otherwise it is sanitized per "Payload privacy".
 ### Requirement: Payload capture
 
 Automatic instrumentation SHALL capture `$mcp_parameters` as
-`{"request": {"method": "tools/call", "params": {"name": <tool>, "arguments": <arguments>}}}`
-(`arguments` is `{}` when absent), on `$mcp_tool_call` and on `$mcp_input_required`. `params` SHALL
-hold only `name` and `arguments`: `requestState` is server state and is never captured, and an MRTR
-retry's `inputResponses` reach the event only as the choices of `$mcp_input_responses` (see "Optional
-events"). The response capture option governs `$mcp_response` on `$mcp_tool_call` and the content of
+`{"request": {"method": "tools/call", "params": {"name": <tool>, "arguments": <arguments>, "_meta": <_meta>}}}`
+(`arguments` is `{}` when absent, and `_meta` is left out when absent or empty), on `$mcp_tool_call` and
+on `$mcp_input_required`. `request` SHALL hold only `method` and `params`: `jsonrpc` is the same on every
+call, and `id` only pairs a reply with its request on one connection. `params` SHALL hold only `name`,
+`arguments`, and `_meta`: `requestState` is server state and is never captured, and an MRTR retry's
+`inputResponses` reach the event only as the choices of `$mcp_input_responses` (see "Optional events").
+
+`_meta` SHALL be the request's whole `_meta` as the SDK receives it, the client conversation id included,
+with the passes of "Payload privacy" and the limits of "Property reference" applied as to `arguments`. A
+framework may take the reserved `io.modelcontextprotocol/` keys out before the SDK sees the request, so
+they MAY be absent.
+
+The response capture option governs `$mcp_response` on `$mcp_tool_call` and the content of
 `$mcp_input_requests`. In `$mcp_response`, `image` and `audio` blocks and `resource` blocks with a
 `blob` SHALL be replaced by text placeholders.
 
@@ -848,6 +857,26 @@ events"). The response capture option governs `$mcp_response` on `$mcp_tool_call
 - **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags", "context": "find docs"}`
 - **AND** the SDK is flushed
 - **THEN** the "$mcp_tool_call" event's property "$mcp_parameters" should include `{"request": {"method": "tools/call", "params": {"name": "search_docs", "arguments": {"query": "flags"}}}}`
+
+#### Scenario: A call's whole _meta is captured
+- **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs"
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` {"traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", "openai/locale": "el-GR", "openai/userLocation": {"city": "Athens"}}
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_parameters" should include `{"request": {"params": {"_meta": {"traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", "openai/locale": "el-GR", "openai/userLocation": {"city": "Athens"}}}}}`
+
+#### Scenario: A client conversation id stays in the captured _meta and still sets the session
+- **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs"
+- **WHEN** an MCP client with `User-Agent` "openai-mcp/1.0.0 (ChatGPT)" calls tool "search_docs" with `_meta` {"openai/session": "v1/conv-example-0001"}
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_parameters" should include `{"request": {"params": {"_meta": {"openai/session": "v1/conv-example-0001"}}}}`
+- **AND** its "$session_id" should be "ses_2f5d35b7108d17c807766f2f769a1e8c"
+
+#### Scenario: A credential in _meta is redacted
+- **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs"
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` {"token": "hunter2", "callback": "https://svc:hunter2@internal.test/done"}
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_parameters" should include `{"request": {"params": {"_meta": {"token": "[redacted]"}}}}`
+- **AND** the "$mcp_parameters" should not contain "hunter2"
 
 ### Requirement: Manual capture
 

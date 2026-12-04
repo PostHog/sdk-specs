@@ -190,9 +190,11 @@ promise. Reference forms (e.g. `phaiblob://`) may join the schema additively.
 These are current operational values and may change without notice. Capture
 v1: endpoint `/i/v1/ai/events`; the request body limit is larger than the
 analytics endpoint's (20 MiB compressed and 100 MiB decompressed today);
-capture removes the content properties of an event whose `properties` exceed
-the project's own per-event cap and drops it (`ai_event_too_big`) only if it is
-still over the cap or has none to remove. Capture-side stripping is proposed in PostHog/posthog#145680 and pending the ingestion team's decision; the `ai_content_removed` ingestion warning ships in PostHog/posthog#145678. This is a contract update, not a deployment claim. It drops an event over the project's AI byte budget
+capture does not remove content: it drops an `$ai_*` event whose `properties`
+exceed the project's own per-event cap (`ai_event_too_big`, with a
+`message_size_too_large` ingestion warning). The `ai_content_removed` ingestion
+warning ships in PostHog/posthog#145678. This is a contract update, not a
+deployment claim. It also drops an event over the project's AI byte budget
 (`ai_byte_rate_limited`); SDKs target about 5 MiB per request; retries follow
 `retry-queue`. Legacy capture: endpoint `/i/v0/ai/batch/` with the v0 batch
 wire shape, where a non-AI event rejected the whole batch. The exposure of the
@@ -506,7 +508,7 @@ An SDK that delivers events through capture v1 and supports AI capture SHALL NOT
 
 The AI lane SHALL batch by bytes with a 5 MiB target, checked before appending: when the batch is non-empty and the next event would exceed the target, the batch is sent first and the event starts the next one, so order is kept and an event over the target ships alone.
 
-Capture drops an AI event still over its own ceiling after removing its content properties, or with none to remove, with `details: ai_event_too_big` and one over the project's AI byte budget with `details: ai_byte_rate_limited`; the SDK SHALL surface both as opaque `details` strings like any other drop.
+Capture does not remove content. It drops an AI event over its own per-event cap with `details: ai_event_too_big` and one over the project's AI byte budget with `details: ai_byte_rate_limited`; the SDK SHALL surface both as opaque `details` strings like any other drop.
 
 #### Scenario: An event at the ceiling is sent and one over it is dropped with a content-free log (@server)
 - **GIVEN** an isolated SDK with empty persistent storage
@@ -534,7 +536,7 @@ Capture drops an AI event still over its own ceiling after removing its content 
 
 When an event sent through `capture_ai`, whatever its name, is over the SDK's per-event size cap (see **AI event size and batching on capture v1**), the SDK SHALL remove each of these content properties that the event has, `$ai_input`, `$ai_output`, `$ai_output_choices`, `$ai_input_state`, `$ai_output_state` and `$ai_tools`, then set `$ai_content_removal_reason` to `"event_too_large"` and `$ai_event_bytes_before_removal` to the serialized byte size of the event's `properties` before removal, which is the measure PostHog capture's per-event AI cap uses. An SDK that stops measuring at the cap SHALL still measure the full `properties` size before removing content. It sets both properties even when the caller supplied them. It SHALL then measure again: an event now under the cap is sent, and an event still over the cap, or with none of the six properties to remove, is dropped as **AI event size and batching on capture v1** describes and gets neither property. The analytics lane never removes content; `capture` keeps dropping an event over its cap.
 
-Removing content is not a drop: the SDK SHALL NOT report the removal as a dropped event or a delivery failure, and where the AI method returns a value it returns the event's UUID. Later outcomes for the stripped event (a per-event drop such as `misrouted_event`, `ai_event_too_big` or `ai_byte_rate_limited`, or a transport failure) are reported like any other event's. Server SDKs SHALL log one warning that names the event and its byte sizes before and after removal, and never its content; client SDKs MAY log it only in debug mode, like their drop lines. Capture removes the same properties and sets the same two properties on every v1 route for `$ai_*` events against the project's own per-event cap, so an event the SDK already stripped passes through as received, and PostHog ingestion raises an `ai_content_removed` ingestion warning for an `$ai_*` event whose `$ai_content_removal_reason` is `event_too_large`.
+Removing content is not a drop: the SDK SHALL NOT report the removal as a dropped event or a delivery failure, and where the AI method returns a value it returns the event's UUID. Later outcomes for the stripped event (a per-event drop such as `misrouted_event`, `ai_event_too_big` or `ai_byte_rate_limited`, or a transport failure) are reported like any other event's. Server SDKs SHALL log one warning that names the event and its byte sizes before and after removal, and never its content; client SDKs MAY log it only in debug mode, like their drop lines. Capture does not remove content on any v1 route: it drops an `$ai_*` event over the project's own per-event cap, so an event the SDK already stripped passes through as received, and PostHog ingestion raises an `ai_content_removed` ingestion warning for an `$ai_*` event whose `$ai_content_removal_reason` is `event_too_large`.
 
 #### Scenario: oversized AI events are sent without their content (@server)
 - **GIVEN** a fresh SDK acceptance test harness

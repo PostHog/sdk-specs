@@ -42,7 +42,7 @@ No breaking change. Config version 1 flags, their evaluator and their events do 
 ## Impact
 
 - Specs and acceptance features only. No SDK code changes in this repository.
-- posthog-python is first: its config version 2 evaluator is a draft that nothing calls yet ([PostHog/posthog-python#1250](https://github.com/PostHog/posthog-python/pull/1250)). The dispatch on `filters.version` and the cache field follow, and the `v=2` request comes last, in its own release. posthog-node follows the same steps.
+- posthog-python is first, then posthog-node, each in the three releases of Migration step 5 in `design.md`: the evaluator, the dispatch on `filters.version`, then the `v=2` request with the `flags_v2` field and the capability.
 - posthog-sdk-test-harness binds the new steps and adds the black-box suite behind `feature_flags_local_evaluation_v2` ([posthog-sdk-test-harness#123](https://github.com/PostHog/posthog-sdk-test-harness/pull/123)): the mock serves a separate definitions document for `v=2` requests, with its own ETag, and records the query, and a local evaluation setup allows a remote fallback.
 - No change to the `/flags` contract, the event schemas or the bootstrap format.
 

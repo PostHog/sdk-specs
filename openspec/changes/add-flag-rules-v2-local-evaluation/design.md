@@ -58,7 +58,7 @@ The existing specs this change builds on:
 - The events need the `/flags?v=4` reader: a fallback for a config version 2 flag must return a record with its reason and rule, or its `$feature_flag_called` loses the attribution that keeps ingestion from deriving a second exposure.
 - For a project without config version 2 flags the response is byte-identical, and a server without the new feed ignores the parameter, so the default changes nothing there.
 
-**Alternative.** An opt-in option. Rejected: the default is safe, and an option adds a configuration to test for no gain. Rolling back an SDK release means restoring the unversioned request.
+**Alternative.** An opt-in option. Rejected: the default is safe, and an option adds a configuration to test for no gain. Rolling back means an SDK release, as Migration step 6 says.
 
 ### 2. `filters.version` selects the evaluator on every path
 
@@ -198,7 +198,7 @@ The shared-cache scenarios in `flag-definition-loader.feature` use that feature'
 3. The harness binds the steps and adds the suite behind `feature_flags_local_evaluation_v2` (posthog-sdk-test-harness#123).
 4. Apply and archive this change in this PR, as the repository requires.
 5. SDKs implement in three releases: the evaluator with the in-process replay, which nothing calls; the dispatch on `filters.version`, inert because no config version 2 document reaches the release; then the `v=2` request, the `flags_v2` field and the capability. posthog-python first, then posthog-node. The second release shipped before this rule and also reads `flags_v2`: posthog-python from 8.6.1 and posthog-node from 6.2.2 evaluate a config version 2 flag that a `v=2` release writes to a shared cache. posthog-python drops its ETag on such a cache read, as decision 9 requires; posthog-node keeps it until posthog-js#5916 (see Risks).
-6. Rollback of an SDK release: restore the unversioned request.
+6. Rollback of an SDK release: restore the unversioned request, and with it stop reading `flags_v2` and declaring the capability, as decisions 9 and 10 tie both to the request.
 
 ## Open Questions
 

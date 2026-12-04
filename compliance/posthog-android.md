@@ -792,6 +792,16 @@ re-read at 4.0.3 and still conforms, but their line numbers were not re-pointed.
   - **What passes:** an event the hook drops returns before either call (`:1296-1298`), so the
     "dropped by before-send" scenario conforms.
   - **What fails:** only a rename. The old `:834`/`:836` references were stale.
+- **Linked flag report (2026-12-01, change `report-replay-linked-flag-as-called`):** the V1 linked
+  flag is reported as called, and since [#1013](https://github.com/PostHog/posthog-android/pull/1013)
+  (`faf16573`, 4.2.3) the report runs after the `/flags` load is committed. The order SHALL is met
+  from 4.2.3, not at the audited tag 4.0.3. A `{ flag, variant }` linked flag
+  with a boolean value sends nothing, a listed exception
+  (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:272` at `9655a572`). The V2
+  flag-leg report (`session-replay-trigger-groups`) and the SHOULD to stop a multi-flag report pass
+  after `reset()` are in progress. Under React Native, where the JavaScript layer owns the replay gating
+  decision, the native SDK SHALL NOT report the replay flags; today it reports the V1 linked flag, and
+  [#1028](https://github.com/PostHog/posthog-android/pull/1028) (draft) adds the skip.
 - **Backwards compatibility:** Backward-compatible — one-line swap to `postHogEvent.event` at both
   call sites, no API/wire change.
 - **Remediation:** Pass `postHogEvent.event` instead of the pre-hook `event` variable at

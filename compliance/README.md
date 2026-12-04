@@ -159,25 +159,27 @@ the single most widely-shared non-compliance in the matrix.
 | posthog-node | 9/64 fully compliant (14%; 29 contracts N/A on a server SDK) | 9 | 21 | 4 | 29 | 1 | 2026-10-12 · `4f590b36` (posthog-js monorepo; Traces row corrected 2026-10-19) | 25 (+1 ❓) | [posthog-node.md](posthog-node.md) |
 | posthog-flutter | 20/70 fully compliant (29%) | 20 | 33 | 4 | 13 | 0 | 2026-11-24 · `4cb4318b` (tag `6.0.0`; native rows at posthog-ios 4.0.5 / posthog-android 4.0.3) | 37 | [posthog-flutter.md](posthog-flutter.md) |
 | posthog-kmp | 15/70 fully compliant (21%) | 15 | 36 | 8 | 11 | 0 | 2026-11-24 · `0a88aa7` (tag `1.0.0`; first audit) | 44 | [posthog-kmp.md](posthog-kmp.md) |
-| posthog-react-native | 33/64 fully compliant (52%) | 33 | 25 | 2 | 4 | 0 | 2026-12-01 · `7a0cc8b8` (unreleased 5.0 on `chore/rn-v5`: thirteen rows); 2026-11-10 · `210bf35d8` (react-native-plugin 3.0: nine rows); other rows 2026-10-19 · `3ddaa654` — see file header | 27 | [posthog-react-native.md](posthog-react-native.md) |
+| posthog-react-native | 34/64 fully compliant (53%) | 34 | 24 | 2 | 4 | 0 | 2026-12-03 · `10bb9d1e` (tag `posthog-react-native@5.0.0`: fourteen rows); 2026-11-10 · `210bf35d8` (react-native-plugin 3.0: nine rows); other rows 2026-10-19 · `3ddaa654` — see file header | 26 | [posthog-react-native.md](posthog-react-native.md) |
 | posthog-php | 11/63 fully compliant (17%; 33 contracts N/A on a server SDK; **needs +1: MCP Analytics**) | 11 | 11 | 8 | 33 | 0 | 2026-09-28 · `5451f4e0` | 19 | [posthog-php.md](posthog-php.md) |
 | posthog-ruby | 9/63 fully compliant (14%; 33 contracts N/A on a server SDK; **needs +1: MCP Analytics**) | 9 | 13 | 8 | 33 | 0 | 2026-09-28 · `185060ab` | 21 | [posthog-ruby.md](posthog-ruby.md) |
 | posthog-go | 8/64 fully compliant (13%; 33 contracts N/A on a server SDK) | 8 | 14 | 9 | 33 | 0 | 2026-10-05 · `08549f42` | 23 | [posthog-go.md](posthog-go.md) |
 | posthog-java | 12/59 fully compliant (20%; **59 rows, needs +5 new contracts**) | 12 | 13 | 6 | 28 | 0 | 2026-08-10 · `8659a7b4` (posthog-android monorepo) | 19 | [posthog-java.md](posthog-java.md) |
 | posthog-dotnet | 5/64 fully compliant (8%; 30 contracts N/A on a server SDK) | 5 | 19 | 10 | 30 | 0 | 2026-10-05 · `ae4d019c` | 29 | [posthog-dotnet.md](posthog-dotnet.md) |
 
-**2026-12-01 out-of-cycle refresh — posthog-react-native 5.0 (unreleased):** re-audited thirteen rows at
-`7a0cc8b8`, the head of posthog-js `chore/rn-v5` ([PostHog/posthog-js#5534](https://github.com/PostHog/posthog-js/issues/5534)),
-against sdk-specs `a023592` plus [#259](https://github.com/PostHog/sdk-specs/pull/259) and
+**2026-12-03 out-of-cycle refresh — posthog-react-native 5.0.0:** re-audited fourteen rows at `10bb9d1e`, tag
+`posthog-react-native@5.0.0` ([PostHog/posthog-js#5534](https://github.com/PostHog/posthog-js/issues/5534)),
+against sdk-specs `main` at `d48814f` (with [#259](https://github.com/PostHog/sdk-specs/pull/259),
+[#276](https://github.com/PostHog/sdk-specs/pull/276) and [#277](https://github.com/PostHog/sdk-specs/pull/277)) plus
 [#271](https://github.com/PostHog/sdk-specs/pull/271), treated as merged. 5.0 moves JavaScript events to capture v1
-and adds `captureAi()`. **28/29/2/5 → 33/25/2/4** (this row previously read 29/28; the file's matrix counted
+and adds `captureAi()`. **28/29/2/5 → 34/24/2/4** (this row previously read 29/28; the file's matrix counted
 28/29). **Application Lifecycle, Flush, Retry Queue, Get Feature Flag Payload, Get Feature Flag Result, On Feature
-Flags and Setup 🟡→✅.** **Capture AI ➖→🟡**: the lane conforms to what was read and inherits Capture's gap.
+Flags, Setup and Identify 🟡→✅.** **Capture AI ➖→🟡**: it inherits Capture's gap, and removes content from an
+oversized event on a whole-event measure rather than #276's `properties` measure.
 **Capture** stays 🟡: both earlier gaps are closed, and a JavaScript `Set` property serializes as `{}`. **Event
 Batcher ✅→🟡**: the byte-target trigger serializes events a second time, which #271 rules out. **Get Feature Flags
-✅→🟡**: the recorded `getAllFeatureFlags()` variant, as for posthog-ios 4.0. HTTP Client, Identify, Group and
-Shutdown keep their recorded gaps. Merge after 5.0 ships and after #259. Details in
-[posthog-react-native.md](posthog-react-native.md#posthog-react-native-50-re-audit-2026-12-01).
+✅→🟡**: the recorded `getAllFeatureFlags()` variant, as for posthog-ios 4.0. HTTP Client, Group and
+Shutdown keep their recorded gaps. Merge after #271, which Event Batcher is scored against. Details in
+[posthog-react-native.md](posthog-react-native.md#posthog-react-native-500-re-audit-2026-12-03).
 
 **2026-11-24 out-of-cycle refresh — mobile majors at their released tags:** posthog-ios `4.0.5`,
 posthog-android `android-v4.0.3` and posthog_flutter `6.0.0` were re-audited at the published tags
@@ -475,11 +477,11 @@ stalest pointer and its only 59-row file.
 | posthog-kmp | Session Replay Privacy | Backward-compatible | **First audit** — the exact posthog-ios 4.0.3 pin keeps the 4.0.4 GPU-capture privacy fixes out while KMP exposes GPU capture — [posthog-kmp.md#n37](posthog-kmp.md#n37) |
 | posthog-kmp | Setup / Autocapture / Capture Exception | Backward-compatible | **First audit** — a second `setup()` orphans a live client on Android/JVM; Android ignores `autocapture`; Apple flattens the cause chain — [posthog-kmp.md#n24](posthog-kmp.md#n24) |
 | posthog-react-native | Bootstrap | Backward-compatible | Flag-merge spread order is inverted — previously-persisted flags win over a fresh bootstrap value, the opposite of the spec's required precedence — [posthog-react-native.md#n4](posthog-react-native.md) |
-| posthog-react-native | Flush / Retry Queue | Backward-compatible | **Closed in 5.0 (`7a0cc8b8`)**: capture v1 keeps retryable failures queued with no attempt limit. Before: Shared-core catch handler evicts an exhausted-retry HTTP failure as if delivered instead of preserving it — same defect class as posthog-node, and precisely what posthog-flutter's new Dart core gets right — [posthog-react-native.md#n9](posthog-react-native.md#n9) |
-| posthog-react-native | Setup | Backward-compatible | **Closed in 5.0 (`7a0cc8b8`)**: `projectToken` prop, `apiKey` removed. Before: **Downgraded on new spec text** — `PostHogProvider` still takes only `apiKey`; PR [#108](https://github.com/PostHog/sdk-specs/pull/108) names it explicitly and prescribes the non-breaking fix (add `projectToken`, deprecate `apiKey` in the same release) — [posthog-react-native.md#n27](posthog-react-native.md#n27) |
-| posthog-react-native | Get Feature Flag Payload / Result / Flags And Payloads | Needs deprecation path | **Closed in 5.0 (`7a0cc8b8`)**: RN decodes a malformed payload as `null` and logs it; posthog-js and posthog-node keep the gap. Before: **Downgraded on new spec text** — shared `parsePayload` returns the raw malformed string instead of the no-payload sentinel, and logs nothing; one fix in `@posthog/core` clears all three rows and also posthog-js and posthog-node — [posthog-react-native.md#n10](posthog-react-native.md#n10) |
-| posthog-react-native | Capture / Capture AI | Backward-compatible | **New in 5.0 (`7a0cc8b8`)** — a `Set` property value serializes as `{}` on capture v1; neither the null cleanup nor `safeJsonStringify` converts it — [posthog-react-native.md#n5](posthog-react-native.md#n5) |
-| posthog-react-native | Event Batcher | Backward-compatible | **New in 5.0 (`7a0cc8b8`), against #271** — the 5 MiB queued-bytes trigger serializes each event for its own size cache, and the flush serializes it again — [posthog-react-native.md#n36](posthog-react-native.md#n36) |
+| posthog-react-native | Flush / Retry Queue | Backward-compatible | **Closed in 5.0 (`10bb9d1e`)**: capture v1 keeps retryable failures queued with no attempt limit. Before: Shared-core catch handler evicts an exhausted-retry HTTP failure as if delivered instead of preserving it — same defect class as posthog-node, and precisely what posthog-flutter's new Dart core gets right — [posthog-react-native.md#n9](posthog-react-native.md#n9) |
+| posthog-react-native | Setup | Backward-compatible | **Closed in 5.0 (`10bb9d1e`)**: `projectToken` prop, `apiKey` removed. Before: **Downgraded on new spec text** — `PostHogProvider` still takes only `apiKey`; PR [#108](https://github.com/PostHog/sdk-specs/pull/108) names it explicitly and prescribes the non-breaking fix (add `projectToken`, deprecate `apiKey` in the same release) — [posthog-react-native.md#n27](posthog-react-native.md#n27) |
+| posthog-react-native | Get Feature Flag Payload / Result / Flags And Payloads | Needs deprecation path | **Closed in 5.0 (`10bb9d1e`)**: RN decodes a malformed payload as `null` and logs it; posthog-js and posthog-node keep the gap. Before: **Downgraded on new spec text** — shared `parsePayload` returns the raw malformed string instead of the no-payload sentinel, and logs nothing; one fix in `@posthog/core` clears all three rows and also posthog-js and posthog-node — [posthog-react-native.md#n10](posthog-react-native.md#n10) |
+| posthog-react-native | Capture / Capture AI | Backward-compatible | **New in 5.0 (`10bb9d1e`)** — a `Set` property value serializes as `{}` on capture v1; neither the null cleanup nor `safeJsonStringify` converts it — [posthog-react-native.md#n5](posthog-react-native.md#n5) |
+| posthog-react-native | Event Batcher | Backward-compatible | **New in 5.0 (`10bb9d1e`), against #271** — the 5 MiB queued-bytes trigger serializes each event for its own size cache, and the flush serializes it again — [posthog-react-native.md#n36](posthog-react-native.md#n36) |
 | posthog-php | Feature Flag Called Tracker | Backward-compatible | Minimal-event allowlist missing the same 10 session-attribution properties as python/android — [posthog-php.md#n6](posthog-php.md) |
 | posthog-php | HTTP Client | Backward-compatible | `/flags` retry backoff starts at 100ms instead of the spec-mandated 300ms/600ms schedule — [posthog-php.md#n10](posthog-php.md) |
 | posthog-php | Local Feature Flag Evaluator | Backward-compatible | Experiment holdouts entirely unimplemented — a flag with a holdout evaluates locally as if it had none, silently disagreeing with the backend — [posthog-php.md#n12](posthog-php.md) |

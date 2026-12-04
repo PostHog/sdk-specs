@@ -3,7 +3,7 @@
 **Repo:** [PostHog/posthog-ios](https://github.com/PostHog/posthog-ios)
 **Audited commit:** tag `4.0.5` at `c8fcc2c069c7119253aa5219c45c369f16d669dc` ([tag](https://github.com/PostHog/posthog-ios/tree/4.0.5)), re-audited on 2026-11-24 as a delta from `e27cbe4cb` (see [4.0.5 re-audit](#405-re-audit-2026-11-24)); before that audited on 2026-11-05 at `3460e534a` and re-checked on 2026-11-10 at `e27cbe4cb` on the 4.0 release branch ([PostHog/posthog-ios#873](https://github.com/PostHog/posthog-ios/pull/873)) (see [Re-check](#re-check-2026-11-10))
 **Audited against sdk-specs commit:** `44fe27a` (includes merged capture v1, [#146](https://github.com/PostHog/sdk-specs/pull/146)); previously `752f899` plus #146 at `d387ab79`, first audited against `dd11a6b`
-**Summary:** 43 ✅ · 15 🟡 · 1 ❌ · 11 ➖ (70 rows; previous audit at `e27cbe4cb` scored 44/14/1/10 on 69 rows)
+**Summary:** 44 ✅ · 14 🟡 · 1 ❌ · 11 ➖ (70 rows; 43/15/1/11 before #274 let a flag result list carry payloads; previous audit at `e27cbe4cb` scored 44/14/1/10 on 69 rows)
 
 Note on repo layout: `posthog-ios` is a single-package repo, distributed through Swift Package Manager
 only from 4.0. Core SDK logic lives at `PostHog/` (flat files: `PostHogSDK.swift` — the main public
@@ -206,7 +206,7 @@ apply.
 | 14 | Get Feature Flag | ✅ | per-call option is `sendFeatureFlagEvent` (#109) |
 | 15 | Get Feature Flag Payload | ✅ | was 🟡; getter removed in 4.0, payload read through `getFeatureFlagResult` as the spec now permits — [n7] |
 | 16 | Get Feature Flag Result | ✅ | malformed payload → `nil`; empty variant reads as disabled (#193); a failed record returns no result (#211, posthog-ios#1059) — [n8] |
-| 17 | Get Feature Flags | 🟡 | was ❌; spec now records `getAllFeatureFlags()`'s result list as the iOS 4.0 surface; empty variant entries read as disabled (#193) — [n9] |
+| 17 | Get Feature Flags | ✅ | was 🟡; #274 lets `getAllFeatureFlags()`'s result list carry payloads; empty variant entries read as disabled (#193) — [n9] |
 | 18 | Get Feature Flags And Payloads | 🟡 | was ❌; spec now points iOS 4.0 at the payload-carrying `getAllFeatureFlags()` — [n10] |
 | 19 | Evaluate Flags | ➖ | unchanged: still "applies to server SDKs"; #111/#85 additions are server snapshot reads |
 | 20 | Get Remote Config Payload | ➖ | **new row**: "Server SDKs only. The request needs a secret key, which must never reach a client." |
@@ -455,7 +455,7 @@ apply.
 
 <a id="n9"></a>
 
-### n9 — Get Feature Flags (🟡 Partial; was ❌)
+### n9 — Get Feature Flags (✅ Compliant; was 🟡)
 - **Spec requires:** a cache-only bulk read of all flag values, no payloads (Behavior step 4), tracking
   suppressible. New since the last audit: the Surface variants record that "iOS (4.0+) ...
   `getAllFeatureFlags()` returns a list of flag result objects (key, enabled, variant, payload), or `null`
@@ -465,14 +465,13 @@ apply.
 - **SDK currently:** `getAllFeatureFlags() -> [PostHogFeatureFlagResult]?` (`PostHog/PostHogSDK.swift:3469-3474`)
   maps every cached flag through `makeFeatureFlagResult` (`PostHog/PostHogRemoteConfig.swift:1168-1182`),
   makes no request and emits no event, so the cached-values and no-tracking scenarios hold in substance.
-  It still deviates from the canonical shape (an array of result objects, not a key→value map) and
-  returns payloads, which Behavior step 4 excludes. The internal flat map
+  The array of result objects with payloads is the recorded variant, which #274 lets carry payloads
+  (Behavior step 4). The internal flat map
   (`PostHogRemoteConfig.getFeatureFlags()`, `PostHog/PostHogRemoteConfig.swift:901-903`) stays internal.
   Each entry is built by the same `makeFeatureFlagResult` as `getFeatureFlagResult`, so the #193 scenario
-  holds. The move to 🟡 follows the spec recording this shape.
+  holds.
 - **Backwards compatibility:** Additive if a flat map getter is added.
-- **Remediation:** None required beyond the recorded variant; optionally expose a flat
-  `[String: Any]` getter for parity with posthog-js.
+- **Remediation:** None.
 
 <a id="n10"></a>
 

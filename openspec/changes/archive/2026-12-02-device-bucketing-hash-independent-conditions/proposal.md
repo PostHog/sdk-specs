@@ -23,4 +23,4 @@ posthog-python, posthog-node and the other server SDKs that treat every such con
 
 ## Non-goals
 
-No change to holdouts, which always hash the flag-level identity, or to group-aggregated conditions, which bucket on the group key.
+No change to holdouts, which hash the flag-level identity unless the exclusion percentage is 0 or 100 and still apply before the conditions, or to group-aggregated conditions, which bucket on the group key.

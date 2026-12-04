@@ -8,5 +8,5 @@
 
 ## 2. Follow-up outside this change
 
-- [ ] 2.1 posthog-python (`resolve_bucketing_value`) and posthog-node (`getPersonBucketingValue`) resolve hash-independent conditions locally.
+- [ ] 2.1 posthog-python (`resolve_bucketing_value`), posthog-node (`getPersonBucketingValue`) and posthog-elixir (`bucketing_value`) resolve hash-independent conditions locally.
 - [x] 2.2 posthog-go follows the server (PostHog/posthog-go#496).

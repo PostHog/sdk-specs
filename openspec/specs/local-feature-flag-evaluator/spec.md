@@ -682,7 +682,7 @@ In a person-aggregated condition, a filter with property type `group` that omits
 
 The condition's effective aggregation SHALL choose the identifier for its rollout and multivariate hashes. A person-aggregated condition SHALL use the flag's person bucketing identifier (`distinct_id` by default or the required device id for device-bucketed flags).
 
-When a device-bucketed flag is evaluated without a device id, a person-aggregated condition SHALL be inconclusive with the `missing_context` cause only when the bucketing hash decides its outcome, as the flags service's `condition_needs_bucketing_hash` defines it. A condition needs the hash when its rollout percentage is below 100, or when it pins no variant of the flag and the first multivariate variant with a rollout percentage above 0 has less than 100. A pinned variant that names no variant of the flag counts as no pin. A single reachable variant below 100 still needs the hash, since hashes past its share map to no variant. A condition that doesn't need the hash SHALL be evaluated locally. The evaluator SHALL NOT let a hash of the distinct id or an empty string decide the condition in place of the device id, and SHALL treat an empty device id as missing.
+When a device-bucketed flag is evaluated without a device id, a person-aggregated condition SHALL be inconclusive with the `missing_context` cause only when the bucketing hash decides its outcome, as the flags service's `condition_needs_bucketing_hash` defines it. A condition needs the hash when its rollout percentage is below 100, or when it pins no variant of the flag and the first multivariate variant with a rollout percentage above 0 has less than 100. A pinned variant that names no variant of the flag counts as no pin. A single reachable variant below 100 still needs the hash, since hashes past its share map to no variant. A condition that doesn't need the hash SHALL be evaluated locally. The evaluator SHALL NOT let a hash of the distinct id or an empty string decide the condition in place of the device id, and SHALL treat an empty device id as missing. A holdout that needs the device id still applies first: a device-bucketed flag with a holdout whose clamped `exclusion_percentage` is above 0 and below 100 is inconclusive with `missing_context` without a device id before any condition is evaluated, even when no condition needs the hash (see Holdout membership).
 
 A group-aggregated condition SHALL use the selected group key and SHALL NOT switch to device-id bucketing. Variant assignment after a match SHALL use the same effective aggregation as that matching condition.
 
@@ -749,7 +749,7 @@ If context required by one condition cannot be resolved locally, the evaluator S
 - **AND** variant assignment should use the person identifier from the matching condition rather than a group key
 
 #### Scenario: Missing device id blocks only person-aggregated conditions (@server)
-- **GIVEN** a device-bucketed flag has a person-aggregated condition followed by a group-aggregated condition
+- **GIVEN** a device-bucketed flag has a person-aggregated condition with a partial rollout followed by a group-aggregated condition
 - **AND** no device id is supplied
 - **AND** the required group key is supplied and the group condition matches
 - **WHEN** the flag is evaluated locally
@@ -843,6 +843,24 @@ If context required by one condition cannot be resolved locally, the evaluator S
   | a 100% rollout and no variants | true |
   | a 100% rollout and a pinned variant "test" of a 50/50 split | "test" |
   | a 100% rollout and variants where "test" has 100% | "test" |
+
+#### Scenario: A device-bucketed condition the hash decides stays inconclusive without a device id (@server)
+- **GIVEN** a device-bucketed flag has only person-aggregated conditions
+- **AND** its matching condition has <condition>
+- **WHEN** the flag is evaluated locally without a device id
+- **THEN** local evaluation should be inconclusive
+- **AND** remote evaluation should remain eligible when enabled
+
+  | condition |
+  | a 100% rollout and an unpinned 50/50 split |
+  | a 100% rollout and a single variant "test" with 50% |
+  | a 100% rollout and a pinned variant "missing" of a 50/50 split |
+
+#### Scenario: A device-bucketed condition whose filters don't match is false without a device id (@server)
+- **GIVEN** a device-bucketed flag's only condition has a 50% rollout and requires person property "plan" equal to "pro"
+- **WHEN** the flag is evaluated locally with person property "plan" equal to "free" and without a device id
+- **THEN** the local evaluation result should be false
+- **AND** remote evaluation should not be required
 
 ### Requirement: Flag dependency filters compare evaluated flag values
 

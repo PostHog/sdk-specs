@@ -1,6 +1,6 @@
 ## Context
 
-The flags service resolves the bucketing identifier per person condition. For a `device_id`-bucketed flag with no `$device_id` (absent or empty), it used to hash the distinct id. PostHog/posthog#100512 changed it to skip the condition when `condition_needs_bucketing_hash` is true, and to evaluate it otherwise.
+The flags service resolves the bucketing identifier per person condition. For a `device_id`-bucketed flag with no `$device_id` (absent or empty), it used to skip every person condition. PostHog/posthog#100512 narrowed the skip to conditions where `condition_needs_bucketing_hash` is true, and evaluates the rest. A flags service older than that change, such as a lagging self-hosted instance, returns `false` for a condition that conforming SDKs now resolve locally; #100512 treats the old result as a bug.
 
 ## Decisions
 

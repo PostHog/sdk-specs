@@ -1,0 +1,35 @@
+## Why
+
+The flags service reads a date without a UTC offset, and a relative date, in the project's timezone: config version 1 since [PostHog/posthog#65337](https://github.com/PostHog/posthog/pull/65337), and config version 2. The definitions feed does not carry that timezone, so local evaluation reads such dates in UTC. In a project that is not on UTC, a local result then differs from the remote one for a person whose date lies within the project's UTC offset of a boundary. In Europe/Oslo, `is_date_before "2024-03-31"` is false for `2024-03-30T23:30:00Z` on the flags service, and true when read in UTC. The SDK returns that wrong value with no fallback.
+
+## What Changes
+
+- The definitions feed names the project's timezone in an optional top-level `timezone`, the IANA name that the flags service evaluates with, in the legacy and the version 2 feed ([PostHog/posthog#145585](https://github.com/PostHog/posthog/pull/145585)). Contract 12.1.0 of the public rules v2 contract adds the field to the feed schema, and six local cases with an unknown timezone ([posthog-sdk-test-harness#126](https://github.com/PostHog/posthog-sdk-test-harness/pull/126)).
+- `flag-rules-v2-local-evaluation`: "Dates are read in UTC" becomes "Dates are read in the project's timezone". With a known timezone, dates without an offset and relative dates are read in it. Without one, a predicate that needs it cannot be decided (`missing_context`) and the flag falls back; dates with an offset and epoch seconds still decide. The feed loading, the evaluator inputs, the outcome table and the in-process replay follow.
+- `flag-definition-loader`: a snapshot retains the feed's `timezone` as it retains the property matching version, and a shared cache keeps it in a top-level field of the same name. An unknown timezone never fails a load.
+- `local-feature-flag-evaluator`: config version 1 dates use the feed's timezone as the effective timezone when the SDK knows it, and are unchanged otherwise.
+- Acceptance: scenarios for a known Europe/Oslo timezone and an unknown one in `acceptance/private/flag-rules-v2-local-evaluation.feature`, and a new `acceptance/private/local-feature-flag-project-timezone.feature` for config version 1.
+
+Config version 1 results change only where the feed names a timezone other than UTC, and then match the flags service. A config version 2 date predicate that needs a timezone falls back when the feed has none, where it was read in UTC.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `flag-rules-v2-local-evaluation`: dates in the project's timezone, and a fallback without it.
+- `flag-definition-loader`: the project's timezone in snapshots and shared caches.
+- `local-feature-flag-evaluator`: config version 1 dates use the project's timezone.
+
+## Impact
+
+- posthog-sdk-test-harness: contract 12.1.0 (#126), and the local evaluation suite serves each case's timezone (#127).
+- posthog-python: [PostHog/posthog-python#1328](https://github.com/PostHog/posthog-python/pull/1328) (config version 2) and [PostHog/posthog-python#1329](https://github.com/PostHog/posthog-python/pull/1329) (config version 1).
+- posthog-node: [PostHog/posthog-js#5992](https://github.com/PostHog/posthog-js/pull/5992) (config version 2) and [PostHog/posthog-js#5993](https://github.com/PostHog/posthog-js/pull/5993) (config version 1).
+
+## Out of scope
+
+- SDKs other than posthog-python and posthog-node. Each reads the field on its own schedule; until then it keeps its current config version 1 results.

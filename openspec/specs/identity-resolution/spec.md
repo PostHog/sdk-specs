@@ -55,6 +55,9 @@ A scenario that says "a link" has one case for `$identify` and one for `$create_
 
 Some cases also carry `mirrors`, which names an SDK acceptance scenario.
 The `when` events of such a case are the events that scenario expects the SDK to send, so the case shows what PostHog does with them.
+Where that outcome is not what the SDK scenario most likely means to produce, the case also carries `intended`, the outcome it means to produce.
+`then` is always what ingestion does.
+A case with `intended` marks an SDK scenario to fix.
 
 A contract test in `PostHog/posthog` replays the file through ingestion.
 A change to a scenario here SHALL change its case in the same PR.
@@ -74,16 +77,16 @@ A change to a scenario here SHALL change its case in the same PR.
 Each row is an SDK acceptance scenario, replayed as a case in the examples file.
 The outcome depends on the persons that exist before the call, so some scenarios have two rows.
 
-| SDK scenario | Starting state | Outcome | Case |
-| --- | --- | --- | --- |
-| `identify`: Server identify sends a profile update for explicit distinct id | none | One person owns the ID, with the properties. It is not restricted. | `sdk-server-identify-explicit-id` |
-| `identify`: Server identify without explicit or contextual identity generates a personless UUID | none | The event is dropped. No person is created and no property is set. | `sdk-server-identify-personless-uuid` |
-| `identify`: Client identify changes the current distinct id and sends identity properties | The anonymous visitor has a person. The user does not. | One person owns both IDs. | `sdk-client-identify-new-user` |
-| same | The user already has a person, from another device. | The visitor's person is merged into the user's person. | `sdk-client-identify-returning-user` |
-| `alias`: Client alias links the current anonymous identity to a known identity | The anonymous visitor has a person. The user does not. | One person owns both IDs. | `sdk-client-alias` |
-| `alias`: Server alias links explicit previous and new identities | Both have a person. The user's person is not restricted. | The user's person is merged into the anonymous visitor's person. The visitor's properties win. | `sdk-server-alias-user-not-identified` |
-| same | Both have a person. The user's person is restricted. | The link is refused. The two persons stay separate. | `sdk-server-alias-user-identified` |
-| `create-person-profile`: Create person profile emits an empty set event for the current identity | none | One person owns the ID. It is not restricted. | `sdk-create-person-profile` |
+| SDK scenario | Starting state | Outcome | Case | Intended outcome? |
+| --- | --- | --- | --- | --- |
+| `identify`: Server identify sends a profile update for explicit distinct id | none | One person owns the ID, with the properties. It is not restricted. | `sdk-server-identify-explicit-id` | Yes |
+| `identify`: Server identify without explicit or contextual identity generates a personless UUID | none | The event is dropped. No person is created and no property is set. | `sdk-server-identify-personless-uuid` | No. The scenario expects the profile update to be delivered. |
+| `identify`: Client identify changes the current distinct id and sends identity properties | The anonymous visitor has a person. The user does not. | One person owns both IDs. | `sdk-client-identify-new-user` | Yes |
+| same | The user already has a person, from another device. | The visitor's person is merged into the user's person. | `sdk-client-identify-returning-user` | Yes |
+| `alias`: Client alias links the current anonymous identity to a known identity | The anonymous visitor has a person. The user does not. | One person owns both IDs. | `sdk-client-alias` | Yes |
+| `alias`: Server alias links explicit previous and new identities | Both have a person. The user's person is not restricted. | The user's person is merged into the anonymous visitor's person. The visitor's properties win. | `sdk-server-alias-user-not-identified` | No. The user's person should be kept. |
+| same | Both have a person. The user's person is restricted. | The link is refused. The two persons stay separate. | `sdk-server-alias-user-identified` | No. The two persons should become one. |
+| `create-person-profile`: Create person profile emits an empty set event for the current identity | none | One person owns the ID. It is not restricted. | `sdk-create-person-profile` | Yes |
 
 ## Known sharp edges
 

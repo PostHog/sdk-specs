@@ -93,6 +93,7 @@ A case has:
 - `then.when_events`: `dropped` or `dead_lettered`, when the `when` events are not stored.
 - `config`, when the case needs a deployment setting.
 - `mirrors`, when the case replays the event stream of an SDK acceptance scenario. Eight cases do, so the outcome of what the SDK specs prescribe is tested and not only described.
+- `intended`, on a mirrored case whose outcome is not what the SDK scenario most likely means. Three cases have it: both server `alias` states and the personless server `identify`. A runner can assert it to show the gap as a failing check.
 
 The starting state is given as earlier events, not as database rows.
 That keeps the file independent of how ingestion stores persons, and it means any implementation can replay a case.

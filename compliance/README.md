@@ -177,8 +177,8 @@ Flags, Setup and Identify 🟡→✅.** **Capture AI ➖→🟡**: it inherits C
 oversized event on a whole-event measure rather than #276's `properties` measure.
 **Capture** stays 🟡: both earlier gaps are closed, and a JavaScript `Set` property serializes as `{}`. **Event
 Batcher ✅→🟡**: the byte-target trigger serializes events a second time, which #271 rules out. **Get Feature Flags
-✅→🟡**: the recorded `getAllFeatureFlags()` variant, as for posthog-ios 4.0. HTTP Client, Group and
-Shutdown keep their recorded gaps. Merge after #271, which Event Batcher is scored against. Details in
+✅→🟡**: the recorded `getAllFeatureFlags()` variant, as for posthog-ios 4.0. HTTP Client keeps its `/flags`
+retry gap and adds the capture redirect gap #277 records; Group and Shutdown keep their recorded gaps. Merge after #271, which Event Batcher is scored against. Details in
 [posthog-react-native.md](posthog-react-native.md#posthog-react-native-500-re-audit-2026-12-03).
 
 **2026-11-24 out-of-cycle refresh — mobile majors at their released tags:** posthog-ios `4.0.5`,

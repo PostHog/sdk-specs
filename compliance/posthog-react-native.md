@@ -3,7 +3,7 @@
 **Repo:** [PostHog/posthog-react-native](https://github.com/PostHog/posthog-react-native) (archived; code lives in `packages/react-native` + `packages/react-native-plugin` of the `posthog-js` monorepo)
 **Audited commit:** `3ddaa65402896c91dcb7b04cfe433e0b1d2f3313` ([commit](https://github.com/PostHog/posthog-js/commit/3ddaa65402896c91dcb7b04cfe433e0b1d2f3313)) — audited on 2026-10-19. **Nine rows re-audited on 2026-11-10 for `@posthog/react-native-plugin` 3.0** at `210bf35d8c19a15003d0643999ae63bcc2102fb6` ([commit](https://github.com/PostHog/posthog-js/commit/210bf35d8c19a15003d0643999ae63bcc2102fb6), head of [PostHog/posthog-js#5194](https://github.com/PostHog/posthog-js/pull/5194)) — see [react-native-plugin 3.0](#react-native-plugin-30-re-audit-2026-11-10). **Fifteen rows re-audited on 2026-12-03 for posthog-react-native 5.0.0** at `10bb9d1e4141bcb18073f8e3e4051236356f2c60` ([commit](https://github.com/PostHog/posthog-js/commit/10bb9d1e4141bcb18073f8e3e4051236356f2c60), tag `posthog-react-native@5.0.0`, [PostHog/posthog-js#5990](https://github.com/PostHog/posthog-js/pull/5990)) — see [posthog-react-native 5.0.0](#posthog-react-native-500-re-audit-2026-12-03)
 **Audited against sdk-specs commit:** `c72e367` (2026-10-19 rows); `752f899` plus [#146](https://github.com/PostHog/sdk-specs/pull/146) at `d387ab79`, treated as merged, for the nine plugin 3.0 rows; `d48814f` (with [#259](https://github.com/PostHog/sdk-specs/pull/259), [#276](https://github.com/PostHog/sdk-specs/pull/276) and [#277](https://github.com/PostHog/sdk-specs/pull/277) merged) plus [#271](https://github.com/PostHog/sdk-specs/pull/271) at `f4b96c9e`, treated as merged, for the 5.0.0 rows
-**Summary:** 34 ✅ · 24 🟡 · 2 ❌ · 4 ➖ · 0 ❓ (64 rows; before the 5.0.0 re-audit 28/29/2/5/0; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
+**Summary:** 35 ✅ · 23 🟡 · 2 ❌ · 4 ➖ · 0 ❓ (64 rows; before the 5.0.0 re-audit 28/29/2/5/0; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
 
 **Repo layout (unchanged, re-confirmed):** `PostHog/posthog-react-native` is archived; the SDK lives at
 `packages/react-native/src` (`PostHog extends PostHogCore`, `posthog-rn.ts`, now 3,345 lines — up from
@@ -60,7 +60,7 @@ didn't re-verify, and the next full audit must:
 | Retry Queue | 🟡 | ✅ | Retryable failures are kept with no attempt limit, resent after 1 s doubling to 30 s with jitter and `Retry-After` as a floor; terminal ones are dropped and reported ([n22](#n22)) |
 | Get Feature Flag Payload | 🟡 | ✅ | `getFeatureFlagPayload()` is removed, as #170 permits; `getFeatureFlagResult(key, { sendFeatureFlagEvent: false })?.payload` reads a malformed payload as `null` and logs it ([n10](#n10)) |
 | Get Feature Flag Result | 🟡 | ✅ | Payload decoding fixed; `sendFeatureFlagEvent` per-call option; `""` reads as `enabled: false` ([n11](#n11)) |
-| Get Feature Flags | ✅ | 🟡 | `getFeatureFlags()` is removed; `getAllFeatureFlags()` returns the result list #259 records, which carries payloads that Behavior step 4 leaves out — scored like posthog-ios 4.0 ([n37](#n37)) |
+| Get Feature Flags | ✅ | ✅ | `getFeatureFlags()` is removed to match posthog-ios 4.0 and posthog-android 4.0; `getAllFeatureFlags()` returns the result list #259 records, with each payload in its entry as #274 allows ([n37](#n37)) |
 | Get Feature Flags And Payloads | 🟡 | 🟡 | The decoding gap is closed; the shape is the recorded `getAllFeatureFlags()` variant, not the paired maps ([n12](#n12)) |
 | On Feature Flags | 🟡 | ✅ | A listener registered after flags loaded is called once with the current values; failed loads reach listeners with `errorsLoading: true`; a load across `reset()` reaches no listener; `""` flags are left out ([n20](#n20)) |
 | Setup | 🟡 | ✅ | `PostHogProvider` takes `projectToken`; 5.0 removes `apiKey` ([n27](#n27)) |
@@ -198,7 +198,7 @@ on its pre-existing empty-event-name gap.
 | 23 | Get Feature Flag | ✅ | |
 | 24 | Get Feature Flag Payload | ✅ | [n10]; was 🟡 before 5.0 |
 | 25 | Get Feature Flag Result | ✅ | [n11]; was 🟡 before 5.0 |
-| 26 | Get Feature Flags | 🟡 | [n37]; was ✅ before 5.0 |
+| 26 | Get Feature Flags | ✅ | [n37]; result list in 5.0 |
 | 27 | Get Feature Flags And Payloads | 🟡 | [n12]; recorded variant in 5.0 |
 | 28 | Get Session ID | ✅ | |
 | 29 | Group | 🟡 | [n13] |
@@ -492,8 +492,8 @@ audit, and node is the one package that wires it. See the matching entry in
 - **Backwards compatibility:** Internal.
 - **Remediation:** Have the flush reuse the check's size (or the check reuse the flush's serialization), or relax the clause in #271 before it merges.
 
-### n37 — Get Feature Flags (🟡 Partial; was ✅)
-- **Spec requires:** a cache-only bulk read of flag values without payloads (Behavior step 4), tracking suppressible. #259 records React Native 5.0's `getAllFeatureFlags()` result list, `undefined` when flags are unavailable, each entry matching `getFeatureFlagResult`.
-- **SDK currently (`10bb9d1e`):** `getFeatureFlags()` is removed. `getAllFeatureFlags()` (`packages/core/src/posthog-core.ts:1426-1437`) builds every entry with the same decoder and `isFlagValueEnabled()` as `getFeatureFlagResult`, makes no request and sends no `$feature_flag_called`, and returns `undefined` while no flags are cached. The shape is the recorded variant and carries payloads, so the row is 🟡, as posthog-ios 4.0 n9.
-- **Backwards compatibility:** Breaking in 5.0 by design (in the changeset and `MIGRATION.md`).
-- **Remediation:** None required beyond the recorded variant.
+### n37 — Get Feature Flags (✅ Compliant)
+- **Spec requires:** a cache-only bulk read of flag values, tracking suppressible. #259 records React Native 5.0's `getAllFeatureFlags()` result list, `undefined` when flags are unavailable, each entry matching `getFeatureFlagResult`. #274 lets each entry of that list carry its payload (Behavior step 4).
+- **SDK currently (`10bb9d1e`):** `getFeatureFlags()` is removed. `getAllFeatureFlags()` (`packages/core/src/posthog-core.ts:1426-1437`) builds every entry with the same decoder and `isFlagValueEnabled()` as `getFeatureFlagResult`, makes no request and sends no `$feature_flag_called`, and returns `undefined` while no flags are cached. The shape is the recorded variant, so the row stays ✅, as posthog-ios 4.0 n9.
+- **Backwards compatibility:** Breaking in 5.0 by design, to match the native SDKs (in the changeset and `MIGRATION.md`).
+- **Remediation:** None.

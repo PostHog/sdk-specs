@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`get-feature-flags` returns the **full set of currently known feature-flag values** for a user/context as a key → value map.
+`get-feature-flags` returns the **full set of currently known feature-flag values** for a user/context as a key → value map, or, on SDKs that return a flag result list, as one result object per flag.
 
 This is the bulk counterpart to `get-feature-flag`:
 
@@ -26,7 +26,7 @@ Returned values typically use the same representation as single-flag lookups:
 | Data source | Returns the locally cached set of known flag values. | Evaluates all flags locally and/or remotely for the provided user context. |
 | Network I/O | Usually none at read time. | May perform remote evaluation or decide/flags calls when local evaluation is insufficient. |
 | Missing flags | Only flags known in cache are present. | Returns the full evaluated set; unknown or unavailable flags are typically omitted. |
-| Payloads | Not returned by this API. | Not returned by this API; use the paired flags-and-payloads API when needed. |
+| Payloads | Not returned by the key → value map. Each entry of a flag result list carries its payload. | Not returned by this API; use the paired flags-and-payloads API when needed. |
 
 ## Public signatures
 
@@ -71,7 +71,7 @@ getAllFlags(
 1. **Read the cached feature-flag map** from local SDK state.
 2. **Return the currently known values as-is.**
 3. **Do not fetch from the network directly.** Callers wanting fresh values must reload flags separately.
-4. **Do not return payloads.** This API returns only values, not metadata or payloads.
+4. **Return values, not payloads, in a key → value map.** SDKs that return a flag result list (see Surface variants) include each flag's payload in its entry, as `get-feature-flag-result` does.
 
 ### Server-side flow
 
@@ -117,7 +117,7 @@ getAllFlags(
 
 ### Requirement: Canonical get-feature-flags behavior
 
-The SDK SHALL implement the canonical `get-feature-flags` behavior described by this spec. Implementations MAY adapt method names, parameter casing, type syntax, and lifecycle hooks to platform idioms where this spec explicitly allows variation, but MUST preserve the observable outcomes in the scenarios below.
+The SDK SHALL implement the canonical `get-feature-flags` behavior described by this spec. Implementations MAY adapt method names, parameter casing, type syntax, and lifecycle hooks to platform idioms where this spec explicitly allows variation, but MUST preserve the observable outcomes in the scenarios below. A key → value map SHALL NOT include payloads. On SDKs where `getAllFeatureFlags()` returns a list of flag result objects, each entry MAY carry the flag's payload, as `get-feature-flag-result` does, and the list conforms in place of the map.
 
 #### Scenario: Bulk getter returns all cached flag values (@client)
 - **GIVEN** a fresh SDK acceptance test harness

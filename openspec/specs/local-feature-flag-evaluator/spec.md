@@ -723,7 +723,11 @@ A filter with property type `group` that omits `group_type_index` SHALL read the
 
 In a person-aggregated condition, a filter with property type `group` that omits `group_type_index` has no group type to read. The flags service matches it against no properties, so it reads every key as absent. The evaluator SHALL NOT match such a filter against person properties or the properties of any group, and SHALL make it inconclusive with the `unsupported_definition` cause, even when the key is listed as known absent. The flag falls back to remote evaluation, and the flags service decides the result.
 
-The condition's effective aggregation SHALL choose the identifier for its rollout and multivariate hashes. A person-aggregated condition SHALL use the flag's person bucketing identifier (`distinct_id` by default or the required device id for device-bucketed flags). A group-aggregated condition SHALL use the selected group key and SHALL NOT switch to device-id bucketing. Variant assignment after a match SHALL use the same effective aggregation as that matching condition.
+The condition's effective aggregation SHALL choose the identifier for its rollout and multivariate hashes. A person-aggregated condition SHALL use the flag's person bucketing identifier (`distinct_id` by default or the required device id for device-bucketed flags).
+
+When a device-bucketed flag is evaluated without a device id, a person-aggregated condition SHALL be inconclusive with the `missing_context` cause only when the bucketing hash decides its outcome, as the flags service's `condition_needs_bucketing_hash` defines it. A condition needs the hash when its rollout percentage is below 100, or when it pins no variant of the flag and the first multivariate variant with a rollout percentage above 0 has less than 100. A pinned variant that names no variant of the flag counts as no pin. A single reachable variant below 100 still needs the hash, since hashes past its share map to no variant. A condition that doesn't need the hash SHALL be evaluated locally. The evaluator SHALL NOT let a hash of the distinct id or an empty string decide the condition in place of the device id, and SHALL treat an empty device id as missing. A holdout that needs the device id still applies first: a device-bucketed flag with a holdout whose clamped `exclusion_percentage` is above 0 and below 100 is inconclusive with `missing_context` without a device id before any condition is evaluated, even when no condition needs the hash (see Holdout membership).
+
+A group-aggregated condition SHALL use the selected group key and SHALL NOT switch to device-id bucketing. Variant assignment after a match SHALL use the same effective aggregation as that matching condition.
 
 A condition whose effective aggregation is a group type with no usable key in the supplied groups SHALL NOT match, as the flags service skips it with the `NoGroupType` reason. A usable group key is a non-empty JSON string or a JSON number, as the flags service's `is_usable_group_key` defines it. An omitted group type, an empty string, JSON null, a boolean, an array, or an object SHALL count as no key. The evaluator SHALL check each condition against its own effective aggregation: a condition that sets `aggregation_group_type_index` uses that value (null means person), and a condition that omits it uses the flag-level aggregation. A skipped condition is a definitive non-match, not missing context, and the evaluator SHALL continue with the remaining conditions, so a person-aggregated condition still evaluates when the flag-level group has no usable key. The evaluator SHALL NOT resolve a flag as `false` from its flag-level aggregation alone. A flag SHALL resolve as `false` locally without remote fallback only when no condition matches and none is inconclusive. This applies the same way whether the flag is evaluated directly or as a dependency. A usable group key supplied without the group properties a condition needs is not a missing key: that case SHALL follow the inconclusive rules below.
 
@@ -788,7 +792,7 @@ If context required by one condition cannot be resolved locally, the evaluator S
 - **AND** variant assignment should use the person identifier from the matching condition rather than a group key
 
 #### Scenario: Missing device id blocks only person-aggregated conditions (@server)
-- **GIVEN** a device-bucketed flag has a person-aggregated condition followed by a group-aggregated condition
+- **GIVEN** a device-bucketed flag has a person-aggregated condition with a partial rollout followed by a group-aggregated condition
 - **AND** no device id is supplied
 - **AND** the required group key is supplied and the group condition matches
 - **WHEN** the flag is evaluated locally
@@ -866,10 +870,40 @@ If context required by one condition cannot be resolved locally, the evaluator S
   | `is_not_set` | with an empty-string organization group key and no group properties | true |
 
 #### Scenario: A device-bucketed person flag without a device id is inconclusive (@server)
-- **GIVEN** a device-bucketed flag has only person-aggregated conditions
+- **GIVEN** a device-bucketed flag has only person-aggregated conditions with a partial rollout
 - **WHEN** the flag is evaluated locally without a device id
 - **THEN** local evaluation should be inconclusive
 - **AND** remote evaluation should remain eligible when enabled
+
+#### Scenario: A device-bucketed condition the hash doesn't decide resolves without a device id (@server)
+- **GIVEN** a device-bucketed flag has only person-aggregated conditions
+- **AND** its matching condition has <condition>
+- **WHEN** the flag is evaluated locally without a device id
+- **THEN** the local evaluation result should be <result>
+- **AND** remote evaluation should not be required
+
+  | condition | result |
+  | a 100% rollout and no variants | true |
+  | a 100% rollout and a pinned variant "test" of a 50/50 split | "test" |
+  | a 100% rollout and variants where "test" has 100% | "test" |
+
+#### Scenario: A device-bucketed condition the hash decides stays inconclusive without a device id (@server)
+- **GIVEN** a device-bucketed flag has only person-aggregated conditions
+- **AND** its matching condition has <condition>
+- **WHEN** the flag is evaluated locally without a device id
+- **THEN** local evaluation should be inconclusive
+- **AND** remote evaluation should remain eligible when enabled
+
+  | condition |
+  | a 100% rollout and an unpinned 50/50 split |
+  | a 100% rollout and a single variant "test" with 50% |
+  | a 100% rollout and a pinned variant "missing" of a 50/50 split |
+
+#### Scenario: A device-bucketed condition whose filters don't match is false without a device id (@server)
+- **GIVEN** a device-bucketed flag's only condition has a 50% rollout and requires person property "plan" equal to "pro"
+- **WHEN** the flag is evaluated locally with person property "plan" equal to "free" and without a device id
+- **THEN** the local evaluation result should be false
+- **AND** remote evaluation should not be required
 
 ### Requirement: Flag dependency filters compare evaluated flag values
 

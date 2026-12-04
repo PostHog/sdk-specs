@@ -9,8 +9,10 @@ on a capture v1 lane reach that target, the SDK SHALL flush the lane without wai
 `flushAt` or `flushInterval`, and without a further public SDK call. The count and timer triggers
 still apply unchanged, as does an explicit `flush()`.
 
-The trigger SHALL be evaluated against the per-event byte sizes the batcher already tracks for
-the byte-aware batch boundary, so no event is serialized a second time only to run this check.
+The trigger SHOULD be evaluated against the per-event byte sizes the batcher already tracks for
+the byte-aware batch boundary. An SDK whose queue stores events unserialized MAY instead size each
+queued event once for this check, off the caller's thread, and serialize it again at flush,
+rather than hold the serialized form in memory until the flush.
 The SDK MAY defer the check until the current `capture()` call has returned — for example on a
 zero-delay timer — so that sizing is not paid on the caller's thread, provided the flush still
 happens without any further public SDK call.

@@ -43,6 +43,9 @@ _None._
 ## Impact
 
 - **posthog-ios, posthog-android, posthog-react-native 5.0:** match the shipped behavior.
+  iOS and Android size the serialized events they already store on disk. React Native 5.0 keeps
+  event objects in its queue, so it sizes each one once after `capture()` returns and serializes it
+  again at flush, as the MAY allows.
 - **posthog-flutter:** delegates batching to the native SDKs, so it inherits the trigger.
 - **posthog-node and other server SDKs:** unchanged; the trigger stays optional for them.
 - No new public API and no new configuration option — the target is the one `event-batcher`

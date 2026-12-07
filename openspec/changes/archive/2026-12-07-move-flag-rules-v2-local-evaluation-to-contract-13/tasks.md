@@ -7,7 +7,7 @@
 
 ## 2. Archive
 
-- [ ] 2.1 Archive the change so the canonical specs are synced in the same PR, then run `openspec validate --specs --strict`.
+- [x] 2.1 Archive the change so the canonical specs are synced in the same PR, then run `openspec validate --specs --strict`.
 
 ## 3. Follow-ups outside this change
 

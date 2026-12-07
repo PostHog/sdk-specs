@@ -33,8 +33,8 @@ include `survey dismissed` events with `$survey_partially_completed = true` as r
 - **Null, not an empty value.** The response properties describe what the respondent answered, and
   a skip answers nothing. Null is what every SDK already records for a skipped rating or single
   choice question, and what the iOS and Android renderers record for every type, so it is the only
-  value already shared across all SDKs and all question types. It also matches the branching rule,
-  which treats a nullish response to an optional question as a skip.
+  value already shared across all SDKs and all question types. It also gives branching one way to
+  recognize a skip on every SDK: a null response to an optional question.
 - **Define an answer as well as the skip value.** Changing the Skip action alone leaves older SDK
   versions, empty optional submits, and wrapper renderers that still send `""`. A single "answered"
   test (not null, non-blank text, non-empty list) makes `$survey_partially_completed` agree with how
@@ -42,6 +42,21 @@ include `survey dismissed` events with `$survey_partially_completed = true` as r
 - **Normalize what a wrapper passes in.** Flutter hands responses to the native SDKs, which build the
   events. Recording a wrapper's blank text or empty list as unanswered keeps the event the same
   whichever UI rendered the survey, and does not depend on every wrapper version being updated.
+- **A skip never follows a response-based branch.** A response-based branch is chosen by the
+  answer, and a skip has none. posthog-js and posthog-android look the null response up among the
+  choices, miss, and fall back to the open choice's branch for a single choice question with an
+  open choice. Moving on to the next question matches what an unmapped answer
+  already does, and what iOS does with a nil response. Ending the survey after the last question
+  keeps a skip from routing past it.
+- **No partial-response event until there is an answer.** With `enable_partial_responses`, every SDK
+  sends `survey sent` with `$survey_completed: false` after each question, and the results queries
+  keep the latest response event per `$survey_submission_id`. An intermediate event with no answers
+  would still show up as an empty response row even after the dismiss is reported as not partially
+  completed, so the SDK does not send one until something is answered. Filtering empty rows on the
+  server would also work, but it needs the surveys owners and would not fix events already sent to
+  destinations, exports and webhooks.
+- **`survey abandoned` follows the same rule.** posthog-js sets `$survey_partially_completed` on
+  `survey abandoned`, and the results queries count abandoned events like dismissed ones.
 - **A rating of `0` is an answer.** NPS and 0-10 scales start at `0`, so the test is "not null",
   not "truthy".
 - **Null or omitted.** PostHog's survey results read a null property and an absent one the same
@@ -61,11 +76,22 @@ include `survey dismissed` events with `$survey_partially_completed = true` as r
 
 These are SDK follow-ups, not spec changes.
 
+Open SDK pull requests already close some of them, as noted.
+
 - **posthog-js (browser and React Native)** records `""` and `[]` on skip and empty submit, and
-  `surveyHasResponses` counts them as answers.
-- **posthog-flutter** records `''` for a skipped open text question.
+  `surveyHasResponses` counts them as answers, on `survey dismissed` and `survey abandoned`.
+- **posthog-js (browser and React Native)** sends a skipped single choice question with an open
+  choice down the open choice's branch, and React Native moves past the last question on a skipped
+  optional rating. Fixed in [posthog-js#6031](https://github.com/PostHog/posthog-js/pull/6031).
+- **posthog-flutter** records `''` for a skipped open text question. Fixed in
+  [posthog-flutter#758](https://github.com/PostHog/posthog-flutter/pull/758).
 - **posthog-ios** and **posthog-android** count a blank text answer passed in by a wrapper renderer
-  as an answer.
+  as an answer. Fixed in [posthog-ios#1146](https://github.com/PostHog/posthog-ios/pull/1146) and
+  [posthog-android#1030](https://github.com/PostHog/posthog-android/pull/1030).
+- **posthog-android** sends a skipped single choice question with an open choice down the open
+  choice's branch. Fixed in [posthog-android#1030](https://github.com/PostHog/posthog-android/pull/1030).
+- **posthog-js**, **posthog-ios** and **posthog-android** send an intermediate `survey sent` with
+  partial responses enabled even when nothing has been answered yet.
 
 ## Open Questions
 

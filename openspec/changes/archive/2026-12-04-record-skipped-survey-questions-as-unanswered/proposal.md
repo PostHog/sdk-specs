@@ -31,7 +31,12 @@ The `surveys` spec says nothing about skipped questions, so each SDK made its ow
   choice. A rating of `0` is an answer.
 - Blank text and empty lists are recorded as unanswered, including when a host or wrapper renderer
   passes them to the SDK.
-- `$survey_partially_completed` is true only when at least one question has an answer.
+- `$survey_partially_completed` on `survey dismissed` and `survey abandoned` is true only when at
+  least one question has an answer.
+- With partial responses enabled, no intermediate `survey sent` goes out until a question has an
+  answer.
+- A skip never follows a response-based branch: it moves to the next question, or ends the survey
+  after the last one.
 
 ## Capabilities
 
@@ -53,3 +58,7 @@ already treat as unanswered: per-question counts and summaries ignore blank text
 skips, so those respondents stop appearing as empty partial response rows. iOS and Android
 renderers already behave this way; their partial-completion check gains the blank-text and
 empty-list rule, which matters for responses a wrapper renderer passes in.
+
+Surveys with partial responses enabled stop sending an intermediate `survey sent` for respondents
+who skip without answering, and a skipped single choice question with an open choice stops
+following the open choice's branch on SDKs that did.

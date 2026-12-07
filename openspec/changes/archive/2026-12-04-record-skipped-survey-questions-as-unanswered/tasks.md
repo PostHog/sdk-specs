@@ -5,6 +5,8 @@
 - [x] 1.2 Define the skip value, what counts as an answer, and when `$survey_partially_completed` is
       true
 - [x] 1.3 Cover responses passed in by a host or wrapper renderer
+- [x] 1.4 Apply the partial-completion rule to `survey abandoned`, hold intermediate partial
+      responses until an answer exists, and define where a skip goes under response-based branching
 
 ## 2. Acceptance coverage
 

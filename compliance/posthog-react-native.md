@@ -3,7 +3,7 @@
 **Repo:** [PostHog/posthog-react-native](https://github.com/PostHog/posthog-react-native) (archived; code lives in `packages/react-native` + `packages/react-native-plugin` of the `posthog-js` monorepo)
 **Audited commit:** `3ddaa65402896c91dcb7b04cfe433e0b1d2f3313` ([commit](https://github.com/PostHog/posthog-js/commit/3ddaa65402896c91dcb7b04cfe433e0b1d2f3313)) — audited on 2026-10-19. **Nine rows re-audited on 2026-11-10 for `@posthog/react-native-plugin` 3.0** at `210bf35d8c19a15003d0643999ae63bcc2102fb6` ([commit](https://github.com/PostHog/posthog-js/commit/210bf35d8c19a15003d0643999ae63bcc2102fb6), head of [PostHog/posthog-js#5194](https://github.com/PostHog/posthog-js/pull/5194)) — see [react-native-plugin 3.0](#react-native-plugin-30-re-audit-2026-11-10). **Fifteen rows re-audited on 2026-12-03 for posthog-react-native 5.0.0** at `10bb9d1e4141bcb18073f8e3e4051236356f2c60` ([commit](https://github.com/PostHog/posthog-js/commit/10bb9d1e4141bcb18073f8e3e4051236356f2c60), tag `posthog-react-native@5.0.0`, [PostHog/posthog-js#5990](https://github.com/PostHog/posthog-js/pull/5990)) — see [posthog-react-native 5.0.0](#posthog-react-native-500-re-audit-2026-12-03)
 **Audited against sdk-specs commit:** `c72e367` (2026-10-19 rows); `752f899` plus [#146](https://github.com/PostHog/sdk-specs/pull/146) at `d387ab79`, treated as merged, for the nine plugin 3.0 rows; `d48814f` (with [#259](https://github.com/PostHog/sdk-specs/pull/259), [#276](https://github.com/PostHog/sdk-specs/pull/276) and [#277](https://github.com/PostHog/sdk-specs/pull/277) merged) plus [#271](https://github.com/PostHog/sdk-specs/pull/271) at `c488381`, treated as merged, for the 5.0.0 rows
-**Summary:** 36 ✅ · 22 🟡 · 2 ❌ · 4 ➖ · 0 ❓ (64 rows; before the 5.0.0 re-audit 28/29/2/5/0; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
+**Summary:** 36 ✅ · 22 🟡 · 2 ❌ · 11 ➖ · 0 ❓ (71 rows; the 5.0.0 re-audit scored 64 of them and the other seven are server-scope ➖ backfill — see the note under the matrix; before the 5.0.0 re-audit 28/29/2/5/0; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
 
 **Repo layout (unchanged, re-confirmed):** `PostHog/posthog-react-native` is archived; the SDK lives at
 `packages/react-native/src` (`PostHog extends PostHogCore`, `posthog-rn.ts`, now 3,345 lines — up from
@@ -237,6 +237,20 @@ on its pre-existing empty-event-name gap.
 | 62 | Traces | ❌ | [n31] |
 | 63 | Tracing Headers | ✅ | |
 | 64 | Unregister | ✅ | |
+| 65 | Emails | ➖ | `public API (server)` scope; the spec's send/get routes need a project secret API key, which never reaches a mobile client. No `messaging` surface anywhere in `packages/react-native/src` |
+| 66 | AI Datasets | ➖ | conditional applicability — "Server SDKs **that implement** AI dataset management"; no dataset surface in `packages/react-native` |
+| 67 | AI Scorers | ➖ | conditional applicability — "Server SDKs implementing AI scorer management"; no scorer surface in `packages/react-native` |
+| 68 | Offline Evaluations | ➖ | conditional applicability — "Server SDKs implementing offline evaluation uploads"; no upload surface in `packages/react-native` |
+| 69 | Experiment Exposure | ➖ | applicability is "every client or server SDK that reads `/flags?v=4` records… An SDK that does not read them sees config version 2 flags as legacy values and sends no direct exposure". React Native inherits `PostHogCoreStateless.getFlagsResponseFormat()`'s default `version: 2` (`packages/core/src/posthog-core-stateless.ts:423-429`) and adds no override, so it never sees a config version 2 record. Re-scope when RN moves to `v=4` |
+| 70 | Get Remote Config Payload | ➖ | "Server SDKs only. The request needs a secret key, which must never reach a client. … A client SDK SHALL NOT expose it." No `remote_config` route or secret-key option in `packages/react-native/src` |
+| 71 | Flag Rules V2 Local Evaluation | ➖ | `internal behavior (server)` scope — "server SDKs that poll flag definitions and evaluate locally". React Native has no local evaluator |
+
+**Rows 65–71 are backfill, not part of the 2026-12-03 5.0.0 re-audit.** Rows 65–70 carry over
+unchanged from the rotation's 2026-11-23 audit of this SDK, which scored them ➖ at posthog-js
+`ffdb355c`; row 71 is the capability added on 2026-12-05. All seven are server-scope contracts and
+all seven are ➖, so none of them moves this file's ✅/🟡/❌ counts. **Session Replay Trigger Groups
+is still owed** — it is a real scoring call on a hybrid SDK and is queued for this file's next
+rotation slot.
 
 ## Notes
 

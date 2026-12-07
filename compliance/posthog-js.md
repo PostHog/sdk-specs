@@ -1,9 +1,28 @@
 # posthog-js — SDK Compliance
 
 **Repo:** [PostHog/posthog-js](https://github.com/PostHog/posthog-js)
-**Audited commit:** `6b5843e0b203e5cf3f80010d95d65c5b1b6f4a20` ([commit](https://github.com/PostHog/posthog-js/commit/6b5843e0b203e5cf3f80010d95d65c5b1b6f4a20)) — audited on 2026-11-16 (package `posthog-js` 1.450.0, `@posthog/mcp` 1.2.2)
-**Audited against sdk-specs commit:** `6968122`
-**Summary:** 26 ✅ · 21 🟡 · 12 ❌ · 10 ➖ · 0 ❓ (69 rows)
+**Audited commit:** `50475c91bd3722a67a568717426662e8b92ebae4` ([commit](https://github.com/PostHog/posthog-js/commit/50475c91bd3722a67a568717426662e8b92ebae4)) — re-audited on 2026-12-07 (targeted scope, see below; package `posthog-js` 1.457.11, `@posthog/mcp` 1.13.0); rows outside that scope carry forward from 2026-11-16 at `6b5843e0`
+**Audited against sdk-specs commit:** `14daf5c` (2026-12-07 rows); `6968122` (carried-forward rows)
+**Summary:** 27 ✅ · 21 🟡 · 12 ❌ · 12 ➖ · 0 ❓ (72 rows; 2026-11-16 at `6b5843e0` scored 26/21/12/10/0 on 69 rows)
+
+## 2026-12-07 re-audit
+
+**Why this SDK:** rotation priority 3 and the previous run's queued #3. It is the right SDK to
+score **Session Replay Trigger Groups** first — the V2 trigger spec was written from the browser
+implementation, so posthog-js sets the reading every other client SDK is then measured against —
+and three of the cycle's larger spec deltas land on it: `session-replay-privacy` (+389 lines),
+`mcp-analytics` (+248) and `surveys` (+160). Code moved under it: `6b5843e0` → `50475c91`.
+
+**Scope.** The three rows new to this file — **Session Replay Trigger Groups**, **Get Remote Config
+Payload** and **Flag Rules V2 Local Evaluation** — plus Session Replay Privacy, Surveys, MCP
+Analytics and Event Batcher, the rows this cycle's delta lands on. Every other row carries forward
+and says so.
+
+**One row moves and it is the new one.** Session Replay Trigger Groups scores ✅ on a first read.
+The three rows re-checked against their deltas all keep their status, but two of them improved
+materially under it: `@posthog/mcp` went 1.2.2 → 1.13.0 and closed three of [n37]'s four gaps, and
+Surveys implements all three of this cycle's new requirements while keeping the three older gaps
+that hold the row at 🟡.
 
 **2026-11-16 targeted re-audit.** Scope this run: every row the sdk-specs delta `e08cbc0`→`6968122`
 lands on (Capture, the flag getters, On Feature Flags, Feature Flag Called Tracker, Remote Config,
@@ -106,6 +125,9 @@ stay ❌ for the unrelated reason that the browser class exposes no bulk map get
 | 67 | AI Scorers | ➖ | spec `Applicability` is `server`; no surface in the browser packages |
 | 68 | Offline Evaluations | ➖ | spec `Applicability` is `server`; no surface in the browser packages |
 | 69 | Experiment Exposure | ➖ | `both`-scoped but conditioned on reading `/flags?v=4` records: "an SDK that does not read them sees config version 2 flags as legacy values and sends no direct exposure". The browser requests `/flags/?v=2` (`packages/browser-common/src/feature-flags.ts:1154`, `:1648`) and `$experiment_exposure` appears nowhere in `packages/browser*/src` — only in `packages/node/src`, scored in [posthog-node.md](posthog-node.md). Abstaining is conformant |
+| 70 | Get Remote Config Payload | ➖ | "Server SDKs only. The request needs a secret key, which must never reach a client… A client SDK SHALL NOT expose it." The browser packages expose no such method: grep for `getRemoteConfigPayload` and for a `/remote_config` route across `packages/browser/src` and `packages/browser-common/src` returns nothing — the `remote_config` hits there are the client `/config` bootstrap, a different capability scored at row 44. Not exposing it is the conforming state |
+| 71 | Session Replay Trigger Groups | ✅ |  |
+| 72 | Flag Rules V2 Local Evaluation | ➖ | `internal behavior (server)` scope — "server SDKs that poll flag definitions and evaluate locally". The browser has no local evaluator and no definitions poller; it reads `/flags` |
 
 ## Notes
 
@@ -329,3 +351,84 @@ stay ❌ for the unrelated reason that the browser class exposes no bulk map get
 - **SDK currently:** `packages/mcp` is now `@posthog/mcp` 1.2.2 (~8,400 lines across 35 extension modules) and remains the most complete implementation of this contract in any SDK. **The previous audit's headline gap is closed:** `$mcp_unknown_tool` is in the event vocabulary (`extensions/event-types.ts:23`, `extensions/constants.ts:37`) and is emitted instead of a `$mcp_tool_call` on both instrumentation paths — the high-level path decides on the registry lookup (`extensions/instrument-highlevel.ts:317`), the low-level path on its dispatcher lookup (`extensions/instrument-lowlevel.ts:150`), and both route through `publishUnknownToolEvent` (`extensions/instrumentation.ts:236-246,519-533`), so unknown names no longer inflate tool-call counts and error rates. `$mcp_error_status` is implemented, and implemented exactly as [#212](https://github.com/PostHog/sdk-specs/pull/212) specifies: `httpStatus` walks the `cause` chain inward, visits each error once, caps at 50 links, reads `status_code`, `statusCode`, `status` in that order on the error and then on its `response`, and accepts only an integer 100–599 (`extensions/exceptions.ts:62-100`). The redaction reversal needs no change: structured parameters and responses get only the credential passes (`sanitizeCapturedValue`), with PII redaction scoped to the agent-narrated intent (`extensions/sanitization.ts:25-56`), which is what [#194](https://github.com/PostHog/sdk-specs/pull/194) now describes. **Four gaps remain, three of them new contract surface this cycle:** (1) **No client conversation ids.** Rule 1 of "Session identity" — a conversation id in a `tools/call`'s `_meta`, which outranks the SDK's own handle — is unimplemented: grep across `packages/mcp/src` for `openai/session`, `vscode.conversationId`, and `codex-mcp-client` returns zero hits, and `resolveToolConversation` reads only the injected `conversation_id` argument (`extensions/conversation-id.ts:92-116`, `extensions/instrumentation.ts:186`). ChatGPT, Codex and VS Code therefore fall through to the handle or the transport, and a handle-free client is still asked for a handle. (2) **No `$mcp_session_source`.** The property is absent from the property vocabulary (`extensions/constants.ts:44-84`), so the fragmentation signal the spec's `SHOULD` exists for is unavailable. (3) **No error classifier and no `$mcp_error_expected`.** `MCPAnalyticsOptions` (`packages/mcp/src/types.ts:96-258`, read in full) has no classifier callback, and neither property name appears in the package, so every failure is unclassified and expected failures (rate limits, not-found) count as server errors. (4) **No error message capture option.** `$mcp_error_message` is always the thrown message or `isError` text (`extensions/constants.ts:51`); there is no option that replaces it and the `$exception` value with `Tool <name> returned an error`, so a host that turns payload capture off still ships failure text. Carried from the previous audit and still open: no `$mcp_input_required` (grep: zero hits), a `SHOULD` of "Optional events".
 - **Backwards compatibility:** Backward-compatible, all four. Client conversation ids and `$mcp_session_source` only change which existing `$session_id` a call derives and add a property; the spec itself notes reading a client id "adds nothing the client sees". The classifier and the error message option are new off-by-default/opt-in options, and `$mcp_error_expected` is only set when a classifier or manual caller supplies it. `$mcp_input_required` is a new event name.
 - **Remediation:** Add the three-row client table from "Session identity" (`openai/session`, `sessionId`, `vscode.conversationId`, each read only under its row's `User-Agent`/client-name recognition rule, checked in table order), derive `$session_id` from `<key> + ":" + <value>` with the existing FNV-1a helper in `extensions/ids.ts`, suppress `$mcp_conversation_id` on those calls, and make ChatGPT handle-free in the listing. Set `$mcp_session_source` wherever the session is resolved (`extensions/session.ts`). Add an `errorClassifier` option called exactly once per failed call that ends in a thrown error or an `isError` result — never for a cancelled task or an `input_required` sequence — and set `$mcp_error_expected` from its verdict, taking the same flag on the manual API. Add the error message capture option gating `$mcp_error_message` and the `$exception` value. Then add `$mcp_input_required`.
+
+### n38 — Session Replay Trigger Groups (✅ Pass)
+
+New row, new capability ([#241](https://github.com/PostHog/sdk-specs/pull/241), with
+[#258](https://github.com/PostHog/sdk-specs/pull/258) on boolean flag matching). It is the first
+scoring of this contract on any SDK, and posthog-js passes. That is a weaker signal than it sounds:
+the spec names posthog-js as its reference shape throughout (`Reference shape: posthog-js
+origin/main 480395c443 packages/browser-common/src/types/remote-config.ts:19-50`), so this row
+records that the implementation the spec was written from still matches it at a later commit —
+`50475c91`, with the config type now at `remote-config.ts:77-84`. What a fresh read confirms:
+
+- **Version selection** — `const isV2 = config?.version === 2 && config?.triggerGroups && config.triggerGroups.length > 0` picks the V2 strategy (`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:1252`), and `V2TriggerGroupStrategy` ignores the V1 gating fields: `onRemoteConfig` reads only `triggerGroups`, then passes the config to `URLTriggerMatching` for the blocklist alone (`packages/browser-common/src/replay/recording-strategies.ts:375-390`).
+- **Union across groups** — `triggerGroupsMatchSessionRecordingStatus` evaluates every group, records when **any** activated group is sampled in, buffers while any group is pending, and is otherwise disabled (`packages/browser-common/src/replay/trigger-matching.ts:830-895`). The order of the checks matches the spec's: `rrwebError`, then flags received, then enablement, then the **global** URL blocklist, then the per-group union.
+- **Per-group sampling** — decided once per session and group from `sampleOnProperty(sessionId + groupId, sampleRate)`, the deterministic hash the requirement names, re-decided on a new session or a changed rate and otherwise read from the stored decision (`recording-strategies.ts:528-590`).
+- **Effective minimum duration** — `getMinimumDuration` takes the lowest `minDurationMs` among **activated** groups only, ignoring pending ones (`recording-strategies.ts:409-427`), and it is read on each status call rather than cached, which is the "re-check the minimum on every flush" requirement.
+- **Group-level property filters gate the event and URL legs only** — `_checkGroupLevelProperties` runs inside the URL-trigger and event-trigger activation paths and nowhere else, so it cannot gate the flag leg or a group with no conditions (`recording-strategies.ts:446-455`).
+- **Stop group evaluation after the first flush** — implemented as the spec's `MAY`: `_hasCompletedInitialFlush` removes the event-trigger capture hook on the next event after the initial buffer flush (`recording-strategies.ts:471-478`).
+- **`$snapshot` is not a trigger** — posthog-js is **exempt** by the requirement's own text: it applies to mobile and hybrid SDKs, and the spec records posthog-js's name-only matching as a benign divergence because the PostHog UI cannot select `$snapshot` as a trigger event.
+- **Debug properties** — `$sdk_debug_replay_remote_trigger_matching_config` is registered as `v2_trigger_groups` with a group count on remote config (`recording-strategies.ts:384-388`).
+
+**Scope of this ✅.** Verified against the version-selection, union, sampling, minimum-duration,
+group-filter, blocklist, first-flush and debug-property requirements by reading the V2 strategy and
+its matcher end to end. The leg-level requirements — event, URL, flag, remembered screen, property
+filter semantics, regex engine — were read for shape rather than case by case against the spec's
+1,688 lines. **This is the row other client SDKs will be measured against**, so a future run that
+finds a mobile divergence should re-read the browser side before assuming the mobile SDK is wrong.
+
+### Rows re-checked against this cycle's delta (2026-12-07)
+
+**Session Replay Privacy (✅ retained).** The capability took +389 lines this cycle, all of it
+mobile: [#247](https://github.com/PostHog/sdk-specs/pull/247) added five requirements about project
+settings forcing text and image masking, scoped to `masking.mobile`. The sixth,
+**"Browser masking precedence is unchanged"**, exists to record the baseline those diverge from:
+browser replay merges client `session_recording` masking options with the project's remote
+`masking` object per field as `client ?? server`, applies the result when the recorder starts,
+defaults `maskAllInputs` to `true`, and **MUST NOT read `masking.mobile`**. The requirement cites
+posthog-js as its reference and states it "changes no browser behavior". The row holds, and
+[n31]'s 2026-09-28 contract correction stands.
+
+**Surveys (🟡 retained — three new requirements met, three old gaps unchanged).** All three of
+this cycle's additions are implemented: the **local surveys switch defaults to enabled**
+(`disable_surveys: false` in the browser defaults, `packages/browser/src/posthog-core.ts:364`);
+**survey targeting flag reads emit no usage event** — the eligibility read passes
+`send_event: !flagKey.startsWith(SURVEY_TARGETING_FLAG_PREFIX)` with the prefix kept in sync with
+the main repo's constant (`packages/browser-common/src/surveys-renderer.tsx:139,807`); and
+**survey appearance `fontFamily`** is applied through `getFontFamily`, with `'inherit'` handled as
+its own case and a default stack otherwise
+(`packages/browser-common/src/surveys/surveys-extension-utils.tsx:40-47,106`) —
+[#136](https://github.com/PostHog/sdk-specs/pull/136) was written from this implementation. The row
+stays 🟡 on [n32]'s three gaps, each re-confirmed on fresh evidence at `50475c91`: the opt-out
+check is still only inside the `cookielessMode` branch (`packages/browser-common/src/surveys.ts:223`),
+`reset()`'s storage sweep still clears only `SURVEY_SEEN_PREFIX` and `SURVEY_IN_PROGRESS_PREFIX`
+and never `SURVEY_ABANDONED_PREFIX` (`:194`), and the abandoned event still carries no `$set` marker.
+
+**MCP Analytics (🟡 retained — three of four gaps closed).** `@posthog/mcp` moved 1.2.2 → 1.13.0
+and is further ahead of every other SDK's MCP package than it was. Closed since the last audit:
+**client conversation ids** — `extensions/client-conversation.ts` carries the per-client table with
+`vscode.conversationId`, `com.anthropic/session` and `gen_ai.conversation.id` among its keys, which
+is [#261](https://github.com/PostHog/sdk-specs/pull/261)'s six-row table; **`$mcp_session_source`**
+— in the property vocabulary (`extensions/constants.ts:82`) with a typed
+`MCPAnalyticsSessionSource` union of `host | conversation | transport | client_metadata | generated`
+(`types.ts:420`); and the **error message capture option** — `captureErrorMessages`, which when
+`false` replaces the message and the `$exception` value with `<subject> returned an error`
+(`types.ts:329-333`, `extensions/posthog-events.ts:80`). `$mcp_input_required`, carried as an open
+`SHOULD`, is also now implemented (`extensions/constants.ts:32`), and this cycle's **host
+properties** requirement ([#268](https://github.com/PostHog/sdk-specs/pull/268)) is met by name:
+`eventProperties` and `resultProperties` are both on the options type (`types.ts:278-300`), which
+is the shape the spec records for `@posthog/mcp`. **The one gap left is [n37]'s (3): no error
+classifier and no `$mcp_error_expected`** — grep across `packages/mcp/src` for
+`mcp_error_expected` returns nothing, so an expected failure such as a rate limit or a not-found
+still counts as a server error.
+
+**Event Batcher (❌ retained, and the gap widened).** [#271](https://github.com/PostHog/sdk-specs/pull/271)
+added a **client-only** requirement this cycle: a capture v1 client lane flushes once its queued
+bytes reach the byte target, without waiting for `flushAt` or `flushInterval`. posthog-js has
+neither trigger. `RequestQueue.enqueue` still only starts the flush timer
+(`packages/browser/src/request-queue.ts:34-39`), the interval is still the only trigger and is
+still clamped to 250–5000 ms, and there is no count threshold, no `maxBatchSize` cap and no
+byte-aware boundary — so the new requirement lands on a row that already fails for the reasons
+[n22] records. The spec-compliant batching engine in `packages/core` is still not imported by
+`packages/browser`. One fix in `RequestQueue` would close [n22] and the new trigger together.

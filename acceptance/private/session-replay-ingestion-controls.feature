@@ -222,6 +222,15 @@ Feature: Session Replay Ingestion Controls
     When the client captures an event named "$pageview"
     Then session recording should not be active
 
+  Scenario: The SDK's own flag-called report satisfies an event trigger
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And the remote config links recording to boolean flag "replay-flag"
+    And the remote config configures event trigger "$feature_flag_called"
+    And no feature flags are cached or bootstrapped
+    When a flags response arrives in which feature flag "replay-flag" is enabled for the user
+    Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    And session recording should be active
+
   # URL-trigger gating (URL-capable SDKs only)
 
   @url_capable

@@ -303,12 +303,14 @@ Feature: Local evaluation of config version 2 flags
         "evaluatedAt": 1800000000000
       }
       """
-    When get feature flag is called with JSON arguments:
+    When local definitions are publicly reloaded within 5000 milliseconds
+    And get feature flag is called with JSON arguments:
       """application/json
       {"key":"launch-window","distinct_id":"person-example","person_properties":{"signed_up_at":"2024-03-30T23:30:00Z"}}
       """
     Then the public flag getter should return exactly JSON false
     And exactly 1 requests containing /flags should have been received
+    And every flag definitions request query parameter "v" should equal "2"
 
   # Exact matching: corpus cases v2_boolean.property.exact_false and
   # v2_boolean.property.legacy_exact_setting

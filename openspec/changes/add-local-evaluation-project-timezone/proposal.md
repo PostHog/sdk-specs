@@ -29,6 +29,7 @@ None.
 ## Impact
 
 - posthog-sdk-test-harness: contract 13.1.0, and the local evaluation suite serves each case's timezone (#126).
+- sdk-specs: lands after [PostHog/sdk-specs#302](https://github.com/PostHog/sdk-specs/pull/302), which moves this capability to contract 13.0.0. "Ordered evaluation of config version 2 flags" and "Evidence for the harness capability" carry #302's text, so archiving this change keeps it.
 - posthog-python: [PostHog/posthog-python#1328](https://github.com/PostHog/posthog-python/pull/1328) (config version 2) and [PostHog/posthog-python#1329](https://github.com/PostHog/posthog-python/pull/1329) (config version 1).
 - posthog-node: [PostHog/posthog-js#5992](https://github.com/PostHog/posthog-js/pull/5992) (config version 2) and [PostHog/posthog-js#5993](https://github.com/PostHog/posthog-js/pull/5993) (config version 1).
 

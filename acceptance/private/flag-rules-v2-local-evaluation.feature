@@ -6,7 +6,7 @@ Feature: Local evaluation of config version 2 flags
   off. Local results send the config version 2 events with locally_evaluated true.
 
   # The mixed feed is fixtures/wire/definitions_feed.json of the rules v2 contract
-  # (contract 13.0.0, posthog-sdk-test-harness 1.42.0), read with its context: distinct id
+  # (contract 13.1.0, posthog-sdk-test-harness 1.43.0), read with its context: distinct id
   # "person-example" and person properties {"plan": "pro"}. The "example-display-key"
   # documents come from corpus/v2_local_evaluation.json of the same contract.
   #
@@ -80,7 +80,8 @@ Feature: Local evaluation of config version 2 flags
         "group_type_mapping": {"0":"workspace"},
         "cohorts": {"41":{"type":"OR","values":[{"type":"AND","values":[{"key":"plan","type":"person","operator":"exact","value":["pro"]}]}]}},
         "minimal_flag_called_events": false,
-        "property_matching_version": 2
+        "property_matching_version": 2,
+        "timezone": "UTC"
       }}
       """
     And the SDK is initialized for native local evaluation with JSON arguments:
@@ -209,7 +210,7 @@ Feature: Local evaluation of config version 2 flags
       | inactive-unsupported-document   | {"version":2,"return_type":"boolean","default_value":true,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"scheduled_release","targeting":{"properties":[]},"value":true}]}                                                                                                                                                                                                                                                  |
 
   # Dates: the feed names the project's timezone in its top-level "timezone" (contract
-  # 13.1.0, posthog-sdk-test-harness#126), and the definitions service serves each document
+  # 13.1.0, posthog-sdk-test-harness 1.43.0), and the definitions service serves each document
   # as given. The documents without a known timezone are the unknown_timezone cases of
   # corpus/v2_local_evaluation.json of that contract.
 
@@ -612,7 +613,8 @@ Feature: Local evaluation of config version 2 flags
           "group_type_mapping": {"0":"workspace"},
           "cohorts": {"41":{"type":"OR","values":[{"type":"AND","values":[{"key":"plan","type":"person","operator":"exact","value":["pro"]}]}]}},
           "minimal_flag_called_events": false,
-          "property_matching_version": 2
+          "property_matching_version": 2,
+          "timezone": "UTC"
         }}
         """
       And the SDK is initialized for native local evaluation with remote fallback and JSON arguments:

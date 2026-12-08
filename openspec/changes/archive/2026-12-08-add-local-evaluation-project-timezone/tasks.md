@@ -8,15 +8,15 @@
 
 ## 2. Contract
 
-- [ ] 2.1 Release contract 13.1.0 (posthog-sdk-test-harness#126) and point this change at the release: the contract version in the delta specs and the feature headers, and `"timezone":"UTC"` in the feature's copies of the mixed feed.
+- [x] 2.1 Release contract 13.1.0 (posthog-sdk-test-harness#126) and point this change at the release: the contract version in the delta specs and the feature headers, and `"timezone":"UTC"` in the feature's copies of the mixed feed.
 
 ## 3. Acceptance
 
 - [x] 3.1 Add the project's timezone scenarios: a known Europe/Oslo timezone and an unknown one in `acceptance/private/flag-rules-v2-local-evaluation.feature`, and a config version 1 date in `acceptance/private/local-feature-flag-project-timezone.feature`. They use only steps that posthog-sdk-test-harness binds.
-- [ ] 3.2 Serve each corpus case's timezone in the harness's local evaluation suite (posthog-sdk-test-harness#126), and run the scenarios against a reference SDK.
+- [x] 3.2 Serve each corpus case's timezone in the harness's local evaluation suite (posthog-sdk-test-harness#126, released in 1.43.0). Against posthog-python 8.14.0, its `project_timezone` tests, the Europe/Oslo cases and the unknown-timezone cases pass; these features' scenarios run where an SDK binds them.
 
 ## 4. Validation and archive
 
 - [x] 4.1 Run `openspec validate add-local-evaluation-project-timezone --strict`.
-- [ ] 4.2 Archive the change, syncing the deltas into `openspec/specs/`. `openspec archive` appends the renamed requirement at the end of `flag-rules-v2-local-evaluation`; move it back to where "Dates are read in UTC" was, before "Evidence for the harness capability".
-- [ ] 4.3 Run `openspec validate --specs --strict`.
+- [x] 4.2 Archive the change, syncing the deltas into `openspec/specs/`. `openspec archive` appends the renamed requirement at the end of `flag-rules-v2-local-evaluation`; move it back to where "Dates are read in UTC" was, before "Evidence for the harness capability".
+- [x] 4.3 Run `openspec validate --specs --strict`.

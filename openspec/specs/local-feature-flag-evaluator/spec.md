@@ -1888,7 +1888,7 @@ The SDK SHALL check the filter type before it applies the known-absent table. A 
 
 ### Requirement: The config version selects the evaluator
 
-The local evaluator SHALL choose how to evaluate each flag definition from its `filters.version`, by the version rule of contract 12.0.0 of the public rules v2 contract (`config_versions` in `contracts/feature_flag_rules_v2/registries/literals.json` in posthog-sdk-test-harness 1.39.0):
+The local evaluator SHALL choose how to evaluate each flag definition from its `filters.version`, by the version rule of contract 13.0.0 of the public rules v2 contract (`config_versions` in `contracts/feature_flag_rules_v2/registries/literals.json` in posthog-sdk-test-harness 1.42.0):
 
 - absent, or a JSON number equal to `1`: config version 1, which the other requirements of this spec define. `filters.version` is also absent when `filters` itself is missing, `null` or not a JSON object;
 - a JSON number equal to `2`, such as `2` or `2.0`: config version 2, which `flag-rules-v2-local-evaluation` defines, in an SDK that has that capability;

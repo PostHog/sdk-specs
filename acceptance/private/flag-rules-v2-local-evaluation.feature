@@ -6,7 +6,7 @@ Feature: Local evaluation of config version 2 flags
   off. Local results send the config version 2 events with locally_evaluated true.
 
   # The mixed feed is fixtures/wire/definitions_feed.json of the rules v2 contract
-  # (contract 12.0.0, posthog-sdk-test-harness 1.39.0), read with its context: distinct id
+  # (contract 13.0.0, posthog-sdk-test-harness 1.42.0), read with its context: distinct id
   # "person-example" and person properties {"plan": "pro"}. The "example-display-key"
   # documents come from corpus/v2_local_evaluation.json of the same contract.
   #
@@ -305,9 +305,10 @@ Feature: Local evaluation of config version 2 flags
 
   @case:<case_id>
   Scenario Outline: A predicate value that its operator cannot read makes the whole flag unsupported
-    Contract 12.0.0 gives each predicate value the shape its operator reads, and its
-    config schema rejects each of these documents for its second rule's value. The
-    first rule targets everyone, so an SDK that evaluated what it reads would return
+    Contract 13.0.0 gives each predicate value the shape its operator reads, and rejects
+    each of these documents for its second rule's value: its config schema does, and
+    "1e999", which the schema's pattern allows, breaks its numeric_string_finite rule.
+    The first rule targets everyone, so an SDK that evaluated what it reads would return
     true.
 
     Given the definitions service serves this typed document for v=2 requests:
@@ -337,6 +338,34 @@ Feature: Local evaluation of config version 2 flags
       | null-value                          | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"is_not","value":null,"negation":false}]},"value":true}]}         |
       | string-operator-boolean             | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"icontains","value":true,"negation":false}]},"value":true}]}      |
       | numeric-operator-boolean            | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"gt","value":true,"negation":false}]},"value":true}]}             |
+      | numeric-operator-text               | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"gt","value":"abc","negation":false}]},"value":true}]}            |
+      | numeric-operator-infinity           | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"lt","value":"Infinity","negation":false}]},"value":true}]}       |
+      | numeric-operator-overflow           | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"lt","value":"1e999","negation":false}]},"value":true}]}          |
+      | numeric-operator-leading-space      | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"gt","value":" 7","negation":false}]},"value":true}]}             |
+      | numeric-operator-trailing-newline   | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"gt","value":"7\\n","negation":false}]},"value":true}]}           |
+
+  Scenario: A boolean flag with a null default value is unsupported
+    Contract 13.0.0's config schema rejects a boolean flag whose default_value is null.
+    Its only rule targets everyone, so an SDK that evaluated what it reads would return
+    true.
+
+    Given the definitions service serves this typed document for v=2 requests:
+      """application/json
+      {"definitions":{"flags":[{"id":406,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":null,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true}]}}],"group_type_mapping":{},"cohorts":{}}}
+      """
+    And the SDK is initialized for native local evaluation with JSON arguments:
+      """application/json
+      {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+      """
+    When evaluate flags and read is called with JSON arguments:
+      """application/json
+      {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"person_properties":{"plan":"pro"}},"reads":[{"method":"get_flag","key":"example-display-key"}]}
+      """
+    Then the public snapshot outcomes should have these semantics:
+      """application/json
+      {"results":[{"missing":true}]}
+      """
+    And no remote flag evaluation path should have been requested
 
   Scenario: An inactive flag of an unknown config version is unsupported
     An inactive config version 2 flag is off whatever its document says, but the SDK

@@ -6,7 +6,7 @@ Feature: Local evaluation of config version 2 flags
   off. Local results send the config version 2 events with locally_evaluated true.
 
   # The mixed feed is fixtures/wire/definitions_feed.json of the rules v2 contract
-  # (contract 12.0.0, posthog-sdk-test-harness 1.39.0), read with its context: distinct id
+  # (contract 13.0.0, posthog-sdk-test-harness 1.42.0), read with its context: distinct id
   # "person-example" and person properties {"plan": "pro"}. The "example-display-key"
   # documents come from corpus/v2_local_evaluation.json of the same contract.
   #
@@ -374,7 +374,7 @@ Feature: Local evaluation of config version 2 flags
 
   @case:<case_id>
   Scenario Outline: A predicate value that its operator cannot read makes the whole flag unsupported
-    Contract 12.0.0 gives each predicate value the shape its operator reads, and its
+    Contract 13.0.0 gives each predicate value the shape its operator reads, and its
     config schema rejects each of these documents for its second rule's value. The
     first rule targets everyone, so an SDK that evaluated what it reads would return
     true.

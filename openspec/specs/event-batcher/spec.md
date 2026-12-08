@@ -33,7 +33,7 @@ startFlushTimer(): void
 
 1. **Accept events one at a time from producers.** `capture`, `identify`, `alias`, and related APIs feed single events into the batcher/queue.
 2. **Accumulate pending events.** Events remain buffered until one of the flush conditions is met.
-3. **Trigger flush by threshold.** If the buffered count reaches `flushAt`, the batcher schedules or performs a flush.
+3. **Trigger flush by threshold.** If the buffered count reaches `flushAt`, the batcher schedules or performs a flush. On capture v1 a client SDK also flushes once a lane's queued bytes reach its byte target, without waiting for the count (see **Capture v1 client lanes flush when queued bytes reach the byte target**).
 4. **Trigger flush by timer.** If the threshold is not met quickly, a periodic timer / interval flush sends pending events after `flushInterval`.
 5. **Cap each outgoing batch.** A flush may send only up to `maxBatchSize` items at once, leaving remaining queued events for subsequent batches.
 6. **Preserve FIFO batch slicing.** Batches are typically taken from the front of the queue in arrival order.
@@ -230,4 +230,49 @@ Legacy capture: several SDKs batched by count only, enforced per-event caps inhe
 - **AND** 2000 milliseconds elapse without a public SDK call
 - **THEN** exactly 1 capture request should have been received
 - **AND** the SDK should report the events "one" and "two" as not delivered with status 413
+
+### Requirement: Capture v1 client lanes flush when queued bytes reach the byte target
+
+A client SDK that delivers events through capture v1 SHALL treat the lane's byte target — the at
+most 5 MiB of event bytes defined by **Capture v1 batches are byte-aware and server SDKs never
+shrink them after a 413** — as a flush trigger as well as a batch boundary. When the bytes queued
+on a capture v1 lane reach that target, the SDK SHALL flush the lane without waiting for
+`flushAt` or `flushInterval`, and without a further public SDK call. The count and timer triggers
+still apply unchanged, as does an explicit `flush()`.
+
+The trigger SHOULD be evaluated against the per-event byte sizes the batcher already tracks for
+the byte-aware batch boundary. An SDK whose queue stores events unserialized MAY instead size each
+queued event once for this check, after the `capture()` call that queued it has returned, and
+serialize it again at flush,
+rather than hold the serialized form in memory until the flush.
+The SDK MAY defer the check until the current `capture()` call has returned — for example on a
+zero-delay timer — so that sizing is not paid on the caller's thread, provided the flush still
+happens without any further public SDK call.
+
+The trigger changes when a flush starts, not how it is split: the byte-aware batch boundary still
+closes each request at the target, so a lane holding more than one target's worth of bytes is
+sent as several requests rather than one oversized one.
+
+A server SDK is NOT required to add this trigger. Its lanes are held in memory and bounded by
+count, and posthog-node keeps the count-only trigger; a server SDK MAY adopt the byte trigger.
+A wrapper SDK that delegates batching to an underlying platform SDK inherits that SDK's trigger
+and implements nothing of its own.
+
+#### Scenario: Queued bytes reaching the target flush before flushAt
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **AND** the SDK is initialized with token "phc_test_key", flush at 100 and a flush interval of "10 minutes"
+- **WHEN** capture is called sequentially 3 times with an event named "big-{index}" whose serialized size is about 2 MiB
+- **THEN** at least 1 capture request should have been received without a further public SDK call and before the flush interval elapses
+- **AND** no received request body should exceed the SDK's byte target plus envelope overhead
+
+#### Scenario: A lane below the byte target waits for the count or timer trigger
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **AND** the SDK is initialized with token "phc_test_key", flush at 100 and a flush interval of "10 seconds"
+- **WHEN** capture is called sequentially 2 times with an event named "big-{index}" whose serialized size is about 2 MiB
+- **THEN** no capture request should have been received
+- **AND** after the SDK clock advances by "10 seconds" the events "big-0" and "big-1" should have been received
 

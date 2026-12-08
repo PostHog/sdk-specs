@@ -4,7 +4,7 @@
 **Audited commit:** `4cb4318b4ee599ea253581416d1c3147efb26f85` ([tag 6.0.0](https://github.com/PostHog/posthog-flutter/releases/tag/6.0.0), [commit](https://github.com/PostHog/posthog-flutter/commit/4cb4318b4ee599ea253581416d1c3147efb26f85)), the released posthog_flutter 6.0.0 — re-audited on 2026-11-24 (see [6.0.0 re-audit](#600-re-audit-2026-11-24)); first audited on 2026-11-10 at `82123e6` ([PostHog/posthog-flutter#637](https://github.com/PostHog/posthog-flutter/pull/637) head)
 **Native SDKs:** released posthog-ios `4.0.5` (`c8fcc2c06`) and posthog-android `4.0.3` (`android-v4.0.3`, `1577cfa5`), the versions the 6.0.0 pins resolve to (`darwin/posthog_flutter/Package.swift:17` `"4.0.3" ..< "5.0.0"`; `android/build.gradle:75` `strictly '[4.0.2,5.0.0)'`)
 **Audited against sdk-specs commit:** `44fe27a` (`main`; #146 merged)
-**Summary:** 20 ✅ · 33 🟡 · 4 ❌ · 13 ➖ · 0 ❓ (70 rows; previous audit 2026-11-10 at `82123e6` scored 23/30/4/12/0 on 69 rows)
+**Summary:** 19 ✅ · 34 🟡 · 4 ❌ · 13 ➖ · 0 ❓ (70 rows; previous audit 2026-11-10 at `82123e6` scored 23/30/4/12/0 on 69 rows)
 
 **Why this run:** posthog_flutter 6.0 ([PostHog/posthog-flutter#637](https://github.com/PostHog/posthog-flutter/pull/637))
 adopts posthog-ios 4.0 and posthog-android 4.0 (`Package.swift` pins `"4.0.0" ..< "5.0.0"`,
@@ -188,7 +188,7 @@ Emails ➖ (all server-only).
 | 50 | Screen | ✅ | [n27] |
 | 51 | Session Manager | ✅ | |
 | 52 | Session Replay Debug Properties | 🟡 | [n28] |
-| 53 | Session Replay Ingestion Controls | ✅ | |
+| 53 | Session Replay Ingestion Controls | 🟡 | was ✅; the pinned native SDKs (posthog-ios 4.0.5, posthog-android 4.0.3) report the V1 linked flag but predate the report-order fix ([posthog-ios#1140](https://github.com/PostHog/posthog-ios/pull/1140), [posthog-android#1013](https://github.com/PostHog/posthog-android/pull/1013), both 4.2.3); the flag-leg report is in progress (change `report-replay-linked-flag-as-called`) |
 | 54 | Session Replay Privacy | 🟡 | [n29] |
 | 55 | Set Group Properties For Flags | ✅ | |
 | 56 | Set Person Properties | ✅ | [n30] |

@@ -51,3 +51,4 @@
 - [x] 6.19 Fourth review, acceptance: drop the step that attributes the report to a layer and "by either layer", and reuse the existing two-event step
 - [x] 6.20 Fourth review, own report as a trigger: state that the SDK's own `$feature_flag_called` report satisfies an event trigger or event leg that names it; add a scenario for an `any` group with a `false` flag leg
 - [x] 6.21 Fifth review: merge main after #274 (iOS score 43/15/1/11), add a V1 scenario for the own report satisfying an event trigger, and state the React Native plugin native pins in the hybrid rule
+- [x] 6.22 Sixth review: drop the rule that the SDK's own `$feature_flag_called` report satisfies an event trigger or event leg (6.20, 6.21), with its scenarios, from this change; it can be proposed in its own change

@@ -303,13 +303,11 @@ This requirement applies to all replay-capable SDKs.
 
 ### Requirement: Event-trigger gating
 
-The SDK SHALL activate replay for the current session the first time the client captures an analytics event whose name matches any configured trigger, when the remote `sessionRecording` config specifies `eventTriggers` (a list of event names). Event triggers SHALL be matched against events captured on the client — those emitted through the SDK's capture API or by autocapture — by event name, as each event passes through the SDK's capture pipeline; they are not evaluated server-side. Because matching happens within the capture pipeline, it observes the event **after** the before-send hook stage (see the before-send hook spec): an event that before-send drops SHALL NOT activate a trigger. The SDK's own `$feature_flag_called` report of a replay flag (see "Linked feature flag gating") is a client-captured event too, so it SHALL satisfy an event trigger that names `$feature_flag_called`. Activation SHALL persist for the remainder of that session and SHALL NOT carry over to a new session — a new session requires a fresh matching event. While event triggers are configured and the current session has not been activated (and no other control would independently activate it), the SDK SHALL NOT be actively recording.
+The SDK SHALL activate replay for the current session the first time the client captures an analytics event whose name matches any configured trigger, when the remote `sessionRecording` config specifies `eventTriggers` (a list of event names). Event triggers SHALL be matched against events captured on the client — those emitted through the SDK's capture API or by autocapture — by event name, as each event passes through the SDK's capture pipeline; they are not evaluated server-side. Because matching happens within the capture pipeline, it observes the event **after** the before-send hook stage (see the before-send hook spec): an event that before-send drops SHALL NOT activate a trigger. Activation SHALL persist for the remainder of that session and SHALL NOT carry over to a new session — a new session requires a fresh matching event. While event triggers are configured and the current session has not been activated (and no other control would independently activate it), the SDK SHALL NOT be actively recording.
 
 SDKs MAY buffer pre-activation activity and flush it retroactively when a trigger fires (web), or begin capture only at activation (mobile); both are allowed variations.
 
 This requirement applies to all replay-capable SDKs.
-
-Reference for the own-report rule: decision-based, no merged test covers it. Merged code passes the report to the trigger matcher like any other captured event: posthog-js `origin/main` `1047cd7a18` captures it through the client (`packages/browser-common/src/feature-flags.ts:1905`), emits `eventCaptured` for every capture (`packages/browser/src/posthog-core.ts:2262`), and the recorder matches by name (`packages/browser-common/src/replay/recording-strategies.ts:251-253`, `:481`); posthog-ios `origin/main` `08ba80f8e6` invokes `onEventCaptured` for each queued event (`PostHog/PostHogSDK.swift:2907`), which replay forwards to V1 and group matching (`PostHog/Replay/PostHogReplayIntegration.swift:240-243`); posthog-android `origin/main` `1e5456b1e3` forwards each queued event to the replay handler (`posthog/src/main/java/com/posthog/PostHog.kt:1538-1540`).
 
 #### Scenario: Matching event activates recording
 - **GIVEN** session replay is enabled
@@ -344,15 +342,6 @@ Reference for the own-report rule: decision-based, no merged test covers it. Mer
 - **AND** a before-send hook drops events named "$pageview"
 - **WHEN** the client captures an event named "$pageview"
 - **THEN** session recording should not be active
-
-#### Scenario: The SDK's own flag-called report satisfies an event trigger
-- **GIVEN** session replay is enabled
-- **AND** the remote config links recording to boolean flag "replay-flag"
-- **AND** the remote config configures event trigger "$feature_flag_called"
-- **AND** no feature flags are cached or bootstrapped
-- **WHEN** a flags response arrives in which feature flag "replay-flag" is enabled for the user
-- **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
-- **AND** session recording should be active
 
 ### Requirement: URL-trigger gating
 

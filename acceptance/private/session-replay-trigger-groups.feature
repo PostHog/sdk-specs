@@ -62,16 +62,6 @@ Feature: Session Replay Trigger Groups
     When the client captures an event named "purchase" with property "amount" set to 50
     Then session recording should be active
 
-  # The flags-response step is new and not yet bound by any adapter: see the note in
-  # session-replay-ingestion-controls.feature.
-  Scenario: The SDK's own flag-called report satisfies an event leg
-    Given the SDK is initialized with token "test-token" and session replay enabled
-    And the remote config sets the trigger configuration version to 2
-    And the remote config configures a trigger group with match type "any", event condition "$feature_flag_called", boolean flag condition "replay-flag", and a sample rate of 1.0
-    When a flags response arrives in which feature flag "replay-flag" is evaluated as false for the user
-    Then a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "false"
-    And session recording should be active
-
   # Match type within a group
 
   Scenario: A group with match type all needs every configured leg

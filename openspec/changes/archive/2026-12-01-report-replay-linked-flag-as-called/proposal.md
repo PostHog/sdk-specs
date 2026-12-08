@@ -35,7 +35,6 @@ A project that gates session replay behind a feature flag expects the usage data
   - The posthog-ios gap for a failed flag that keeps its cached value is recorded.
   - Compliance history and citations are fixed, and the posthog-kmp n36 note is updated.
   - The hybrid acceptance steps are black-box: no step attributes an event to a layer, and the two-event step reuses the existing step.
-  - The SDK's own `$feature_flag_called` report is a client-captured event, so it satisfies a V1 event trigger and a V2 event leg that name `$feature_flag_called` ("Event-trigger gating", "Event leg"). An `any` group with such an event leg and a `false` flag leg records. Decision-based: merged code in posthog-js, posthog-ios and posthog-android passes the report to the matcher, and no merged test covers it.
 - **V2, "Flag leg" (session-replay-trigger-groups).** The "SHALL NOT capture `$feature_flag_called`" sentence is reversed. The SDK SHALL report each flag that a group's flag leg names, by the V1 rules, which the requirement refers to instead of restating them.
   - One report per flag, not one per group. Events cannot show this, because the tracker dedupe collapses a repeated report of one value, so no scenario covers it.
   - A `{ flag, variant }` leg whose flag has a boolean value is reported with that value: the mobile V1 exception does not apply.

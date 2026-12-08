@@ -442,12 +442,6 @@ the leg is satisfied when any one of them matches. Events are observed as they p
 capture pipeline, after the before-send hook, exactly as the V1 event trigger in
 `session-replay-ingestion-controls` observes them.
 
-The SDK's own `$feature_flag_called` report of a flag leg's flag (see "Flag leg") is a
-client-captured event too, so it SHALL satisfy an event leg that names `$feature_flag_called`. For
-example, a group with match type `any`, an event leg on `$feature_flag_called`, and a flag leg whose
-flag is `false` activates: the flag leg fails, but the report of the `false` value satisfies the
-event leg.
-
 This requirement applies to all replay-capable SDKs.
 
 Reference: posthog-js `origin/main` `480395c443`
@@ -462,8 +456,6 @@ multiple same-name event entries as a disjunction of property filters"), `:9402`
 activate when all same-name event clauses fail");
 `packages/browser/src/__tests__/extensions/replay/triggerGroups.test.ts:356-410` (`describe('Event
 trigger property evaluation')`).
-
-The own-report rule is decision-based; no merged test covers it. Merged code passes the report to the trigger matcher like any other captured event: posthog-js `origin/main` `1047cd7a18` captures it through the client (`packages/browser-common/src/feature-flags.ts:1905`), emits `eventCaptured` for every capture (`packages/browser/src/posthog-core.ts:2262`), and the recorder matches by name (`packages/browser-common/src/replay/recording-strategies.ts:251-253`, `:481`); posthog-ios `origin/main` `08ba80f8e6` invokes `onEventCaptured` for each queued event (`PostHog/PostHogSDK.swift:2907`), which replay forwards to V1 and group matching (`PostHog/Replay/PostHogReplayIntegration.swift:240-243`); posthog-android `origin/main` `1e5456b1e3` forwards each queued event to the replay handler (`posthog/src/main/java/com/posthog/PostHog.kt:1538-1540`).
 
 #### Scenario: An event leg activates its group
 - **GIVEN** session replay is enabled
@@ -486,14 +478,6 @@ The own-report rule is decision-based; no merged test covers it. Merged code pas
 - **AND** the current person has property "plan" set to "vip"
 - **WHEN** the client captures an event named "purchase" with property "amount" set to 50
 - **THEN** session recording should be active
-
-#### Scenario: The SDK's own flag-called report satisfies an event leg
-- **GIVEN** session replay is enabled
-- **AND** the remote config sets the trigger configuration version to 2
-- **AND** the remote config configures a trigger group with match type "any", event condition "$feature_flag_called", boolean flag condition "replay-flag", and a sample rate of 1.0
-- **WHEN** a flags response arrives in which feature flag "replay-flag" is evaluated as false for the user
-- **THEN** a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "false"
-- **AND** session recording should be active
 
 ### Requirement: URL leg (URL-capable SDKs)
 

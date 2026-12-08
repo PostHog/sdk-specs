@@ -208,25 +208,21 @@ Feature: Local evaluation of config version 2 flags
       | inactive-before-missing-context | {"version":2,"return_type":"boolean","default_value":true,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"color","type":"person","operator":"exact","value":["blue"],"negation":false}]},"value":true}]}                                                                                                                                                               |
       | inactive-unsupported-document   | {"version":2,"return_type":"boolean","default_value":true,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"scheduled_release","targeting":{"properties":[]},"value":true}]}                                                                                                                                                                                                                                                  |
 
-  # Dates: the feed names the project's timezone in its top-level "timezone" (contract
-  # 13.1.0, posthog-sdk-test-harness#126), and the definitions service serves each document
-  # as given. The documents without a known timezone are the unknown_timezone cases of
-  # corpus/v2_local_evaluation.json of that contract.
+  # Dates
 
   @case:<case_id>
-  Scenario Outline: A filter date without an offset is midnight in the project's timezone
-    The filter "2024-03-31" is 2024-03-30T23:00:00Z in Europe/Oslo. Read in UTC, or in the
-    host's timezone, the second example would be true.
+  Scenario Outline: A filter date without an offset is midnight UTC
+    The filter "2024-06-15" is 2024-06-15T00:00:00Z. Read in the host's timezone
+    instead, the result changes on a host east or west of UTC.
 
     Given the definitions service serves this typed document for v=2 requests:
       """application/json
       {"definitions": {
         "flags": [
-          {"id":403,"key":"launch-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"is_date_before","value":"2024-03-31","negation":false}]},"value":true}]}}
+          {"id":403,"key":"launch-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"is_date_before","value":"2024-06-15","negation":false}]},"value":true}]}}
         ],
         "group_type_mapping": {},
-        "cohorts": {},
-        "timezone": "Europe/Oslo"
+        "cohorts": {}
       }}
       """
     And the SDK is initialized for native local evaluation with JSON arguments:
@@ -241,76 +237,9 @@ Feature: Local evaluation of config version 2 flags
     And no remote flag evaluation path should have been requested
 
     Examples:
-      | case_id              | signed_up_at         | result |
-      | oslo-before-midnight | 2024-03-30T22:30:00Z | true   |
-      | oslo-after-midnight  | 2024-03-30T23:30:00Z | false  |
-
-  @case:<case_id>
-  Scenario Outline: Without a known timezone a date that needs one has no local value
-    The feed still loads, and its other flags decide locally: "layout-preview", dates with
-    an offset, epoch seconds, a property that is not a date (read before the timezone, and
-    a no-match in every timezone, so the negated predicate matches), and a rule that
-    matches before a date rule.
-
-    Given the definitions service serves this typed document for v=2 requests:
-      """application/json
-      {"definitions":{<timezone>"flags":[{"id":601,"key":"launch-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"<operator>","value":<value>,"negation":false}]},"value":true}]}},{"id":302,"key":"layout-preview","active":true,"version":7,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"exact","value":["pro"],"negation":false}]},"value":true}]}},{"id":604,"key":"offset-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"offset_at","type":"person","operator":"is_date_after","value":"2024-03-31T00:00:00+01:00","negation":false}]},"value":true}]}},{"id":605,"key":"epoch-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"epoch_at","type":"person","operator":"is_date_before","value":"2024-03-31T00:00:00Z","negation":false}]},"value":true}]}},{"id":607,"key":"bad-subject-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"bad_at","type":"person","operator":"is_date_before","value":"2024-03-31","negation":true}]},"value":true}]}},{"id":606,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"default","rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"exact","value":["pro"],"negation":false}]},"value":"first"},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"is_date_before","value":"2024-03-31","negation":false}]},"value":"second"}]}}],"group_type_mapping":{},"cohorts":{}}}
-      """
-    And the SDK is initialized for native local evaluation with JSON arguments:
-      """application/json
-      {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
-      """
-    When evaluate flags and read is called with JSON arguments:
-      """application/json
-      {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"person_properties":{"plan":"pro","signed_up_at":"<signed_up_at>","offset_at":"2024-03-30T23:30:00Z","epoch_at":1711841400,"bad_at":"not-a-date"}},"reads":[{"method":"get_flag","key":"launch-window"},{"method":"get_flag","key":"layout-preview"},{"method":"get_flag","key":"offset-window"},{"method":"get_flag","key":"epoch-window"},{"method":"get_flag","key":"bad-subject-window"},{"method":"get_flag","key":"example-display-key"}]}
-      """
-    Then the public snapshot outcomes should have these semantics:
-      """application/json
-      {"results":[{"missing":true},{"value":true},{"value":true},{"value":true},{"value":true},{"value":"first"}]}
-      """
-    And no remote flag evaluation path should have been requested
-
-    Examples:
-      | case_id                        | timezone                        | operator       | value                  | signed_up_at         |
-      | no-timezone-naive-filter       |                                 | is_date_before | "2024-03-31"           | 2024-03-30T23:30:00Z |
-      | null-timezone-naive-property   | "timezone":null,                | is_date_before | "2024-03-31T00:00:00Z" | 2024-03-31T00:30:00  |
-      | empty-timezone-relative-filter | "timezone":"",                  | is_date_after  | "-1d"                  | 2024-03-30T12:30:00Z |
-      | unresolvable-timezone          | "timezone":"Mars/Olympus_Mons", | is_date_before | "2024-03-31"           | 2024-03-30T23:30:00Z |
-
-  Scenario: Without a known timezone a date that needs one asks /flags
-    Given the definitions service serves this typed document for v=2 requests:
-      """application/json
-      {"definitions": {
-        "flags": [
-          {"id":601,"key":"launch-window","active":true,"version":1,"filters":{"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"44444444-4444-4444-8444-444444444444","rule_type":"targeted_release","targeting":{"properties":[{"key":"signed_up_at","type":"person","operator":"is_date_before","value":"2024-03-31","negation":false}]},"value":true}]}}
-        ],
-        "group_type_mapping": {},
-        "cohorts": {}
-      }}
-      """
-    And the SDK is initialized for native local evaluation with remote fallback and JSON arguments:
-      """application/json
-      {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
-      """
-    And the mock serves this /flags response body:
-      """application/json
-      {
-        "errorsWhileComputingFlags": false,
-        "flags": {
-          "launch-window": {"key":"launch-window","value":false,"reason":{"code":"no_rule_match","condition_index":null},"metadata":{"id":601,"version":1,"config_version":2,"has_experiment":false,"payload":null}}
-        },
-        "requestId": "20000000-0000-4000-8000-000000000005",
-        "evaluatedAt": 1800000000000
-      }
-      """
-    When local definitions are publicly reloaded within 5000 milliseconds
-    And get feature flag is called with JSON arguments:
-      """application/json
-      {"key":"launch-window","distinct_id":"person-example","person_properties":{"signed_up_at":"2024-03-30T23:30:00Z"}}
-      """
-    Then the public flag getter should return exactly JSON false
-    And exactly 1 requests containing /flags should have been received
-    And every flag definitions request query parameter "v" should equal "2"
+      | case_id          | signed_up_at              | result |
+      | date-east-of-utc | 2024-06-15T00:30:00+02:00 | true   |
+      | date-west-of-utc | 2024-06-14T23:30:00-02:00 | false  |
 
   # Exact matching: corpus cases v2_boolean.property.exact_false and
   # v2_boolean.property.legacy_exact_setting

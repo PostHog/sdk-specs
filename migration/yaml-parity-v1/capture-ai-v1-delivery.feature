@@ -1,6 +1,6 @@
 @public @acceptance @capture-ai @api_capture_ai_v1 @requires:capture_ai_v1
 Feature: AI capture v1 delivery
-  Misroute reporting, lane isolation, the per-event ceiling and byte batching on the capture v1 AI lane.
+  Misroute reporting, lane isolation, the per-event cap and byte batching on the capture v1 AI lane.
   Cases tagged capture_ai_v1_delivery wait for harness bindings (drop reports, log read-back and generated payloads on the v2 runner); no adapter declares that capability until they land.
 
   Background:
@@ -36,14 +36,14 @@ Feature: AI capture v1 delivery
     Then the AI batch endpoint should have received "$ai_generation"
 
   @sdk:server @requires:capture_ai_v1_delivery
-  Scenario: An event at the ceiling is sent and one over it is dropped with a content-free log
+  Scenario: An event at the starting cap is sent and one over it is dropped with a content-free log
     Given the SDK is initialized with token "phc_test_key" and flush threshold 2
-    When capture_ai is called with event "$ai_generation" named "at-ceiling" whose properties serialize to exactly 8388608 bytes
-    And capture_ai is called with event "$ai_generation" named "over-ceiling" whose properties serialize to 9437184 bytes, none of them content properties, and contain the marker "SECRET-MARKER"
+    When capture_ai is called with event "$ai_generation" named "at-cap" whose properties serialize to exactly 12000000 bytes
+    And capture_ai is called with event "$ai_generation" named "over-cap" whose properties serialize to 13000000 bytes, none of them content properties, and contain the marker "SECRET-MARKER"
     And pending captures are flushed
     Then the AI batch endpoint should receive exactly 1 event
-    And the received event should be "at-ceiling"
-    And the SDK should report "over-ceiling" as dropped or log its event name and byte size
+    And the received event should be "at-cap"
+    And the SDK should report "over-cap" as dropped or log its event name and byte size
     And the log output should not contain "SECRET-MARKER"
 
   @requires:capture_ai_v1_delivery

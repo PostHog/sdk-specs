@@ -17,7 +17,8 @@ a framework rejects the request or hides its `_meta` before the SDK runs, the SD
 property and SHALL NOT parse the transport's raw body to find it. It SHALL NOT take the value from an
 `initialize` request's `params.capabilities`, a session token, an earlier request, or state kept on the
 server instance: an event carries only what its own request's `_meta` declared, and that holds for
-`$mcp_initialize` too.
+`$mcp_initialize` too. Where the SDK cannot observe a legacy `initialize` and builds `$mcp_initialize`
+from another request of that session, that request is the event's own.
 
 The value SHALL be an array of tokens built from the object's keys, never from its values:
 
@@ -31,8 +32,10 @@ The value SHALL be an array of tokens built from the object's keys, never from i
 5. A token longer than 128 Unicode code points is left out. The remaining tokens are sorted by Unicode
    code point without duplicates, and only the first 32 are sent.
 
-An object that yields no token gives `[]`, which says the client declared no optional capability. An
-absent property says the request did not declare its capabilities this way, and SHALL NOT be read as
+An object that yields no token gives `[]`, which says this request declared no optional capability:
+the revision has a client declare the capabilities relevant to each request, so the value describes
+the request and not everything the client supports. An absent property says the request did not
+declare its capabilities this way, and SHALL NOT be read as
 "unsupported". The property does not depend on the parameter capture option. The passes of "Payload
 privacy" do not apply to the tokens: they are key names, sent as the client wrote them, so that every
 SDK sends the same array. Under "Event size bounds" the property is optional and is dropped whole,

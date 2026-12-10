@@ -34,6 +34,6 @@ _None._
 
 One property is added and no event changes. It is absent for a request that does not carry the key,
 which in practice includes every request of an earlier revision: capabilities a client declared in an `initialize`
-handshake are not read, and a later change can add them without changing what this one sends. Manual
+handshake are not read, and a later change may revisit that. Manual
 capture methods for `tools/list` and the other optional events gain a `_meta` input where they lack
 one. Tasks 4.1 to 4.6 list the follow-ups.

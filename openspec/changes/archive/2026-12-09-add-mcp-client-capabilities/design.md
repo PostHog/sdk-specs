@@ -22,7 +22,7 @@ person can filter on in an insight and a rule two SDKs implement identically.
   unsupported, in the one filter the feature exists for.
 - **The request only.** The revision forbids inferring capabilities from earlier requests, and a
   value remembered on a shared server instance can land on another client's event. A handshake's
-  capabilities are a separate source with separate rules, left to a later change.
+  capabilities are a separate source with separate rules, which a later change may revisit.
 - **No protocol revision check.** The key is in the reserved `io.modelcontextprotocol/` namespace, so
   a client that sends it is declaring capabilities. A manual-capture caller may not pass the revision
   at all, and an equality check would break at the next revision.

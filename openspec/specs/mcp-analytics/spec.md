@@ -123,7 +123,7 @@ means set whenever the SDK can determine the value. Events: "call" is `$mcp_tool
 | `$mcp_parameters`, `$mcp_response` | call, listings; `$mcp_parameters` also on `$mcp_input_required` | JSON; string values at most 32,768 characters, keys at most 256, arrays and objects at most 100 entries, nesting at most 10 levels | per Configuration |
 | `$mcp_session_id` | any | equal to `$session_id` | may |
 | `$mcp_client_name`, `$mcp_client_version`, `$mcp_protocol_version`, `$mcp_server_name`, `$mcp_server_version`, `$mcp_client_user_agent`, `$mcp_vendor_client` | all | string, at most 256 characters | known |
-| `$mcp_client_capabilities` | all | JSON array of at most 32 strings, each at most 128 Unicode code points (a longer one is left out), sorted by Unicode code point; `[]` when the client declared none | when the request's `_meta` declares capabilities |
+| `$mcp_client_capabilities` | all | JSON array of at most 32 strings, each at most 128 Unicode code points (a longer one is left out), sorted by Unicode code point; `[]` when the request declared none | when the request's `_meta` declares capabilities |
 | `$mcp_listed_tool_names` | `$mcp_tools_list` | JSON array of strings | required on that event |
 | `$mcp_input_request_methods` | `$mcp_input_required` | JSON array of the `method` of each `inputRequests` value, sorted by key, duplicates kept, at most 100 entries; `[]` when the round has only `requestState` | required on that event |
 | `$mcp_input_requests` | `$mcp_input_required` | JSON object: the round's `inputRequests` under their keys, sorted by key, at most 100 entries; an elicitation without `_meta`, `params.task`, or the `default` keywords of `params.requestedSchema`, and only the `method` of any other request; keys and each `method` at most 256 characters; each `params.message` sanitized as free text, at most 2,048 characters; other limits as `$mcp_parameters`; `{}` when the round has only `requestState` | required on that event |
@@ -766,7 +766,8 @@ a framework rejects the request or hides its `_meta` before the SDK runs, the SD
 property and SHALL NOT parse the transport's raw body to find it. It SHALL NOT take the value from an
 `initialize` request's `params.capabilities`, a session token, an earlier request, or state kept on the
 server instance: an event carries only what its own request's `_meta` declared, and that holds for
-`$mcp_initialize` too.
+`$mcp_initialize` too. Where the SDK cannot observe a legacy `initialize` and builds `$mcp_initialize`
+from another request of that session, that request is the event's own.
 
 The value SHALL be an array of tokens built from the object's keys, never from its values:
 
@@ -780,8 +781,10 @@ The value SHALL be an array of tokens built from the object's keys, never from i
 5. A token longer than 128 Unicode code points is left out. The remaining tokens are sorted by Unicode
    code point without duplicates, and only the first 32 are sent.
 
-An object that yields no token gives `[]`, which says the client declared no optional capability. An
-absent property says the request did not declare its capabilities this way, and SHALL NOT be read as
+An object that yields no token gives `[]`, which says this request declared no optional capability:
+the revision has a client declare the capabilities relevant to each request, so the value describes
+the request and not everything the client supports. An absent property says the request did not
+declare its capabilities this way, and SHALL NOT be read as
 "unsupported". The property does not depend on the parameter capture option. The passes of "Payload
 privacy" do not apply to the tokens: they are key names, sent as the client wrote them, so that every
 SDK sends the same array. Under "Event size bounds" the property is optional and is dropped whole,

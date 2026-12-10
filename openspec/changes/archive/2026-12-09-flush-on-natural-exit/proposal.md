@@ -15,18 +15,18 @@ return `client_closed`, and left later captures unsent. The design it landed on 
 sends still in flight at the deadline, keeps the client registered and working, installs nothing
 in the edge build, and unregisters on explicit `shutdown()`.
 
-| SDK | Hook | What it does | Where (origin/main) |
-|---|---|---|---|
-| posthog-node | `beforeExit` (PostHog/posthog-js#6125) | Flushes every live client against one shared 5s deadline, cancels in-flight sends, no teardown | `packages/node/src/flush-on-exit.node.ts` (PR, not yet merged) |
-| posthog-python | `atexit` | Flushes lanes, spans and metrics against one shared 1s deadline, then pauses consumers without joining in-flight requests | `posthog/client.py:211, 1798, 4306-4336` |
-| posthog-dotnet | `AppDomain.ProcessExit` | `FlushAsync` with a 5s wait per client | `src/PostHog/PostHogClient.cs:168, 643, 704-720` |
-| posthog-php | `__destruct` | `shutdown()` | `lib/Client.php:465` |
-| posthog-rails | `at_exit` | `shutdown` | `posthog-rails/lib/posthog/rails/railtie.rb:97-104` |
-| posthog-rs | `Drop` | `close_lanes_blocking()`, bounded by `shutdown_timeout_ms` | `src/client/blocking.rs:1234`, `src/client/async_client.rs:1464` |
-| posthog-elixir | supervisor shutdown | The sender traps exits and sends its batch in `terminate/2` | `lib/posthog/sender.ex:72, 138` |
-| posthog-ruby (plain) | none | Events queued at exit are lost | — |
-| posthog-java | none | `// TODO handle interrupts? (via addShutdownHook)` | `posthog/src/main/java/com/posthog/java/PostHog.java:83` |
-| posthog-go | none | The runtime has no exit hook; apps `defer client.Close()` | — |
+| SDK | Hook | What it does |
+|---|---|---|
+| posthog-node | `beforeExit` (PostHog/posthog-js#6125) | Flushes every live client against one shared 5s deadline, cancels in-flight sends, no teardown |
+| posthog-python | `atexit` | Flushes lanes, spans and metrics against one shared 1s deadline, then pauses consumers without joining in-flight requests |
+| posthog-dotnet | `AppDomain.ProcessExit` | `FlushAsync` with a 5s wait per client |
+| posthog-php | `__destruct` | `shutdown()` |
+| posthog-rails | `at_exit` | `shutdown` |
+| posthog-rs | `Drop` | `close_lanes_blocking()`, bounded by `shutdown_timeout_ms` |
+| posthog-elixir | supervisor shutdown | The sender traps exits and sends its batch in `terminate/2` |
+| posthog-ruby (plain) | none | Events queued at exit are lost |
+| posthog-server (Java, in posthog-android) | none | Queue threads are daemons, so events queued at JVM exit are lost |
+| posthog-go | none | The runtime has no exit hook; apps `defer client.Close()` |
 
 ## What Changes
 
@@ -58,7 +58,7 @@ _None._
 Descriptive for posthog-node (with #6125), posthog-python, and the SDKs whose hook only fires as
 the client is destroyed (PHP, Rust, Rails, Elixir). posthog-dotnet gives each client its own 5s
 wait, so many clients add up; that is allowed by the SHOULD on a shared deadline. Plain
-posthog-ruby, posthog-java and posthog-go have no exit flush; Java could use
+posthog-ruby, the Java posthog-server and posthog-go have no exit flush; Java could use
 `Runtime.addShutdownHook`, plain Ruby `at_exit`, and Go has no hook, so `Close()` stays the only
 path there.
 

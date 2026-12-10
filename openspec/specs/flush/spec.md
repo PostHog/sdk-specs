@@ -87,7 +87,7 @@ flush(): void | Promise<void>
 - **Rails:** `at_exit` runs `shutdown` (`posthog-rails/lib/posthog/rails/railtie.rb`)
 - **Rust:** `Drop` drains the lanes, bounded by `shutdown_timeout_ms` (`src/client/blocking.rs`, `src/client/async_client.rs`)
 - **Elixir:** the sender traps exits and sends its batch in `terminate/2` on supervisor shutdown (`lib/posthog/sender.ex`)
-- **Gaps:** plain Ruby (no `at_exit`), Java (no shutdown hook), Go (the runtime has no exit hook; apps `defer client.Close()`)
+- **Gaps:** plain Ruby (no `at_exit`), Java `posthog-server` (no shutdown hook; its queue threads are daemons), Go (the runtime has no exit hook; apps `defer client.Close()`)
 
 ## Error handling
 

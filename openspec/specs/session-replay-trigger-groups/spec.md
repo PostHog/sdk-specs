@@ -696,8 +696,8 @@ The SDK SHALL NOT send `$feature_flag_called` when it evaluates a group's flag l
 and whatever the SDK's switch for flag-called events says, by every rule of "Linked feature flag
 gating" in `session-replay-ingestion-controls`: the read sends no event, does not mark the dedupe of
 `feature-flag-called-tracker`, and leaves no marker. This holds for a `{ flag, variant }` leg whose
-flag has a boolean value, for two groups that name two flags, for a flag leg evaluated on posthog-ios
-and posthog-android while the app has replay off locally, and for the V1 `linkedFlag` that trigger
+flag has a boolean value, for two groups that name two flags, for any read of a flag-leg flag that
+posthog-ios or posthog-android makes while the app has replay off locally, and for the V1 `linkedFlag` that trigger
 groups ignore. The application's own read of the same flag SHALL still send its event.
 
 This requirement applies to all replay-capable SDKs.

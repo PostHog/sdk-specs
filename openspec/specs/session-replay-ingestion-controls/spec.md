@@ -104,7 +104,7 @@ Local replay configuration (e.g. browser `session_recording`, native `sessionRep
 
 ### Requirement: Replay enablement gate
 
-The SDK SHALL capture session replay only when replay is enabled **both** locally (the SDK's replay configuration) **and** remotely (the `sessionRecording` remote config resolves to active). If either source disables replay, the SDK SHALL NOT record, regardless of any other ingestion control. This gate is a precondition for every other requirement in this capability.
+The SDK SHALL capture session replay only when replay is enabled **both** locally (the SDK's replay configuration) **and** remotely (the `sessionRecording` remote config resolves to active). If either source disables replay, the SDK SHALL NOT record, regardless of any other ingestion control. This gate is a precondition for every other requirement in this capability, except the no-send rule of "Linked feature flag gating", which holds whether or not replay is enabled.
 
 This requirement applies to all replay-capable SDKs.
 

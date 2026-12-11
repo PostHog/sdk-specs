@@ -66,11 +66,12 @@ Feature: Session Replay Ingestion Controls
   # "no event named ... should be enqueued for flag ...", "no feature flags are cached or bootstrapped",
   # "a flags response arrives in which feature flag ... is ...",
   # "the SDK keeps its cached feature flags on a quota-limited flags response",
-  # "feature flag ... is cached as enabled" and "a flags response arrives that is quota-limited for
-  # feature flags". The scenario tagged @keeps_cached_flags_on_quota_limit applies only to SDKs with
-  # that behavior. The application read reuses "get feature flag ... is called" from
-  # private/feature-flag-called-tracker.feature. Not tagged @sdk:client until an adapter runs them
-  # end to end.
+  # "feature flag ... is cached as enabled", "a flags response arrives that is quota-limited for
+  # feature flags" and "the application has not called `startSessionRecording()`". The scenario
+  # tagged @keeps_cached_flags_on_quota_limit applies only to SDKs with that behavior, and the one
+  # tagged @mobile_linked_flag_replay_off applies to posthog-ios and posthog-android only. The application
+  # read reuses "get feature flag ... is called" from private/feature-flag-called-tracker.feature.
+  # Not tagged @sdk:client until an adapter runs them end to end.
 
   Scenario: An enabled linked flag sends no usage event
     Given the SDK is initialized with token "test-token" and session replay enabled
@@ -118,6 +119,16 @@ Feature: Session Replay Ingestion Controls
     When a flags response arrives that is quota-limited for feature flags
     Then session recording should be active
     And no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
+  @mobile_linked_flag_replay_off
+  Scenario: Mobile sends no usage event for the linked flag with replay off locally
+    Given the SDK is initialized with token "test-token" and session replay disabled in local config
+    And feature flag events are enabled
+    And the application has not called `startSessionRecording()`
+    And the remote config links recording to boolean flag "replay-flag"
+    When a flags response arrives in which feature flag "replay-flag" is enabled for the user
+    Then no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    And session recording should not be active
 
   Scenario: The application read of the linked flag still sends a usage event
     Given the SDK is initialized with token "test-token" and session replay enabled

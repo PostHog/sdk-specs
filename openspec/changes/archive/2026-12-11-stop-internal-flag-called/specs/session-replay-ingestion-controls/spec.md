@@ -138,6 +138,15 @@ replay read.
 - **THEN** session recording should be active
 - **AND** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
+#### Scenario: Mobile sends no usage event for the linked flag with replay off locally
+- **GIVEN** session replay is disabled in local config
+- **AND** feature flag events are enabled
+- **AND** the application has not called `startSessionRecording()`
+- **AND** the remote config links recording to boolean flag "replay-flag"
+- **WHEN** a flags response arrives in which feature flag "replay-flag" is enabled for the user
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+- **AND** session recording should not be active
+
 #### Scenario: The application read of the linked flag still sends a usage event
 - **GIVEN** session replay is enabled
 - **AND** feature flag events are enabled

@@ -623,7 +623,7 @@ Reference: posthog-js `origin/main` `90117b1089d96f13183540e1c1f7664a7c6800ba`
 `survey-targeting-` prefix, and `:812` reads the variant with `send_event: false`). The pending
 posthog-js change sends `send_event: false` for every key. Today only the `survey-targeting-` prefix is silent there, and
 every other key still sends the event. An SDK that implements the prefix rule only, such as
-posthog-android (PostHog/posthog-android#181, per `compliance/posthog-android.md`), needs the same change.
+posthog-android (`matchesFeatureFlags` at the SHA recorded in `compliance/posthog-android.md`; the prefix rule came from PostHog/sdk-specs#181), needs the same change.
 
 Covering tests: posthog-js `packages/browser-common/tests/surveys-integration.spec.ts:975`
 (a regular key), `:1014` (a key without the prefix) and `:1021` (a key with the prefix inside it), each

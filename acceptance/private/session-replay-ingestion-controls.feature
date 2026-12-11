@@ -109,7 +109,8 @@ Feature: Session Replay Ingestion Controls
     And the remote config links recording to boolean flag "replay-flag"
     And feature flag "replay-flag" is enabled for the user
     When the SDK resolves whether to record the current session
-    And get feature flag "replay-flag" is called
+    Then no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    When get feature flag "replay-flag" is called
     Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
     And a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
 

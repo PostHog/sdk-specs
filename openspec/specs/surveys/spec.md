@@ -698,7 +698,8 @@ flips these three to `send_event: false`. The `survey-targeting-` prefix tests i
   | beta-program | true  |
 - **AND** cached surveys include an active survey "survey-1" gated by the linked flag "beta-program"
 - **WHEN** survey eligibility is evaluated
-- **AND** get feature flag "beta-program" is called
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-program"
+- **WHEN** get feature flag "beta-program" is called
 - **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "beta-program"
 
 #### Scenario: Globally disabled flag events stay disabled for the application read

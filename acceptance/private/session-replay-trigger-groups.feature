@@ -266,7 +266,8 @@ Feature: Session Replay Trigger Groups
     And the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
     And feature flag "replay-flag" is enabled for the user
     When the SDK resolves whether to record the current session
-    And get feature flag "replay-flag" is called
+    Then no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    When get feature flag "replay-flag" is called
     Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
   # Session rotation

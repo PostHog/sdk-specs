@@ -246,7 +246,8 @@ replay read.
 - **AND** the remote config links recording to boolean flag "replay-flag"
 - **AND** feature flag "replay-flag" is enabled for the user
 - **WHEN** the SDK resolves whether to record the current session
-- **AND** get feature flag "replay-flag" is called
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+- **WHEN** get feature flag "replay-flag" is called
 - **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 - **AND** a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
 

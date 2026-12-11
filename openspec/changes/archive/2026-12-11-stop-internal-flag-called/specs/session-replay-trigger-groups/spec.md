@@ -138,7 +138,8 @@ matches the variant or a boolean true").
 - **AND** the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
 - **AND** feature flag "replay-flag" is enabled for the user
 - **WHEN** the SDK resolves whether to record the current session
-- **AND** get feature flag "replay-flag" is called
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+- **WHEN** get feature flag "replay-flag" is called
 - **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
 ### Requirement: No group evaluation before replay is enabled or started

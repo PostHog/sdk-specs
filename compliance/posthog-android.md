@@ -794,9 +794,9 @@ re-read at 4.0.3 and still conforms, but their line numbers were not re-pointed.
   - **What fails:** only a rename. The old `:834`/`:836` references were stale.
 - **Linked flag report reversed (2026-12-11, change `stop-internal-flag-called`):** reading the V1 linked
   flag or a V2 flag leg SHALL NOT send `$feature_flag_called`, on every layer. This reverses change
-  `report-replay-linked-flag-as-called` (2026-12-01). 4.0.3 reports the V1 linked flag (since
-  [#1013](https://github.com/PostHog/posthog-android/pull/1013), 4.2.3, after the `/flags` load is
-  committed), so it does not conform. [PostHog/posthog-android](https://github.com/PostHog/posthog-android) branch `fix/stop-internal-flag-called` at `ac6825f63` removes the V1
+  `report-replay-linked-flag-as-called` (2026-12-01). 4.0.3 reports the V1 linked flag (and since
+  [#1013](https://github.com/PostHog/posthog-android/pull/1013), 4.2.3, the report runs after the `/flags`
+  load is committed), so it does not conform. [PostHog/posthog-android](https://github.com/PostHog/posthog-android) branch `fix/stop-internal-flag-called` at `ac6825f63` removes the V1
   report and the flag-leg report (draft PR pending). With no native report, the React Native skip of
   [#1028](https://github.com/PostHog/posthog-android/pull/1028) (draft) is no longer needed.
 - **Backwards compatibility:** Backward-compatible — one-line swap to `postHogEvent.event` at both

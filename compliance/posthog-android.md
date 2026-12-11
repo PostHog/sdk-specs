@@ -797,7 +797,7 @@ re-read at 4.0.3 and still conforms, but their line numbers were not re-pointed.
   `report-replay-linked-flag-as-called` (2026-12-01). 4.0.3 reports the V1 linked flag (and since
   [#1013](https://github.com/PostHog/posthog-android/pull/1013), 4.2.3, the report runs after the `/flags`
   load is committed), so it does not conform. [PostHog/posthog-android](https://github.com/PostHog/posthog-android) branch `fix/stop-internal-flag-called` at `ac6825f63` removes the V1
-  report and the flag-leg report (draft PR pending). With no native report, the React Native skip of
+  report and the flag-leg report ([PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061)). With no native report, the React Native skip of
   [#1028](https://github.com/PostHog/posthog-android/pull/1028) (draft) is no longer needed.
 - **Backwards compatibility:** Backward-compatible — one-line swap to `postHogEvent.event` at both
   call sites, no API/wire change.
@@ -917,7 +917,7 @@ re-read at 4.0.3 and still conforms, but their line numbers were not re-pointed.
     Since 2026-12-11 the requirement is **Survey eligibility flag reads emit no usage event**
     (change `stop-internal-flag-called`): every key SHALL be silent, so the configured default for other keys (`:325`)
     no longer conforms. [PostHog/posthog-android](https://github.com/PostHog/posthog-android) branch `fix/stop-internal-flag-called` at `ac6825f63` passes `false` for every key
-    (draft PR pending). Not re-scored here.
+    ([PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061)). Not re-scored here.
   - **Pass, #226** (**The local surveys option defaults to enabled**, `:537`).
     `PostHogConfig.surveys` defaults to `true` (`posthog/src/main/java/com/posthog/PostHogConfig.kt:213`).
     With only the default delegate installed, `canRenderSurveys()` (`:207`) skips matching and event

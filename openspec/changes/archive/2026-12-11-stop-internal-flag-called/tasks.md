@@ -37,4 +37,4 @@
 - [x] 5.1 Run `openspec validate stop-internal-flag-called --strict --no-interactive`
 - [x] 5.2 Run `openspec validate --specs --strict --no-interactive` after the sync
 - [x] 5.3 Archive the change under `openspec/changes/archive/` with `--skip-specs`
-- [ ] 5.4 Link the final posthog-js PR in the proposal reference once it exists, and replace the pending posthog-js lines with the merged SHA
+- [ ] 5.4 Link the final posthog-js PR in the proposal reference once it exists, and replace the pending posthog-js lines with the merged SHA (PR links added: [PostHog/posthog-js#6172](https://github.com/PostHog/posthog-js/pull/6172), [PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203), [PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061); merged SHAs pending)

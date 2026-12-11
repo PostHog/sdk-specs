@@ -24,7 +24,7 @@ Cost, accepted: a flag that is read only by surveys or replay has no usage event
 
 ## Reference mapping
 
-The reference implementation is posthog-js; its change is pending. Current posthog-js `origin/main` `90117b1089d96f13183540e1c1f7664a7c6800ba`, lines that will change:
+The reference implementation is posthog-js; its change is [PostHog/posthog-js#6172](https://github.com/PostHog/posthog-js/pull/6172) (open, not merged). The spec change is [PostHog/sdk-specs#312](https://github.com/PostHog/sdk-specs/pull/312). Current posthog-js `origin/main` `90117b1089d96f13183540e1c1f7664a7c6800ba`, lines that will change:
 
 - `packages/browser-common/src/surveys-renderer.tsx:807-809`: the eligibility read passes `send_event: !flagKey.startsWith(SURVEY_TARGETING_FLAG_PREFIX)`. `:812`: the variant read already passes `send_event: false`.
 - `packages/browser-common/src/replay/trigger-matching.ts:530` calls `_reportFlagCalled`; `:572-588` defines it and reads the flag with `getFeatureFlag(flag)`, which sends the event.
@@ -46,8 +46,8 @@ _None._
 
 ## Impact
 
-- posthog-js (browser and react-native) and `@posthog/browser`: the pending change removes the replay report and silences every survey eligibility read. Until it ships they do not conform. Applications with a survey or replay linked flag stop sending one extra `$feature_flag_called` per flag value.
-- posthog-ios and posthog-android: stop reporting the V1 linked flag, and never ship the flag-leg report that #286 asked for. The survey prefix rule on posthog-android needs the same change.
-- posthog-react-native: the planned JavaScript report is dropped; the native report must stop.
+- posthog-js (browser and react-native) and `@posthog/browser`: [PostHog/posthog-js#6172](https://github.com/PostHog/posthog-js/pull/6172) removes the replay report and silences every survey eligibility read. Until it ships they do not conform. Applications with a survey or replay linked flag stop sending one extra `$feature_flag_called` per flag value.
+- posthog-ios and posthog-android: stop reporting the V1 linked flag ([PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203), [PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061)), and never ship the flag-leg report that #286 asked for. The survey prefix rule on posthog-android needs the same change.
+- posthog-react-native: the JavaScript report that shipped in 5.2.0 ([PostHog/posthog-js#6026](https://github.com/PostHog/posthog-js/pull/6026)) is removed by [PostHog/posthog-js#6172](https://github.com/PostHog/posthog-js/pull/6172); the native report must stop.
 - Wrapper SDKs (posthog-flutter, posthog-kmp) follow the native SDKs they embed.
 - Flag usage in the PostHog app (last called) is blank for a flag that only surveys or replay read.

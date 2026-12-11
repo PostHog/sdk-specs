@@ -57,6 +57,7 @@ stopSessionRecording(): void | Promise<void>
 
 - After the stop call completes, the replay subsystem should stop producing new replay snapshots/telemetry for the current session.
 - Later replay capture in the same process resumes only through the corresponding start API. A remote config or `/config` load does not resume it (see "Remote config does not resume a stopped recording"). A new process starts from the configuration again.
+- A stop does not discard the buffered replay data of an epoch held under the interaction hold: the hold suppresses the stop's final flush, and a start in the same session and window adopts the held data again, still held. See "A held epoch survives an explicit stop and restart in the same session" in `session-replay-ingestion-controls` for the adoption conditions and the cases that discard the data.
 - On a mobile client SDK, a stop call made while the SDK is opted out does not set that explicit stop: `opt-in` decides whether opt-in restarts replay. On the browser, a stop call made while opted out stays in effect through opt-in.
 - This API is narrower than shutdown/opt-out: it stops replay only, not the whole analytics SDK.
 

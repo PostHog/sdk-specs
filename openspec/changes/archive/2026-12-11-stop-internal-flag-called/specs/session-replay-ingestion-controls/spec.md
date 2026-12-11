@@ -138,6 +138,16 @@ replay read.
 - **THEN** session recording should be active
 - **AND** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
+#### Scenario: A quota-limited flags response sends no usage event for the cached linked flag
+- **GIVEN** session replay is enabled
+- **AND** feature flag events are enabled
+- **AND** the SDK keeps its cached feature flags on a quota-limited flags response
+- **AND** the remote config links recording to boolean flag "replay-flag"
+- **AND** feature flag "replay-flag" is cached as enabled
+- **WHEN** a flags response arrives that is quota-limited for feature flags
+- **THEN** session recording should be active
+- **AND** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
 #### Scenario: Mobile sends no usage event for the linked flag with replay off locally
 - **GIVEN** session replay is disabled in local config
 - **AND** feature flag events are enabled

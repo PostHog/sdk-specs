@@ -17,7 +17,7 @@
 
 ## 3. Acceptance features
 
-- [x] 3.1 `acceptance/private/session-replay-ingestion-controls.feature`: replace the "Linked flag reported as called" block with "Linked flag sends no usage event" (enabled, variant, false, flags response, application read) and the four hybrid report scenarios with two no-event scenarios; drop the quota-limited, bootstrap, setting-off, absent-flag and mobile V1 exception scenarios
+- [x] 3.1 `acceptance/private/session-replay-ingestion-controls.feature`: replace the "Linked flag reported as called" block with "Linked flag sends no usage event" (enabled, variant, false, flags response, application read) and the four hybrid report scenarios with two no-event scenarios; keep the quota-limited scenario as a no-send scenario (also added to the spec); drop the bootstrap, setting-off, absent-flag and mobile V1 exception scenarios
 - [x] 3.2 `acceptance/private/session-replay-trigger-groups.feature`: replace "Flag leg reported as called" with no-event scenarios (one group, variant leg with a boolean value, two groups, mobile with replay off, application read); drop the setting-off, no-value, repeated-decision and V1 `linkedFlag` scenarios
 - [x] 3.3 Reuse "get feature flag ... is called" from `acceptance/private/feature-flag-called-tracker.feature` for the application read; notes in both features list the steps no adapter binds yet
 - [x] 3.4 The scenarios stay without `@sdk:client` until an adapter runs them end to end

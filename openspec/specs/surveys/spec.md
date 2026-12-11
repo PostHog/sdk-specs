@@ -638,6 +638,9 @@ flips these three to `send_event: false`. The `survey-targeting-` prefix tests i
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key                     | value |
+  | survey-targeting-abc123 | true  |
 - **AND** cached surveys include an active survey "survey-1" gated by the targeting flag "survey-targeting-abc123"
 - **WHEN** survey eligibility is evaluated
 - **THEN** no event named "$feature_flag_called" should be enqueued for flag "survey-targeting-abc123"
@@ -649,6 +652,9 @@ flips these three to `send_event: false`. The `survey-targeting-` prefix tests i
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key          | value |
+  | beta-program | true  |
 - **AND** cached surveys include an active survey "survey-1" gated by the linked flag "beta-program"
 - **WHEN** survey eligibility is evaluated
 - **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-program"
@@ -660,6 +666,9 @@ flips these three to `send_event: false`. The `survey-targeting-` prefix tests i
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key                            | value |
+  | legacy-survey-targeting-abc123 | true  |
 - **AND** cached surveys include an active survey "survey-1" gated by the linked flag "legacy-survey-targeting-abc123"
 - **WHEN** survey eligibility is evaluated
 - **THEN** no event named "$feature_flag_called" should be enqueued for flag "legacy-survey-targeting-abc123"
@@ -671,9 +680,40 @@ flips these three to `send_event: false`. The `survey-targeting-` prefix tests i
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key          | value |
+  | beta-program | true  |
 - **AND** cached surveys include an active survey "survey-1" whose feature_flag_keys include "beta-program"
 - **WHEN** survey eligibility is evaluated
 - **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-program"
+
+#### Scenario: A targeting flag without the prefix emits no usage event
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key            | value |
+  | beta-targeting | true  |
+- **AND** cached surveys include an active survey "survey-1" gated by the targeting flag "beta-targeting"
+- **WHEN** survey eligibility is evaluated
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-targeting"
+
+#### Scenario: An internal targeting flag read emits no usage event
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key                     | value |
+  | internal-beta-targeting | true  |
+- **AND** cached surveys include an active survey "survey-1" gated by the internal targeting flag "internal-beta-targeting"
+- **WHEN** survey eligibility is evaluated
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "internal-beta-targeting"
 
 #### Scenario: A linked flag variant lookup emits no usage event
 - **GIVEN** a fresh SDK acceptance test harness
@@ -682,6 +722,9 @@ flips these three to `send_event: false`. The `survey-targeting-` prefix tests i
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key          | value |
+  | beta-program | test  |
 - **AND** cached surveys include an active survey "survey-1" gated by the linked flag "beta-program" matching variant "test"
 - **WHEN** survey eligibility is evaluated
 - **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-program"

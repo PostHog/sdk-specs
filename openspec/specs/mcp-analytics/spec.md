@@ -1069,6 +1069,16 @@ sending, the SDK SHALL:
 - redact email addresses, IP addresses, Luhn-valid card numbers, US social security numbers, and phone
   numbers from `$mcp_intent` and every property "Property reference" marks sanitized as free text.
 
+The URL pass SHALL read a relative URL reference as a URL, not only a reference that opens with a
+scheme. A credential does not stop being one because the host it points at is implied: a redirect
+target, a callback and an OAuth response all reach a tool's result and its error text written
+relative. A scheme-relative reference SHALL be read from its `//`, so the user info in
+`//svc:hunter2@internal.test/doc` is redacted and `svc:` is not read as its scheme. A reference that
+carries fields SHALL be read from its `?` or `#`, so `/callback?code=abc`, `./cb#access_token=abc`
+and a bare `?token=abc` lose the field values an absolute URL would lose. A reference with neither,
+such as the path `/docs/intro`, has nothing for this pass to redact and SHALL come back unchanged, as
+SHALL any text the passes match but find nothing to redact in.
+
 The personal data pass SHALL NOT apply to `$mcp_parameters`, `$mcp_response`, `$mcp_error_message`,
 `$exception` values, or `$mcp_input_requests` outside each `params.message`. They carry what the
 server's own tools received, asked, and returned, data the host already holds, and the SDK relays it as
@@ -1114,6 +1124,25 @@ drops its `$exception`.
 - **THEN** the "$mcp_parameters" arguments should have "api_key" equal to "[redacted]"
 - **AND** the "$mcp_error_message" should not contain "hunter2"
 - **AND** the "$mcp_error_message" should not contain "token=abc"
+
+#### Scenario: A credential in a relative URL reference is redacted
+- **GIVEN** an MCP server instrumented by the SDK with a tool "sign_in" that fails with message "redirect to /callback?code=abc123 failed"
+- **WHEN** an MCP client calls tool "sign_in"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_error_message" should not contain "abc123"
+- **AND** the "$mcp_error_message" should contain "/callback"
+
+#### Scenario: A scheme-relative reference loses its user info
+- **GIVEN** an MCP server instrumented by the SDK with a tool "fetch_page" that fails with message "GET //svc:hunter2@internal.test/doc failed"
+- **WHEN** an MCP client calls tool "fetch_page"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_error_message" should not contain "hunter2"
+
+#### Scenario: A path with no query or fragment is unchanged
+- **GIVEN** an MCP server instrumented by the SDK with a tool "fetch_page" that fails with message "GET /docs/intro failed"
+- **WHEN** an MCP client calls tool "fetch_page"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_error_message" should be "GET /docs/intro failed"
 
 #### Scenario: A credential in a result's JSON text copy is redacted
 - **GIVEN** an MCP server instrumented by the SDK with a tool "get_user" that returns `structuredContent` `{"user":"ada","password":"hunter2"}` and the text block `{"user":"ada","password":"hunter2"}`

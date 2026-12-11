@@ -61,11 +61,16 @@ Feature: Session Replay Ingestion Controls
     Then session recording should not be active
 
   # Linked flag sends no usage event
-  # New steps, not yet bound by any adapter: "feature flag ... is evaluated as false for the user",
+  # New steps, not yet bound by any adapter: "feature flag events are enabled",
+  # "feature flag ... is evaluated as false for the user",
   # "no event named ... should be enqueued for flag ...", "no feature flags are cached or bootstrapped",
-  # and "a flags response arrives in which feature flag ... is ...". The application read reuses
-  # "get feature flag ... is called" from private/feature-flag-called-tracker.feature. Not tagged
-  # @sdk:client until an adapter runs them end to end.
+  # "a flags response arrives in which feature flag ... is ...",
+  # "the SDK keeps its cached feature flags on a quota-limited flags response",
+  # "feature flag ... is cached as enabled" and "a flags response arrives that is quota-limited for
+  # feature flags". The scenario tagged @keeps_cached_flags_on_quota_limit applies only to SDKs with
+  # that behavior. The application read reuses "get feature flag ... is called" from
+  # private/feature-flag-called-tracker.feature. Not tagged @sdk:client until an adapter runs them
+  # end to end.
 
   Scenario: An enabled linked flag sends no usage event
     Given the SDK is initialized with token "test-token" and session replay enabled
@@ -100,6 +105,17 @@ Feature: Session Replay Ingestion Controls
     And the remote config links recording to boolean flag "replay-flag"
     And no feature flags are cached or bootstrapped
     When a flags response arrives in which feature flag "replay-flag" is enabled for the user
+    Then session recording should be active
+    And no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
+  @keeps_cached_flags_on_quota_limit
+  Scenario: A quota-limited flags response sends no usage event for the cached linked flag
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And feature flag events are enabled
+    And the SDK keeps its cached feature flags on a quota-limited flags response
+    And the remote config links recording to boolean flag "replay-flag"
+    And feature flag "replay-flag" is cached as enabled
+    When a flags response arrives that is quota-limited for feature flags
     Then session recording should be active
     And no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 

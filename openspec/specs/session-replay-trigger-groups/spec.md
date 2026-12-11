@@ -692,49 +692,23 @@ for every user the flag returns `true` for, including users outside the original
 variant. This is a deliberate fail-open choice that matches the shipped SDKs. The SDK SHALL read
 the flag value from the loaded flags. The leg is re-evaluated when feature flags change.
 
-The SDK SHALL report each flag that a group's flag leg names as called, by every rule of "Linked
-feature flag gating" in `session-replay-ingestion-controls`: the ordinary flag-called path and the
-switch for flag-called events, the value and no-value rules (with the exception to
-`feature-flag-called-tracker`), no skipped flag key, the order after the committed `/flags` state,
-the second event on a changed value, the `reset()` SHOULD, the MAY to skip the report during a
-failed or stale flags load, and the exposure effect. The flag-leg
-report differs from the V1 report only as follows:
-
-- The SDK SHALL report each distinct flag once per evaluation, not once per group. Events cannot
-  show this: the tracker dedupe collapses a repeated report of the same value, so no scenario
-  covers it.
-- A `{ flag, variant }` leg whose flag has a boolean value SHALL be reported with that value. The
-  mobile V1 exception does not apply to flag legs.
-- posthog-ios and posthog-android SHALL report the flag legs on each path where they report the V1
-  linked flag: the cached config at start-up, the remote config, and the `/flags` response. As for
-  the V1 linked flag, the report at start-up sends nothing on posthog-ios and posthog-android. This
-  holds also when the app has replay off locally. The report does not match the leg, activate a
-  group, or start recording.
-- The V1 `linkedFlag` is not applied under trigger groups (see "Ignore the V1 gating fields under
-  trigger groups"), and the SDK SHALL NOT report it.
-- In a hybrid SDK, the layer that owns the replay gating decision for the groups reports the flag
-  legs (see "Hybrid (multi-layer) SDK ingestion controls" in `session-replay-ingestion-controls`,
-  and "Hybrid SDKs").
+The SDK SHALL NOT send `$feature_flag_called` when it evaluates a group's flag leg, for any flag
+and whatever the SDK's switch for flag-called events says, by every rule of "Linked feature flag
+gating" in `session-replay-ingestion-controls`: the read sends no event, does not mark the dedupe of
+`feature-flag-called-tracker`, and leaves no marker. This holds for a `{ flag, variant }` leg whose
+flag has a boolean value, for two groups that name two flags, for any SDK-internal read of a flag-leg flag
+on posthog-ios and posthog-android while the app has replay off locally, and for the V1 `linkedFlag` that trigger
+groups ignore. The application's own read of the same flag SHALL still send its event.
 
 This requirement applies to all replay-capable SDKs.
 
-Reference: posthog-js `origin/main` `66c908867a1d6ed86448c9f749360892df3756b1`
-(`packages/browser-common/src/replay/trigger-matching.ts:611` constructs a `LinkedFlagMatching`
-for the group matcher and `:630` feeds it `linkedFlag: group.conditions.flag`, so the group reuses
-the V1 matcher unchanged; the matcher reads the flag from the `variants` map that `onFeatureFlags`
-passes to its callback, `:477-501`). `@posthog/browser` builds the same group strategy
-(`packages/browser-next/src/products/session-recording/recorder.ts:304-305`).
-
-The report is decided, not taken from posthog-js. posthog-js and `@posthog/browser` at that SHA
-send no event for a flag leg: no code under `packages/browser-common/src/replay/`,
-`packages/browser/src/extensions/replay/` or `packages/browser-next/src/products/session-recording/`
-calls `getFeatureFlag` or `isFeatureEnabled`, the reads that send `$feature_flag_called`. The spec
-treats that as a gap. No merged SDK code ships this report for trigger groups yet; posthog-ios and
-posthog-android report the V1 `linkedFlag` only (`PostHog/PostHogRemoteConfig.swift:402-456`,
-`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:238-295`, read at the SHAs given
-in "Linked feature flag gating"). The order after the committed `/flags` state follows
-PostHog/posthog-ios#1140 and PostHog/posthog-android#1013, which fix it for the V1 report. The rest
-of the requirement is decision-based, and no merged test covers it.
+Reference: posthog-js `origin/main` `90117b1089d96f13183540e1c1f7664a7c6800ba`
+(`packages/browser-common/src/replay/trigger-matching.ts:530` reports the flag from the flags
+callback through `_reportFlagCalled`, `:572-588`, which reads `featureFlags.getFeatureFlag(flag)` and
+sends the event; the group matcher reuses the same `LinkedFlagMatching`, so the pending posthog-js
+change that removes the call stops the report for the V1 linked flag and for every flag leg). The
+no-report rule is decided by the experiments team (PostHog/posthog-js#6138), and the archived change
+`report-replay-linked-flag-as-called` is reversed. No merged SDK test covers it yet.
 
 The boolean value with a configured variant: posthog-js `origin/main` `66c908867a1d6ed86448c9f749360892df3756b1`
 (`packages/browser-common/src/replay/trigger-matching.ts:483-484`) checks
@@ -793,84 +767,57 @@ matches the variant or a boolean true").
 - **WHEN** the SDK resolves whether to record the current session
 - **THEN** session recording should be active
 
-#### Scenario: One group's flag leg is reported as called
+#### Scenario: A flag leg sends no usage event
 - **GIVEN** session replay is enabled
+- **AND** feature flag events are enabled
 - **AND** the remote config sets the trigger configuration version to 2
 - **AND** the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
 - **AND** feature flag "replay-flag" is enabled for the user
 - **WHEN** the SDK resolves whether to record the current session
 - **THEN** session recording should be active
-- **AND** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
-- **AND** a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
+- **AND** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
-#### Scenario: A variant flag leg whose flag has a boolean value is reported with that value
+#### Scenario: A variant flag leg whose flag has a boolean value sends no usage event
 - **GIVEN** session replay is enabled
+- **AND** feature flag events are enabled
 - **AND** the remote config sets the trigger configuration version to 2
 - **AND** the remote config configures a trigger group with flag condition "replay-flag" variant "test" and a sample rate of 1.0
 - **AND** feature flag "replay-flag" is enabled for the user
 - **WHEN** the SDK resolves whether to record the current session
-- **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
-- **AND** a "$feature_flag_called" event should be enqueued for flag "replay-flag" with value "true"
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
 
-#### Scenario: Two groups that name two flags produce one report each
+#### Scenario: Two groups that name two flags send no usage event
 - **GIVEN** session replay is enabled
+- **AND** feature flag events are enabled
 - **AND** the remote config sets the trigger configuration version to 2
 - **AND** the remote config configures a trigger group "A" with boolean flag condition "flag-a" and a sample rate of 1.0
 - **AND** the remote config configures a trigger group "B" with boolean flag condition "flag-b" and a sample rate of 1.0
 - **AND** feature flag "flag-a" is enabled for the user
 - **AND** feature flag "flag-b" is enabled for the user
 - **WHEN** the SDK resolves whether to record the current session
-- **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "flag-a"
-- **AND** exactly one event named "$feature_flag_called" should be enqueued for flag "flag-b"
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "flag-a"
+- **AND** no event named "$feature_flag_called" should be enqueued for flag "flag-b"
 
-#### Scenario: A disabled client-level feature flag event setting suppresses the flag leg report
-- **GIVEN** session replay is enabled
-- **AND** the client-level feature flag event setting is disabled
-- **AND** the remote config sets the trigger configuration version to 2
-- **AND** the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
-- **AND** feature flag "replay-flag" is enabled for the user
-- **WHEN** the SDK resolves whether to record the current session
-- **THEN** session recording should be active
-- **AND** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
-
-#### Scenario: A flag leg with no value sends no event
-- **GIVEN** session replay is enabled
-- **AND** the remote config sets the trigger configuration version to 2
-- **AND** the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
-- **AND** the loaded feature flags contain no value for "replay-flag"
-- **WHEN** the SDK resolves whether to record the current session
-- **THEN** session recording should not be active
-- **AND** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
-
-#### Scenario: Mobile reports a flag leg with replay off locally
+#### Scenario: Mobile sends no usage event for a flag leg with replay off locally
 - **GIVEN** the SDK is initialized with token "test-token" and session replay disabled in local config
+- **AND** feature flag events are enabled
 - **AND** the application has not called `startSessionRecording()`
 - **AND** the remote config sets the trigger configuration version to 2
 - **AND** the remote config configures a trigger group with boolean flag condition "session-replay-flag" and a sample rate of 1.0
 - **WHEN** a flags response arrives in which feature flag "session-replay-flag" is enabled for the user
-- **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "session-replay-flag"
-- **AND** a "$feature_flag_called" event should be enqueued for flag "session-replay-flag" with value "true"
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "session-replay-flag"
 - **AND** session recording should not be active
 
-#### Scenario: Repeated recording decisions send no further event
+#### Scenario: The application read of a flag leg's flag still sends a usage event
 - **GIVEN** session replay is enabled
+- **AND** feature flag events are enabled
 - **AND** the remote config sets the trigger configuration version to 2
 - **AND** the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
 - **AND** feature flag "replay-flag" is enabled for the user
 - **WHEN** the SDK resolves whether to record the current session
-- **AND** the SDK resolves whether to record the current session again without a flags load
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+- **WHEN** get feature flag "replay-flag" is called
 - **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
-
-#### Scenario: The V1 linked flag is not reported under trigger groups
-- **GIVEN** session replay is enabled
-- **AND** the remote config sets the trigger configuration version to 2
-- **AND** the remote config configures a trigger group with boolean flag condition "group-flag" and a sample rate of 1.0
-- **AND** the remote config also sets V1 linked flag "v1-flag"
-- **AND** feature flag "group-flag" is enabled for the user
-- **AND** feature flag "v1-flag" is enabled for the user
-- **WHEN** the SDK resolves whether to record the current session
-- **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "group-flag"
-- **AND** no event named "$feature_flag_called" should be enqueued for flag "v1-flag"
 
 ### Requirement: Group-level property filters
 
@@ -1707,10 +1654,7 @@ configuration (the browser `disable_session_recording`, the mobile `sessionRepla
 application has not called `startSessionRecording()`: a captured event SHALL NOT match an event leg, and no remembered-screen check SHALL run (see "Remembered screen (mobile)"). A
 group that such an event would have matched stays pending. After `startSessionRecording()`, the SDK
 SHALL evaluate trigger groups as in the rest of this capability; the explicit start runs the
-remembered-screen check. The flag-called report of a flag leg is not group evaluation:
-posthog-ios and posthog-android SHALL still report each flag that a group's flag leg names, under
-"Flag leg", while session replay is disabled in the local configuration. That report does not
-match the leg, activate the group, or start recording. With session replay enabled in the local
+remembered-screen check. With session replay enabled in the local
 configuration, this requirement does not apply.
 
 This requirement applies to all replay-capable SDKs.

@@ -43,14 +43,14 @@ Browser-specific opt-in accepts extra options such as a custom capture event nam
 2. **Persist opted-out state.** Store a local flag indicating capture is disabled.
 3. **Block future capture.** Subsequent `capture(...)`, `group(...)`, and related APIs short-circuit while opted out. `identify(...)` does not short-circuit: it still updates local identity state and person properties for flags, and reloads feature flags when the distinct id changes. Only its `$identify` / `$set` event is not captured (see `identify`).
 4. **Keep the decision across restarts.** The opted-out state is persisted locally in audited SDKs so it survives app restarts.
-5. **Apply SDK-specific cleanup if needed.** Data the SDK accepted while opted in stays deliverable, including queued, retried, offline, or deferred data; opt-out stops new capture and does not discard that data. Some SDKs also stop auxiliary systems such as session replay. Mobile client SDKs that stop session replay also record there and then whether the app wanted it, because that decides what opt-in restarts. A mobile client SDK whose fatal crashes are recorded by a platform mechanism it cannot turn off also records at opt-out that consent is off, so a crash recorded after that point is not sent on a later launch.
+5. **Apply SDK-specific cleanup if needed.** Data the SDK accepted while opted in stays deliverable, including queued, retried, offline, or deferred data; opt-out stops new capture and does not discard that data. Client SDKs also stop auxiliary systems such as session replay — every mobile client SDK, and the browser SDK (see "Browser opt-out stops session replay and opt-in records afresh"). Mobile client SDKs that stop session replay also record there and then whether the app wanted it, because that decides what opt-in restarts. A mobile client SDK whose fatal crashes are recorded by a platform mechanism it cannot turn off also records at opt-out that consent is off, so a crash recorded after that point is not sent on a later launch.
 
 ### `optIn`
 
 1. **Guard / no-op if unavailable.** Disabled or uninitialized SDKs no-op.
 2. **Persist opted-in state.** Clear the local opt-out flag so capture becomes allowed again.
 3. **Re-enable future capture.** Subsequent analytics APIs are processed normally.
-4. **Re-enable SDK subsystems if needed.** Some SDKs restart paused integrations or queues. Where a mobile client SDK restarts session replay, a new session starts first.
+4. **Re-enable SDK subsystems if needed.** Some SDKs restart paused integrations or queues. Where a mobile client SDK restarts session replay, a new session starts first; the browser SDK restarts replay in the same session, from a full snapshot.
 5. **Keep the decision across restarts.** The opted-in state is persisted locally in audited SDKs.
 
 ## State & lifecycle
@@ -96,7 +96,7 @@ Browser-specific opt-in accepts extra options such as a custom capture event nam
 - **Deferred crash reports** — where a mobile client SDK reconstructs a fatal crash on a later launch, the report follows the
   consent state at the time of the crash (see "Deferred crash reports honour consent at crash time" below): a report recorded
   while opted out is never sent, and a consented report found by an opted-out launch waits for opt-in.
-- **Browser consent APIs** — browser uses richer consent semantics than the mobile/core SDKs and maps opt-in/out to persistence and cookieless-mode behavior. The replay restart requirements below do not apply to it.
+- **Browser consent APIs** — browser uses richer consent semantics than the mobile/core SDKs and maps opt-in/out to persistence and cookieless-mode behavior. The mobile replay restart requirements below — the new session and the restart decision — do not apply to it; the browser has its own replay requirement, "Browser opt-out stops session replay and opt-in records afresh".
 
 ## Requirements
 
@@ -248,6 +248,117 @@ A mobile client SDK (iOS, Android, React Native, or Flutter on a native platform
 - **AND** session replay is configured and eligible to start
 - **AND** analytics capture is opted out
 - **WHEN** opt in is called
+- **THEN** session recording should be active
+
+### Requirement: Browser opt-out stops session replay and opt-in records afresh
+
+The browser SDK SHALL stop session replay when the visitor opts out, so that nothing recorded while
+opted out is buffered, compressed, queued for retry, or sent, and SHALL start a new recording when
+consent returns. Consent is enforced where the recorder collects data, not only where it sends it.
+
+- **Hand over, then stop, before the consent change takes effect.** Before `opt_out_capturing()`
+  stores the new consent value, the SDK SHALL give the recorder the chance to pass what it can
+  already send to capture, and SHALL then stop it. Replay data recorded before the opt-out follows
+  the rule for every other event captured before an opt-out (see `optOut` step 5): once captured, the
+  request queue delivers it. A failure while handing over SHALL be logged and SHALL NOT prevent the
+  opt-out from taking effect.
+- **Data still held at the opt-out is kept for the same session, not parked for the next page.**
+  Data the recorder holds until the first interaction SHALL stay with the stopped recorder, so a
+  recording started later in the same session can adopt it and send it once that recording's hold is
+  released. The opt-out itself SHALL NOT discard it. Data that any stop discards — held for a trigger
+  or under the minimum duration — is discarded as on any other stop. Held data SHALL NOT be parked
+  for a later page load, which could restore it under different masking settings.
+- **Nothing recorded after the opt-out is retained.** While opted out, the SDK SHALL drop recorder
+  events before they reach the buffer or the compression queue, and SHALL NOT queue recorder work for
+  retry. A buffer filled before the opt-out SHALL be held rather than handed to capture, which would
+  drop it.
+- **Opt-in records afresh.** When consent returns — `opt_in_capturing()`, or a `clear_opt_in_out_capturing()`
+  or `reset()` that leaves a state in which capture is allowed — the SDK SHALL run its normal replay
+  start checks again, and the recording that follows SHALL begin with a full snapshot, because the
+  player never saw the DOM changes made while opted out. Every ordinary start gate still applies:
+  configuration, sampling, triggers, a linked flag, and an explicit `stopSessionRecording()`, which
+  stays in effect through opt-out and opt-in (see `stop-session-recording`).
+- **Consent changed in another browsing context.** A recorder SHALL treat a consent change it did not
+  make as an interruption, including an opt-out that an opt-in already reversed before the recorder
+  next read consent, and SHALL resume only from a full snapshot. The browser SDK does this by storing
+  the time of the last opt-out next to the consent value, under the same storage key with `_out_at`
+  appended, in the same cookie or local storage and with the same scope, and by comparing that time
+  wherever it reads consent; clearing the stored consent leaves the time in place. The time is
+  compared for change only, never for ordering, so a clock set backwards cannot hide an opt-out. An
+  SDK MAY use another mechanism with the same observable outcome.
+
+This requirement covers the browser SDK, and Flutter on web through it. The browser SDK does not
+rotate the session on opt-in: "Opt-in restarts session replay in a new session" and "Opt-in restarts
+the session replay the app wanted at opt-out" remain mobile-only, and a recording that starts after a
+browser opt-in continues the same session, distinguished by its full snapshot. Cookieless `on_reject`
+mode is out of scope: it resets identity on opt-out and discards the recorder.
+
+Older recorder bundles and older cores are expected to pair with this behavior rather than defeat it:
+a recorder paired with a core that does not stop it SHALL still drop what it records while opted out
+and keep what it buffered before, and a core paired with a recorder that cannot hand over SHALL still
+opt out.
+
+#### Scenario: Opting out stops the recording and keeps what was already sendable
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the browser SDK is initialized with token "test-token"
+- **AND** session replay is configured and eligible to start
+- **AND** session recording is active
+- **AND** the visitor has interacted with the page so recording data can be sent
+- **WHEN** opt out is called
+- **THEN** session recording should not be active
+- **AND** the recording data captured before the opt out should be sent
+
+#### Scenario: Nothing recorded while opted out is sent after opting back in
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the browser SDK is initialized with token "test-token"
+- **AND** session replay is configured and eligible to start
+- **AND** session recording is active
+- **WHEN** opt out is called
+- **AND** the page changes while the visitor is opted out
+- **AND** opt in is called
+- **THEN** no snapshot describing the changes made while opted out should be sent
+
+#### Scenario: Opting back in starts a new recording from a full snapshot
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the browser SDK is initialized with token "test-token"
+- **AND** session replay is configured and eligible to start
+- **AND** session recording is active
+- **AND** opt out is called
+- **WHEN** opt in is called
+- **THEN** session recording should be active
+- **AND** the first snapshot sent after the opt in should be a full snapshot
+
+#### Scenario: An explicit stop is not undone by opting back in
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the browser SDK is initialized with token "test-token"
+- **AND** session replay is configured and eligible to start
+- **AND** stop session recording is called
+- **AND** opt out is called
+- **WHEN** opt in is called
+- **THEN** session recording should not be active
+
+#### Scenario: Clearing the stored consent starts recording again when capture is allowed
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the browser SDK is initialized with token "test-token"
+- **AND** session replay is configured and eligible to start
+- **AND** opt out is called
+- **WHEN** the stored consent state is cleared
+- **AND** capture is allowed in the resulting state
 - **THEN** session recording should be active
 
 ### Requirement: Deferred crash reports honour consent at crash time

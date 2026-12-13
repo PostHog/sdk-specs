@@ -77,7 +77,7 @@ Feature: Workload identity
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
       And the token file does not exist
       When the flag definition loader refreshes
-      Then the SDK should report a workload identity error with code "subject_token_unavailable" and terminal true
+      Then the SDK should report a workload identity error with code "subject_token_unavailable" and terminal false
       And the SDK should record one error log naming the token file path and an unmounted volume
       And the mock server should receive no token exchange requests
       And the refresh should not throw
@@ -101,7 +101,7 @@ Feature: Workload identity
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a caller-supplied token source
       And the token source will fail
       When the flag definition loader refreshes
-      Then the SDK should report a workload identity error with code "subject_token_unavailable" and terminal true
+      Then the SDK should report a workload identity error with code "subject_token_unavailable" and terminal false
       And the refresh should not throw
 
   Rule: Token exchange request

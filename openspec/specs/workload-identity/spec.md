@@ -141,7 +141,7 @@ A missing or unreadable file SHALL fail with `subject_token_unavailable` and a m
 - **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
 - **AND** the token file does not exist
 - **WHEN** the flag definition loader refreshes
-- **THEN** the SDK should report a workload identity error with code "subject_token_unavailable" and terminal true
+- **THEN** the SDK should report a workload identity error with code "subject_token_unavailable" and terminal false
 - **AND** the SDK should record one error log naming the token file path and an unmounted volume
 - **AND** the mock server should receive no token exchange requests
 - **AND** the refresh should not throw
@@ -173,7 +173,7 @@ An error, a rejected promise, an exception or an empty result from the function 
 - **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a caller-supplied token source
 - **AND** the token source will fail
 - **WHEN** the flag definition loader refreshes
-- **THEN** the SDK should report a workload identity error with code "subject_token_unavailable" and terminal true
+- **THEN** the SDK should report a workload identity error with code "subject_token_unavailable" and terminal false
 - **AND** the refresh should not throw
 
 ### Requirement: Token exchange request
@@ -360,9 +360,10 @@ The SDK SHALL report each failed exchange as an error with a code, a terminal fl
 
 | Code | Terminal | When |
 |---|---|---|
-| `subject_token_unavailable` | yes | The token source failed: a missing, unreadable or empty file, a failed metadata request, or a failing function. |
-| `subject_token_expired` | yes | The subject token has expired, as PostHog's error code says or as the SDK finds before it sends the exchange. |
-| `no_matching_policy` | yes | PostHog refused the exchange because no trust policy matches the workload, because a policy request awaits approval, or for another reason without a more specific code (any other `4xx` response). |
+| `subject_token_unavailable` | no | The token source failed: a missing, unreadable or empty file, a failed metadata request, or a failing function. A volume that mounts late or a file the platform has not written yet fixes itself, so this is transient. |
+| `subject_token_expired` | no | The subject token has expired, as PostHog's error code says or as the SDK finds before it sends the exchange. The platform rotates the token, so this is transient. |
+| `no_matching_policy` | yes | PostHog refused the exchange because no trust policy matches the workload, or because a policy request awaits approval. |
+| `exchange_rejected` | yes | PostHog refused the exchange with any other non-`2xx` response that is not `429` or `5xx`. The error SHALL carry the HTTP status and PostHog's own error code, when it sent one. |
 | `issuer_not_trusted` | yes | PostHog does not trust the subject token's issuer. |
 | `audience_mismatch` | yes | The subject token's audience is not PostHog's site URL. |
 | `rate_limited` | no | The token endpoint answered `429`. |

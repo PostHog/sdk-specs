@@ -37,7 +37,7 @@ clear(): void
 
 ## Behavior
 
-1. **Require privileged configuration when necessary.** Local-evaluation definition loading usually requires a personal/admin API key or equivalent privileged auth.
+1. **Require privileged configuration when necessary.** Local-evaluation definition loading usually requires a personal/admin API key or equivalent privileged auth. Server SDKs may instead use workload identity, a short-lived token exchanged from the platform's OIDC token (see `workload-identity`), or read definitions from an external cache provider; see the local-evaluation auth options requirement below.
 2. **Fetch flag definitions from a dedicated local-evaluation endpoint.** This is separate from per-user `/flags` / `/decide` evaluation requests.
 3. **Use conditional requests where supported.** ETags (or equivalent validators) are stored and sent back on subsequent requests so unchanged definitions can return `304 Not Modified`.
 4. **Update in-memory definition state on success.** Successful fetches replace the currently loaded definitions and derived indexes/maps.
@@ -53,7 +53,7 @@ clear(): void
 
 ### State read
 
-- personal/admin API key or local-evaluation auth
+- personal/admin API key, workload identity token, or other local-evaluation auth
 - poll interval configuration
 - prior ETag / cache validator
 - optionally external shared cache contents and cache-provider coordination state
@@ -94,6 +94,7 @@ clear(): void
 - **feature-flag-cache** is separate: it stores evaluated values, not the definition documents themselves.
 - **remote-config** may influence whether local evaluation is enabled, but definition loading is a separate flow.
 - **wrapper setup / preload surfaces** can look similar while being semantically different. Flutter's `preloadFeatureFlags` and `onFeatureFlags` settings relate to ordinary feature-flag value loading/callbacks, not to a Dart-owned privileged definition-loader for local evaluation.
+- **workload-identity** supplies a short-lived workload token for definitions requests in place of a stored key, and decides when to refresh it.
 
 ## Requirements
 
@@ -147,9 +148,9 @@ The SDK SHALL treat an external flag definition cache provider as the canonical 
 
 The cached data SHALL contain the complete local-evaluation definition set: feature flag definitions, group type mapping, cohort definitions, and the top-level `property_matching_version` associated with that snapshot. Older cached data omitting the version SHALL load as legacy; freshly hydrated data omitting it SHALL NOT inherit a previous v2 selector. Every supported provider representation, API projection, on-disk cache, or database-backed definition store SHALL retain the version together with the rules on serialization and hydration. This requirement does not require adding a new cache backend. SDKs MAY expose this as typed data, JSON-compatible maps, or equivalent structures. Shared cache payload field names SHALL use snake_case, matching the flag-definitions endpoint, including `flags`, `group_type_mapping`, `cohorts`, `minimal_flag_called_events`, and `property_matching_version`. SDKs SHALL write and read these canonical field names so that definitions can be shared across SDKs without renaming payload fields.
 
-A configured provider is an alternative source of local-evaluation definitions to privileged auth. The SDK SHALL NOT refuse to load definitions, clear loaded definitions, or fall back to remote per-user evaluation solely because no personal/admin/secret key is configured, when a provider is configured. A provider SHALL NOT by itself enable local evaluation: an explicit local-evaluation opt-out, or a disabled client, remains effective.
+A configured provider is an alternative source of local-evaluation definitions to privileged auth. Privileged local-evaluation auth here means a personal/admin/secret key or workload identity (`workload-identity`), as "Local-evaluation auth options" defines it. The SDK SHALL NOT refuse to load definitions, clear loaded definitions, or fall back to remote per-user evaluation solely because no personal/admin/secret key or workload identity is configured, when a provider is configured. A provider SHALL NOT by itself enable local evaluation: an explicit local-evaluation opt-out, or a disabled client, remains effective.
 
-On each loader refresh with a provider and privileged local-evaluation auth configured, the SDK SHALL call the provider's fetch-decision operation before making a direct flag-definition API request. If the provider says this instance should fetch, the SDK SHALL fetch from PostHog, update in-memory definitions, and then call the provider's store operation with the fetched data. If the provider says this instance should not fetch, the SDK SHALL try to load definitions from the provider cache and update in-memory definitions from that data without making a direct API request. If the provider cache is empty or unavailable while previous definitions are loaded, the SDK SHALL keep using the previous in-memory definitions rather than clearing local evaluation. If no definitions are loaded and privileged local-evaluation auth is configured, the SDK MAY bypass the negative fetch decision and fetch directly so local evaluation can recover from an empty shared cache.
+On each loader refresh with a provider and privileged local-evaluation auth configured, the SDK SHALL call the provider's fetch-decision operation before making a direct flag-definition API request. With workload identity, the SDK SHALL exchange for a workload token only when it is about to make that direct request, so an instance that reads definitions from the provider cache makes no exchange. If the provider says this instance should fetch, the SDK SHALL fetch from PostHog, update in-memory definitions, and then call the provider's store operation with the fetched data. If the provider says this instance should not fetch, the SDK SHALL try to load definitions from the provider cache and update in-memory definitions from that data without making a direct API request. If the provider cache is empty or unavailable while previous definitions are loaded, the SDK SHALL keep using the previous in-memory definitions rather than clearing local evaluation. If no definitions are loaded and privileged local-evaluation auth is configured, the SDK MAY bypass the negative fetch decision and fetch directly so local evaluation can recover from an empty shared cache.
 
 On each loader refresh with a provider configured and no privileged local-evaluation auth, the SDK SHALL read definitions directly from the provider cache. Such a keyless consumer cannot act on a positive fetch decision, so the SDK SHALL NOT call the fetch-decision operation, SHALL NOT call the store operation, and SHALL NOT send a direct flag-definition API request. A keyless cache miss or provider read failure SHALL leave any previously loaded definitions in place and SHALL NOT be reported as an authentication, authorization, or HTTP failure; a genuine provider error is still recorded as a cache warning.
 
@@ -277,6 +278,37 @@ Provider errors, rejected asynchronous results, malformed cache data, and provid
 - **AND** no direct flag definition API request should be sent
 - **AND** the SDK should not record a flag definition authorization error
 - **AND** the refresh should not throw
+
+#### Scenario: Workload identity fetches and stores only when this instance fetches
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token", local evaluation enabled, an external flag definition cache provider, and workload identity for project "12345" with a file token source
+- **AND** the cache provider fetch-decision operation returns true
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** the mock server will return flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **WHEN** the flag definition loader refreshes
+- **THEN** the flag definitions request header "Authorization" should equal "Bearer phw_first"
+- **AND** local feature flag definitions should include flag "beta-ui"
+- **AND** the cache provider should receive flag definition cache data containing flags, group type mapping, cohorts, and the snapshot matching version (legacy when omitted)
+
+#### Scenario: Workload identity reading the shared cache makes no exchange
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token", local evaluation enabled, an external flag definition cache provider, and workload identity for project "12345" with a file token source
+- **AND** the cache provider fetch-decision operation returns false
+- **AND** the cache provider returns cached flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **WHEN** the flag definition loader refreshes
+- **THEN** local feature flag definitions should include flag "beta-ui"
+- **AND** no direct flag definition API request should be sent
+- **AND** the mock server should receive no token exchange requests
 
 ### Requirement: Definition snapshots retain the property matching version
 
@@ -494,4 +526,43 @@ Why: several SDK releases can share one cache. An SDK without a config version 2
 - **WHEN** an SDK with `flag-rules-v2-local-evaluation` reads it with the fetch-decision operation returning false
 - **THEN** it evaluates "layout-preview" with the config version 2 evaluator
 - **AND** no direct flag definition API request is sent
+
+### Requirement: Local-evaluation auth options
+
+A server SDK SHALL load local-evaluation definitions directly from PostHog only with privileged local-evaluation auth. Privileged local-evaluation auth is one of:
+
+- a personal API key, or a project secret key where the SDK accepts one, sent as the SDK sends it today
+- workload identity, which `workload-identity` defines: the SDK exchanges the platform's OIDC token for a short-lived PostHog workload token and sends it as `Authorization: Bearer {token}` on definitions requests
+
+An external flag definition cache provider is the third way to get definitions, and needs no privileged auth to read them (see "External flag definition cache providers").
+
+Workload identity SHALL count as privileged local-evaluation auth wherever this capability speaks of it. A personal API key and workload identity SHALL NOT both be configured, as "Workload identity configuration errors" in `workload-identity` requires. With workload identity, a failed token exchange SHALL follow "A failed exchange never stops flag evaluation" in `workload-identity`: it keeps loaded definitions and SHALL NOT clear them as an invalid-key condition would.
+
+#### Scenario: Workload identity loads definitions without a personal API key
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** the mock server will return flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **WHEN** the flag definition loader refreshes
+- **THEN** local feature flag definitions should include flag "beta-ui"
+- **AND** the flag definitions request header "Authorization" should equal "Bearer phw_first"
+
+#### Scenario: A failed exchange keeps the loaded definitions
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** local feature flag definitions include flag "beta-ui"
+- **AND** the mock token endpoint will refuse every exchange as having no matching policy
+- **WHEN** the SDK clock advances by "2 hours"
+- **AND** the flag definition loader refreshes
+- **THEN** local feature flag definitions should still include flag "beta-ui"
+- **AND** the SDK should not record a flag definition authorization error
+- **AND** the refresh should not throw
 

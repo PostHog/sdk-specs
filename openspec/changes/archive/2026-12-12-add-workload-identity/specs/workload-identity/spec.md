@@ -1,0 +1,469 @@
+## ADDED Requirements
+
+### Requirement: Workload identity configuration
+
+A server SDK that loads local-evaluation flag definitions MAY offer an optional workload identity configuration. An SDK that offers it SHALL accept these settings. Names, casing and types MAY follow platform idioms, as `flag-definition-loader` allows for its other settings.
+
+| Setting | Required | Meaning |
+|---|---|---|
+| `workloadIdentity.projectId` | yes | The PostHog project ID that the exchange names in `resource`. |
+| `workloadIdentity.subjectToken` | yes | A token source that returns a fresh platform OIDC token (see "Token sources"). |
+| `workloadIdentity.exchangeHost` | no | The host of the token endpoint. The default comes from the SDK's host (see "Exchange host and audience"). |
+| `workloadIdentity.onExchange` | no | A callback the SDK calls after each exchange (see "Exchange callback"). |
+
+With workload identity configured, the SDK SHALL authenticate its local-evaluation flag definition requests with a PostHog workload token that it gets by exchanging the platform's OIDC token, and SHALL enable local evaluation as it does when a personal API key is configured. The SDK SHALL NOT need a personal API key or a project secret key for local evaluation.
+
+The workload token SHALL authenticate only flag definition requests. The SDK SHALL NOT send it to any other endpoint. A feature that needs a personal API key or a project secret key, such as reading a remote config payload or sending an email, SHALL behave as it does when no such key is configured.
+
+#### Scenario: Workload identity enables local evaluation without a stored key
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** the mock PostHog server is reset
+- **AND** the token file contains "subject-token-1"
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** the mock server will return flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **WHEN** the flag definition loader refreshes
+- **THEN** local feature flag definitions should include flag "beta-ui"
+- **AND** the flag "beta-ui" should evaluate locally without a remote feature flag evaluation request
+
+### Requirement: Workload identity configuration errors
+
+The SDK SHALL reject a configuration at construction, through the channel it uses for other configuration errors (a returned error, a thrown configuration exception, or an equivalent), when:
+
+- workload identity and a personal API key are both set. A project secret key in the SDK's privileged-key setting counts as a personal API key here.
+- workload identity is set without `projectId`, or with a `projectId` that is not a positive integer. An SDK MAY accept the ID as a string of decimal digits.
+- workload identity is set without `subjectToken`.
+- workload identity is set without `exchangeHost` and the SDK's host is not PostHog Cloud (see "Exchange host and audience").
+
+A rejected configuration SHALL NOT send any request. The error message SHALL name the conflicting or missing setting.
+
+#### Scenario: A personal API key and workload identity together are rejected
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the mock PostHog server is reset
+- **WHEN** the SDK is initialized with token "test-token", personal API key "phx_test_personal_key", and workload identity for project "12345" with a file token source
+- **THEN** the SDK should report a configuration error naming the personal API key and workload identity
+- **AND** the mock server should receive no requests
+
+#### Scenario: A custom host without an exchange host is rejected
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the mock PostHog server is reset
+- **WHEN** the SDK is initialized with token "test-token", host "https://proxy.example.com", and workload identity for project "12345" with a file token source and no exchange host
+- **THEN** the SDK should report a configuration error naming the exchange host
+- **AND** the mock server should receive no requests
+
+### Requirement: Exchange host and audience
+
+The SDK SHALL send the token exchange to the PostHog app host, not the ingestion host. Without a caller-set `exchangeHost`, `us.i.posthog.com`, `us.posthog.com` and `app.posthog.com` SHALL map to `https://us.posthog.com`, and `eu.i.posthog.com` and `eu.posthog.com` SHALL map to `https://eu.posthog.com`. A caller-set `exchangeHost` SHALL win. When it names a PostHog Cloud host, it maps to that region's app host as above.
+
+For any other host, the SDK SHALL NOT guess an exchange host: the configuration needs `exchangeHost`, as "Workload identity configuration errors" requires. A custom host is often an ingestion proxy, and the subject token is a credential that a proxy must not receive.
+
+The audience is the origin of the exchange host, for example `https://us.posthog.com`. The SDK SHALL pass it to the token source, and SHALL build `resource` from it. PostHog accepts a subject token only when its `aud` claim equals PostHog's site URL, which for PostHog Cloud is the region's app host.
+
+#### Scenario: An ingestion host maps to its region's app host
+- **GIVEN** the SDK is initialized with token "test-token", host "https://eu.i.posthog.com", and workload identity for project "12345" with a caller-supplied token source and no exchange host
+- **WHEN** the flag definition loader refreshes
+- **THEN** the token source should have been called with audience "https://eu.posthog.com"
+- **AND** the token exchange request should go to "https://eu.posthog.com/oauth/token"
+- **AND** the token exchange request form field "resource" should equal "https://eu.posthog.com/api/projects/12345"
+- **AND** the flag definitions request should go to the host "https://eu.i.posthog.com"
+
+### Requirement: Token sources
+
+A token source SHALL return a fresh platform OIDC token as a string. The SDK SHALL call the source on every exchange, SHALL pass it the audience, and SHALL NOT cache the token it returns. The platform rotates its tokens, so a cached subject token could be expired at the next exchange.
+
+An SDK that offers workload identity SHALL ship these sources:
+
+- a file source (see "File token source")
+- a Google Cloud metadata source (see "Google Cloud metadata token source")
+- a caller-supplied function (see "Caller-supplied token source")
+
+An SDK MAY ship further sources, for example for a platform whose token comes from a local endpoint or an SDK call. Each further source SHALL follow the rules in this requirement.
+
+A source that returns an empty string, or a string of only whitespace, has failed. The SDK SHALL trim surrounding whitespace, including a trailing newline, from the token before it sends it. A source failure SHALL be reported as `subject_token_unavailable` (see "Exchange errors").
+
+#### Scenario: The SDK asks the source for a fresh token on every exchange
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a caller-supplied token source
+- **AND** the token source will return "subject-token-1" and then "subject-token-2"
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 600 seconds
+- **AND** the flag definition loader has refreshed once
+- **AND** the mock token endpoint will issue workload token "phw_second" expiring in 600 seconds
+- **WHEN** the SDK clock advances by "10 minutes"
+- **AND** the flag definition loader refreshes
+- **THEN** the token source should have been called 2 times
+- **AND** the mock server should receive 2 token exchange requests
+- **AND** the last token exchange request form field "subject_token" should equal "subject-token-2"
+
+### Requirement: File token source
+
+The file source SHALL take a file path. It SHALL read the file on every exchange and return its trimmed content. It SHALL ignore the audience, because the platform writes the token with the audience set in the deployment, such as a Kubernetes projected volume's `audience`.
+
+It serves platforms that write a rotated token to a file: Kubernetes service account token projection, Render, Nomad and a SPIRE agent writing a JWT-SVID.
+
+A missing or unreadable file SHALL fail with `subject_token_unavailable` and a message that names the path and the likely cause: the volume is not mounted, or the path is wrong. An empty file SHALL fail with `subject_token_unavailable` and a message that names the path and says the platform has not written a token there.
+
+#### Scenario: The file is read on every exchange
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the token file contains "subject-token-1"
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 600 seconds
+- **AND** the flag definition loader has refreshed once
+- **AND** the token file contains "subject-token-2"
+- **AND** the mock token endpoint will issue workload token "phw_second" expiring in 600 seconds
+- **WHEN** the SDK clock advances by "10 minutes"
+- **AND** the flag definition loader refreshes
+- **THEN** the first token exchange request form field "subject_token" should equal "subject-token-1"
+- **AND** the last token exchange request form field "subject_token" should equal "subject-token-2"
+
+#### Scenario: A missing file names the likely cause
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the token file does not exist
+- **WHEN** the flag definition loader refreshes
+- **THEN** the SDK should report a workload identity error with code "subject_token_unavailable" and terminal true
+- **AND** the SDK should record one error log naming the token file path and an unmounted volume
+- **AND** the mock server should receive no token exchange requests
+- **AND** the refresh should not throw
+
+### Requirement: Google Cloud metadata token source
+
+The Google Cloud source SHALL send `GET http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience={audience}`, with the audience URL-encoded, and the header `Metadata-Flavor: Google`. It SHALL return the trimmed response body. It serves Compute Engine, Cloud Run, Cloud Functions and GKE workloads that use the default service account.
+
+A response that is not `2xx`, an empty body, or a failure to reach the metadata server SHALL fail with `subject_token_unavailable`. The message SHALL say that the metadata server could not issue an identity token, which usually means the code is not running on Google Cloud.
+
+#### Scenario: The metadata request names the audience
+- **GIVEN** the SDK is initialized with token "test-token", host "https://us.i.posthog.com", and workload identity for project "12345" with a Google Cloud token source
+- **WHEN** the flag definition loader refreshes
+- **THEN** the metadata server should receive a request to "/computeMetadata/v1/instance/service-accounts/default/identity?audience=https%3A%2F%2Fus.posthog.com"
+- **AND** the request header "Metadata-Flavor" should equal "Google"
+
+### Requirement: Caller-supplied token source
+
+The SDK SHALL accept a caller-supplied function as a token source. The function SHALL receive the audience and return a token or an error, in the platform's synchronous or asynchronous style. It serves platforms whose token comes from an SDK or an environment the SDK does not read itself, such as AWS, Vercel, Fly.io, Azure, or a customer's own token broker.
+
+An error, a rejected promise, an exception or an empty result from the function SHALL fail with `subject_token_unavailable`, and SHALL NOT crash the SDK or the application. An SDK that waits for an asynchronous function SHALL bound the wait, so a function that never returns cannot hang the loader.
+
+#### Scenario: The function receives the audience
+- **GIVEN** the SDK is initialized with token "test-token", host "https://us.i.posthog.com", and workload identity for project "12345" with a caller-supplied token source
+- **WHEN** the flag definition loader refreshes
+- **THEN** the token source should have been called with audience "https://us.posthog.com"
+
+#### Scenario: A failing function is contained
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a caller-supplied token source
+- **AND** the token source will fail
+- **WHEN** the flag definition loader refreshes
+- **THEN** the SDK should report a workload identity error with code "subject_token_unavailable" and terminal true
+- **AND** the refresh should not throw
+
+### Requirement: Token exchange request
+
+The SDK SHALL exchange the subject token with an OAuth 2.0 token exchange (RFC 8693):
+
+```
+POST {exchange host}/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+&subject_token={subject token}
+&subject_token_type=urn:ietf:params:oauth:token-type:jwt
+&resource={exchange host}/api/projects/{projectId}
+```
+
+Each value SHALL be form-encoded. The request SHALL carry no `Authorization` header and no client credentials. The SDK SHALL NOT follow a redirect from the token endpoint, because the request body carries a credential.
+
+#### Scenario: The exchange request has the token exchange form
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the token file contains "subject-token-1"
+- **WHEN** the flag definition loader refreshes
+- **THEN** the mock server should receive 1 token exchange request
+- **AND** the token exchange request header "Content-Type" should equal "application/x-www-form-urlencoded"
+- **AND** the token exchange request form field "grant_type" should equal "urn:ietf:params:oauth:grant-type:token-exchange"
+- **AND** the token exchange request form field "subject_token" should equal "subject-token-1"
+- **AND** the token exchange request form field "subject_token_type" should equal "urn:ietf:params:oauth:token-type:jwt"
+- **AND** the token exchange request form field "resource" should equal the exchange host followed by "/api/projects/12345"
+- **AND** the token exchange request should not include header "Authorization"
+
+#### Scenario: A redirect from the token endpoint is not followed
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will answer the next exchange with a redirect to "https://elsewhere.example.com/oauth/token"
+- **WHEN** the flag definition loader refreshes
+- **THEN** no request should be sent to "https://elsewhere.example.com"
+- **AND** the refresh should not throw
+
+### Requirement: Token exchange response
+
+A `200` response SHALL carry a JSON object with `access_token`, `issued_token_type` equal to `urn:ietf:params:oauth:token-type:access_token`, `token_type` equal to `Bearer` (compared without regard to case), and `expires_in`, a positive number of seconds. PostHog workload tokens start with `phw_`. The SDK SHALL treat `access_token` as opaque: it SHALL NOT parse it, decode it as a JWT, or check its prefix. It SHALL ignore fields it does not know.
+
+The SDK SHALL compute the token's expiry as the time it sent the exchange request plus `expires_in`. It SHALL NOT read the expiry from the token or assume a fixed lifetime.
+
+A `200` response that is not a JSON object, or that lacks `access_token`, or whose `expires_in` is missing, not a number, or not positive, is a failed exchange with the code `server_error`.
+
+An error response carries the OAuth error fields `error` and `error_description`, and PostHog's own error code and details, such as the URL where someone can approve a pending trust policy request. "Exchange errors" says how the SDK reads them.
+
+#### Scenario: The expiry comes from expires_in
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 900 seconds
+- **WHEN** the flag definition loader refreshes
+- **THEN** the exchange callback should receive an exchanged result with expiry "2025-01-01T00:15:00Z"
+
+#### Scenario: A success response without expires_in is a failed exchange
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will answer the next exchange with status 200 and body {"access_token":"phw_first","token_type":"Bearer"}
+- **WHEN** the flag definition loader refreshes
+- **THEN** the SDK should report a workload identity error with code "server_error" and terminal false
+- **AND** no flag definitions request should carry header "Authorization" with value "Bearer phw_first"
+
+### Requirement: Definitions requests carry the workload token
+
+With workload identity configured, the SDK SHALL send each local-evaluation flag definitions request with the header `Authorization: Bearer {access_token}`, using a valid cached workload token. The request SHALL otherwise be the request the loader sends today, for example `GET {host}/flags/definitions?token={project token}` to the ingestion host, with `If-None-Match` when it holds an ETag. A `304`, a `200` and every other response SHALL be handled as `flag-definition-loader` handles them, except for a `401` (see "Unauthorized definitions responses").
+
+The SDK SHALL NOT send a definitions request without a valid workload token. When it has none and cannot get one, it SHALL skip the request, keep its loaded definitions, and leave local evaluation as it is (see "A failed exchange never stops flag evaluation").
+
+#### Scenario: The definitions request follows the exchange
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **WHEN** the flag definition loader refreshes
+- **THEN** the mock server should receive 1 token exchange request
+- **AND** the token exchange request should come before the flag definitions request
+- **AND** the flag definitions request header "Authorization" should equal "Bearer phw_first"
+- **AND** the flag definitions request query parameter "token" should equal "test-token"
+
+#### Scenario: A cached token is reused while it is fresh
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** the flag definition loader has refreshed once
+- **WHEN** the SDK clock advances by "30 seconds"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 1 token exchange request
+- **AND** every flag definitions request header "Authorization" should equal "Bearer phw_first"
+
+### Requirement: Token refresh point
+
+The SDK SHALL cache the workload token with its expiry. It SHALL check the token before each definitions request and exchange again when the token's remaining life is at or below its refresh threshold. It SHALL NOT run a separate timer for the token.
+
+For a token whose lifetime `L` is its `expires_in`, the refresh threshold SHALL be `max(0.2 × L, 60 seconds) + J`, where `J` is a random jitter between 0 and `0.1 × L`, chosen once for each token. The jitter spreads the exchanges of a fleet that deployed together, so its instances do not exchange in lockstep. A token whose lifetime is at or below its threshold is refreshed before every definitions request.
+
+#### Scenario: The token is refreshed once 20 percent of its life is left
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** the flag definition loader has refreshed once
+- **AND** the mock token endpoint will issue workload token "phw_second" expiring in 3600 seconds
+- **WHEN** the SDK clock advances by "41 minutes"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 1 token exchange request
+- **AND** the last flag definitions request header "Authorization" should equal "Bearer phw_first"
+- **WHEN** the SDK clock advances by "7 minutes"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 2 token exchange requests
+- **AND** the last flag definitions request header "Authorization" should equal "Bearer phw_second"
+
+#### Scenario: A short-lived token keeps a 60-second margin
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 120 seconds
+- **AND** the flag definition loader has refreshed once
+- **WHEN** the SDK clock advances by "60 seconds"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 2 token exchange requests
+
+### Requirement: One exchange at a time
+
+The SDK SHALL run at most one exchange at a time per client. A caller that needs a token while an exchange is in flight SHALL wait for that exchange and use its result, success or failure, rather than start another. This holds for poll refreshes, manual refreshes, and the exchange after a `401`.
+
+#### Scenario: Concurrent refreshes share one exchange
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds after a delay of "2 seconds"
+- **WHEN** two flag definition loader refreshes start at the same time
+- **THEN** the mock server should receive 1 token exchange request
+- **AND** every flag definitions request header "Authorization" should equal "Bearer phw_first"
+
+### Requirement: Unauthorized definitions responses
+
+When a definitions request sent with a workload token gets a `401`, the SDK SHALL drop that token, exchange once, and send the definitions request once more with the new token. If that exchange fails, the SDK SHALL NOT send the request again, and the failed exchange follows "A failed exchange never stops flag evaluation". If the retried request gets a `401` too, the SDK SHALL NOT exchange or retry again for that refresh, and SHALL report the failure as `flag-definition-loader` reports an authorization failure.
+
+A `401` on a request sent with a workload token SHALL NOT by itself clear loaded definitions. The exchange after a `401` SHALL respect a `Retry-After` the SDK is honouring and the retry time of a terminal error, and otherwise MAY run before the retry time of an earlier transient failure.
+
+#### Scenario: A rejected token is replaced and the request retried once
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** the flag definition loader has refreshed once
+- **AND** the mock server will fail the next flag definition request with status 401
+- **AND** the mock token endpoint will issue workload token "phw_second" expiring in 3600 seconds
+- **AND** the mock server will return flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **WHEN** the flag definition loader refreshes
+- **THEN** the mock server should receive 2 token exchange requests
+- **AND** the last two flag definitions requests should carry "Bearer phw_first" and then "Bearer phw_second"
+- **AND** local feature flag definitions should include flag "beta-ui"
+
+#### Scenario: A second 401 stops the retry
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** local feature flag definitions include flag "beta-ui"
+- **AND** the mock server will fail every flag definition request with status 401
+- **WHEN** the flag definition loader refreshes
+- **THEN** this refresh should send exactly 2 flag definitions requests
+- **AND** local feature flag definitions should still include flag "beta-ui"
+- **AND** the refresh should not throw
+
+### Requirement: A failed exchange never stops flag evaluation
+
+A failed exchange SHALL NOT throw to the caller, crash the application, or clear loaded definitions. The SDK SHALL keep the loaded definitions and keep using its current workload token for definitions requests while that token is valid, which means before its expiry. When the token has expired and no exchange succeeds, the SDK SHALL skip definitions requests and keep evaluating flags from the loaded definitions. When no definitions are loaded, flags SHALL behave as they do before the first successful definitions load.
+
+#### Scenario: A failed refresh keeps the definitions and the current token
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** local feature flag definitions include flag "beta-ui"
+- **AND** the mock token endpoint will fail every exchange with status 503
+- **WHEN** the SDK clock advances by "50 minutes"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive more than 1 token exchange request
+- **AND** the last flag definitions request header "Authorization" should equal "Bearer phw_first"
+- **AND** local feature flag definitions should still include flag "beta-ui"
+- **AND** the refresh should not throw
+
+#### Scenario: An expired token stops definitions requests but not evaluation
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** local feature flag definitions include flag "beta-ui"
+- **AND** the mock token endpoint will fail every exchange with status 503
+- **WHEN** the SDK clock advances by "61 minutes"
+- **AND** the flag definition loader refreshes
+- **THEN** no flag definitions request should be sent after the token expired
+- **AND** the flag "beta-ui" should evaluate locally without a remote feature flag evaluation request
+
+### Requirement: Exchange errors
+
+The SDK SHALL report each failed exchange as an error with a code, a terminal flag, a message, and the server's details when the server sent any. The codes are:
+
+| Code | Terminal | When |
+|---|---|---|
+| `subject_token_unavailable` | yes | The token source failed: a missing, unreadable or empty file, a failed metadata request, or a failing function. |
+| `subject_token_expired` | yes | The subject token has expired, as PostHog's error code says or as the SDK finds before it sends the exchange. |
+| `no_matching_policy` | yes | PostHog refused the exchange because no trust policy matches the workload, because a policy request awaits approval, or for another reason without a more specific code (any other `4xx` response). |
+| `issuer_not_trusted` | yes | PostHog does not trust the subject token's issuer. |
+| `audience_mismatch` | yes | The subject token's audience is not PostHog's site URL. |
+| `rate_limited` | no | The token endpoint answered `429`. |
+| `server_error` | no | The token endpoint answered `5xx`, or a `200` the SDK cannot read. |
+| `network_error` | no | The exchange request failed before a response arrived, including a timeout. |
+
+The SDK SHALL map PostHog's own error code to the matching code above when it names one of those conditions, and SHALL otherwise map by status as the table says. The message SHALL carry the server's `error_description` when there is one. The details SHALL carry the server's details unchanged, such as an approval URL.
+
+The SDK MAY decode the subject token's payload, without verifying it, only to read its `exp` claim. When `exp` is in the past, the SDK SHALL NOT send the exchange and SHALL report `subject_token_expired`.
+
+Messages SHALL name the likely cause where one is known: an unmounted volume or a wrong path for a missing file, a token that is not being rotated for an expired one, and the expected audience, such as `https://us.posthog.com`, for an audience mismatch. No error, message or log line SHALL contain a subject token or a workload token.
+
+#### Scenario: A policy refusal is terminal and carries the server's details
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will refuse the next exchange as a pending policy request with approval URL "https://us.posthog.com/approve/example"
+- **WHEN** the flag definition loader refreshes
+- **THEN** the SDK should report a workload identity error with code "no_matching_policy" and terminal true
+- **AND** the error details should include "https://us.posthog.com/approve/example"
+
+#### Scenario: A wrong audience names the expected audience
+- **GIVEN** the SDK is initialized with token "test-token", host "https://us.i.posthog.com", and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will refuse the next exchange as an audience mismatch
+- **WHEN** the flag definition loader refreshes
+- **THEN** the SDK should report a workload identity error with code "audience_mismatch" and terminal true
+- **AND** the error message should contain "https://us.posthog.com"
+
+#### Scenario: Tokens never reach the logs
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the token file contains "subject-token-secret"
+- **AND** the mock token endpoint will issue workload token "phw_secret" expiring in 3600 seconds
+- **AND** the mock server will fail every flag definition request with status 401
+- **WHEN** the flag definition loader refreshes
+- **THEN** no SDK log line should contain "subject-token-secret"
+- **AND** no SDK log line should contain "phw_secret"
+
+### Requirement: Exchange retry timing
+
+After a failed exchange, the SDK SHALL NOT start another exchange before the failure's retry time. The one exception is the exchange after a `401`, which MAY run before the retry time of a transient failure other than `rate_limited` (see "Unauthorized definitions responses"). It SHALL check the retry time before definitions requests, as it checks the refresh point, and SHALL NOT run a separate timer. The retry time SHALL be:
+
+- **Terminal errors:** 5 minutes after the failure. The SDK SHALL log a terminal error once, with the server's message and details, and SHALL NOT log it again on later retries until the code changes or an exchange succeeds.
+- **`rate_limited`:** the time the `Retry-After` header gives, in seconds or as an HTTP date. Without a readable `Retry-After`, the transient backoff below.
+- **Other transient errors:** an exponential backoff with random jitter. The delay SHALL grow with each consecutive transient failure from an initial delay the SDK chooses, and SHALL NOT exceed 5 minutes.
+
+A successful exchange SHALL reset the backoff. The retry time applies to every refresh path, a manual refresh included.
+
+#### Scenario: A terminal error retries every 5 minutes and logs once
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** the mock token endpoint will refuse every exchange as having no matching policy
+- **AND** the flag definition loader has refreshed once
+- **WHEN** the SDK clock advances by "4 minutes"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 1 token exchange request
+- **WHEN** the SDK clock advances by "1 minute"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 2 token exchange requests
+- **AND** the SDK should record one error log about the missing trust policy
+
+#### Scenario: Transient failures back off up to 5 minutes
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will fail every exchange with status 503
+- **WHEN** the flag definition loader refreshes every "10 seconds" for "30 minutes" of SDK clock time
+- **THEN** every failed exchange result should have code "server_error" and terminal false
+- **AND** every failed exchange result should have a retry time no more than 5 minutes after its failure
+- **AND** no token exchange request should be sent before the retry time of the failure before it
+
+#### Scenario: A 429 honours Retry-After
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** the mock token endpoint will answer the next exchange with status 429 and header "Retry-After" set to "120"
+- **AND** the flag definition loader has refreshed once
+- **WHEN** the SDK clock advances by "90 seconds"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 1 token exchange request
+- **AND** the exchange callback should receive a failed result with code "rate_limited" and retry time "2025-01-01T00:02:00Z"
+- **WHEN** the SDK clock advances by "30 seconds"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 2 token exchange requests
+
+### Requirement: Exchange callback
+
+When `onExchange` is set, the SDK SHALL call it after each exchange attempt with one of:
+
+- an exchanged result, with the new token's expiry
+- a failed result, with the error (see "Exchange errors") and the retry time (see "Exchange retry timing")
+
+The callback SHALL NOT receive the subject token or the workload token. An exception or error from the callback SHALL be logged and SHALL NOT change the exchange's outcome, stop the refresh, or reach the caller of any SDK method. The SDK MAY call the callback on any thread or task, and MAY call it synchronously or asynchronously.
+
+#### Scenario: The callback reports success and failure
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source and an exchange callback
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** the mock token endpoint will refuse the next exchange as having no matching policy
+- **AND** the flag definition loader has refreshed once
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **WHEN** the SDK clock advances by "5 minutes"
+- **AND** the flag definition loader refreshes
+- **THEN** the exchange callback should receive a failed result with code "no_matching_policy" and retry time "2025-01-01T00:05:00Z"
+- **AND** the exchange callback should then receive an exchanged result with expiry "2025-01-01T01:05:00Z"
+- **AND** no exchange callback result should contain "phw_first"
+
+#### Scenario: A throwing callback does not stop the refresh
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source and an exchange callback that throws
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** the mock server will return flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **WHEN** the flag definition loader refreshes
+- **THEN** local feature flag definitions should include flag "beta-ui"
+- **AND** the refresh should not throw
+
+### Requirement: Capture and remote flag evaluation keep the project token
+
+Workload identity SHALL NOT change how the SDK sends events or evaluates flags remotely. Capture requests and `/flags` requests SHALL keep authenticating with the public project token exactly as they do without workload identity, SHALL NOT carry the workload token, and SHALL NOT wait for or trigger an exchange. An SDK configured with a personal API key or a project secret key, or with no privileged auth, SHALL behave as it did before this capability.
+
+#### Scenario: Capture and remote flags do not use the workload token
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** the flag definition loader has refreshed once
+- **WHEN** capture is called with event "Save" and distinct ID "user-123"
+- **AND** the remote feature flag "remote-only" is evaluated for distinct ID "user-123"
+- **AND** flush is called
+- **THEN** the ingestion request should include token "test-token"
+- **AND** the remote feature flag evaluation request should include token "test-token"
+- **AND** no request other than a flag definitions request should carry header "Authorization" with value "Bearer phw_first"
+- **AND** the mock server should receive 1 token exchange request

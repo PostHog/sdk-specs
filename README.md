@@ -109,6 +109,7 @@ capability-driven selection.
 | Feature Flag Called Tracker | [`openspec/specs/feature-flag-called-tracker/spec.md`](openspec/specs/feature-flag-called-tracker/spec.md) | internal behavior | Canonical |
 | Flag Definition Loader | [`openspec/specs/flag-definition-loader/spec.md`](openspec/specs/flag-definition-loader/spec.md) | internal behavior | Canonical |
 | Flag Rules V2 Local Evaluation | [`openspec/specs/flag-rules-v2-local-evaluation/spec.md`](openspec/specs/flag-rules-v2-local-evaluation/spec.md) | internal behavior (server) | Canonical |
+| Workload Identity | [`openspec/specs/workload-identity/spec.md`](openspec/specs/workload-identity/spec.md) | internal behavior (server) | Canonical |
 | HTTP Client | [`openspec/specs/http-client/spec.md`](openspec/specs/http-client/spec.md) | internal behavior | Canonical |
 | Local Feature Flag Evaluator | [`openspec/specs/local-feature-flag-evaluator/spec.md`](openspec/specs/local-feature-flag-evaluator/spec.md) | internal behavior | Canonical |
 | Persistent Storage | [`openspec/specs/persistent-storage/spec.md`](openspec/specs/persistent-storage/spec.md) | internal behavior | Canonical |

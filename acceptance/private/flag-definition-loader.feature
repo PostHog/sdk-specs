@@ -330,3 +330,46 @@ Feature: Flag Definition Loader
     Then the local evaluation result should be true
     And no direct flag definition API request should be sent
     And no remote feature flag evaluation request should have been sent
+
+  Scenario: Workload identity loads definitions without a personal API key
+    Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+    And the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+    And the mock server will return flag definitions:
+      | key     | active | rollout |
+      | beta-ui | true   | 100     |
+    When the flag definition loader refreshes
+    Then local feature flag definitions should include flag "beta-ui"
+    And the flag definitions request header "Authorization" should equal "Bearer phw_first"
+
+  Scenario: A failed exchange keeps the loaded definitions
+    Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+    And local feature flag definitions include flag "beta-ui"
+    And the mock token endpoint will refuse every exchange as having no matching policy
+    When the SDK clock advances by "2 hours"
+    And the flag definition loader refreshes
+    Then local feature flag definitions should still include flag "beta-ui"
+    And the SDK should not record a flag definition authorization error
+    And the refresh should not throw
+
+  Scenario: Workload identity fetches and stores only when this instance fetches
+    Given the SDK is initialized with token "test-token", local evaluation enabled, an external flag definition cache provider, and workload identity for project "12345" with a file token source
+    And the cache provider fetch-decision operation returns true
+    And the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+    And the mock server will return flag definitions:
+      | key     | active | rollout |
+      | beta-ui | true   | 100     |
+    When the flag definition loader refreshes
+    Then the flag definitions request header "Authorization" should equal "Bearer phw_first"
+    And local feature flag definitions should include flag "beta-ui"
+    And the cache provider should receive flag definition cache data containing flags, group type mapping, cohorts, and the snapshot matching version (legacy when omitted)
+
+  Scenario: Workload identity reading the shared cache makes no exchange
+    Given the SDK is initialized with token "test-token", local evaluation enabled, an external flag definition cache provider, and workload identity for project "12345" with a file token source
+    And the cache provider fetch-decision operation returns false
+    And the cache provider returns cached flag definitions:
+      | key     | active | rollout |
+      | beta-ui | true   | 100     |
+    When the flag definition loader refreshes
+    Then local feature flag definitions should include flag "beta-ui"
+    And no direct flag definition API request should be sent
+    And the mock server should receive no token exchange requests

@@ -38,6 +38,7 @@ The SDK SHALL reject a configuration at construction, through the channel it use
 - workload identity is set without `subjectToken`.
 - workload identity is set without `exchangeHost` and the SDK's host is not PostHog Cloud (see "Exchange host and audience").
 - workload identity is set with an `http` `exchangeHost` and the SDK's opt-in that allows `http` is not set (see "Exchange host and audience").
+- workload identity is set with an `exchangeHost` that has a path, a query or a fragment.
 
 A rejected configuration SHALL NOT send any request. The error message SHALL name the conflicting or missing setting.
 
@@ -61,9 +62,9 @@ The SDK SHALL send the token exchange to the PostHog app host, not the ingestion
 
 For any other host, the SDK SHALL NOT guess an exchange host: the configuration needs `exchangeHost`, as "Workload identity configuration errors" requires. A custom host is often an ingestion proxy, and the subject token is a credential that a proxy must not receive.
 
-The exchange host SHALL use `https`. An SDK MAY offer an explicit opt-in that allows `http`, for local development. The SDK SHALL normalize the exchange host to its origin: scheme, host and port, with no path and no trailing slash.
+The exchange host SHALL use `https`. An SDK MAY offer an explicit opt-in that allows `http`, for local development. The SDK SHALL trim a trailing slash from the exchange host. An exchange host with a path, a query or a fragment is a configuration error, because stripping it would silently change the audience.
 
-The audience is that origin, for example `https://us.posthog.com`. The SDK SHALL pass it to the token source, and SHALL build `resource` from it. PostHog accepts a subject token only when its `aud` claim equals PostHog's site URL, which for PostHog Cloud is the region's app host.
+The audience is the exchange host, for example `https://us.posthog.com`. The SDK SHALL pass it to the token source, and SHALL build `resource` from it. PostHog accepts a subject token only when its `aud` claim equals PostHog's site URL, which for PostHog Cloud is the region's app host.
 
 #### Scenario: An ingestion host maps to its region's app host
 - **GIVEN** the SDK is initialized with token "test-token", host "https://eu.i.posthog.com", and workload identity for project "12345" with a caller-supplied token source and no exchange host

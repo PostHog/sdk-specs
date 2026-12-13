@@ -217,6 +217,9 @@ Feature: Workload identity
       Then this refresh should send exactly 2 flag definitions requests
       And local feature flag definitions should still include flag "beta-ui"
       And the refresh should not throw
+      When the SDK clock advances by "1 minute"
+      And the flag definition loader refreshes
+      Then the mock server should receive no further token exchange requests
 
   Rule: A failed exchange never stops flag evaluation
 
@@ -224,7 +227,7 @@ Feature: Workload identity
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
       And the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
       And local feature flag definitions include flag "beta-ui"
-      And the mock token endpoint will fail every exchange with status 503
+      And the mock token endpoint will fail every exchange with status 503 and no error code
       When the SDK clock advances by "50 minutes"
       And the flag definition loader refreshes
       Then the mock server should receive more than 1 token exchange request
@@ -236,7 +239,7 @@ Feature: Workload identity
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
       And the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
       And local feature flag definitions include flag "beta-ui"
-      And the mock token endpoint will fail every exchange with status 503
+      And the mock token endpoint will fail every exchange with status 503 and no error code
       When the SDK clock advances by "61 minutes"
       And the flag definition loader refreshes
       Then no flag definitions request should be sent after the token expired
@@ -246,16 +249,16 @@ Feature: Workload identity
 
     Scenario: A policy refusal is terminal and carries the server's details
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
-      And the mock token endpoint will refuse the next exchange as a pending policy request with approval URL "https://us.posthog.com/approve/example"
+      And the mock token endpoint will refuse the next exchange with error code "workload_policy_request_pending" and approval URL "https://us.posthog.com/approve/example"
       When the flag definition loader refreshes
-      Then the SDK should report a workload identity error with code "no_matching_policy" and terminal true
+      Then the SDK should report a workload identity error with code "workload_policy_request_pending" and terminal true
       And the error details should include "https://us.posthog.com/approve/example"
 
     Scenario: A wrong audience names the expected audience
       Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com", and workload identity for project "12345" with a file token source
-      And the mock token endpoint will refuse the next exchange as an audience mismatch
+      And the mock token endpoint will refuse the next exchange with error code "workload_audience_mismatch" and a description naming audience "https://us.posthog.com"
       When the flag definition loader refreshes
-      Then the SDK should report a workload identity error with code "audience_mismatch" and terminal true
+      Then the SDK should report a workload identity error with code "workload_audience_mismatch" and terminal true
       And the error message should contain "https://us.posthog.com"
 
     Scenario: Tokens never reach the logs
@@ -271,7 +274,7 @@ Feature: Workload identity
 
     Scenario: A terminal error retries every 5 minutes and logs once
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
-      And the mock token endpoint will refuse every exchange as having no matching policy
+      And the mock token endpoint will refuse every exchange with error code "workload_no_matching_policy"
       And the flag definition loader has refreshed once
       When the SDK clock advances by "4 minutes"
       And the flag definition loader refreshes
@@ -283,7 +286,7 @@ Feature: Workload identity
 
     Scenario: Transient failures back off up to 5 minutes
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
-      And the mock token endpoint will fail every exchange with status 503
+      And the mock token endpoint will fail every exchange with status 503 and no error code
       When the flag definition loader refreshes every "10 seconds" for "30 minutes" of SDK clock time
       Then every failed exchange result should have code "server_error" and terminal false
       And every failed exchange result should have a retry time no more than 5 minutes after its failure
@@ -291,7 +294,7 @@ Feature: Workload identity
 
     Scenario: A 429 honours Retry-After
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
-      And the mock token endpoint will answer the next exchange with status 429 and header "Retry-After" set to "120"
+      And the mock token endpoint will answer the next exchange with status 429, no error code, and header "Retry-After" set to "120"
       And the flag definition loader has refreshed once
       When the SDK clock advances by "90 seconds"
       And the flag definition loader refreshes
@@ -305,12 +308,12 @@ Feature: Workload identity
 
     Scenario: The callback reports success and failure
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source and an exchange callback
-      And the mock token endpoint will refuse the next exchange as having no matching policy
+      And the mock token endpoint will refuse the next exchange with error code "workload_no_matching_policy"
       And the flag definition loader has refreshed once
       And the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
       When the SDK clock advances by "5 minutes"
       And the flag definition loader refreshes
-      Then the exchange callback should receive a failed result with code "no_matching_policy" and retry time "2025-01-01T00:05:00Z"
+      Then the exchange callback should receive a failed result with code "workload_no_matching_policy" and retry time "2025-01-01T00:05:00Z"
       And the exchange callback should then receive an exchanged result with expiry "2025-01-01T01:05:00Z"
       And no exchange callback result should contain "phw_first"
 

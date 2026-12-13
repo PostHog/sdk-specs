@@ -559,7 +559,7 @@ Workload identity SHALL count as privileged local-evaluation auth wherever this 
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
 - **AND** local feature flag definitions include flag "beta-ui"
-- **AND** the mock token endpoint will refuse every exchange as having no matching policy
+- **AND** the mock token endpoint will refuse every exchange with error code "workload_no_matching_policy"
 - **WHEN** the SDK clock advances by "2 hours"
 - **AND** the flag definition loader refreshes
 - **THEN** local feature flag definitions should still include flag "beta-ui"

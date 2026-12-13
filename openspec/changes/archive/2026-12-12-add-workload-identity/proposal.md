@@ -13,7 +13,7 @@ Most platforms that run servers already give each workload a short-lived OIDC to
   - The definitions request sends the PostHog workload token as `Authorization: Bearer <token>`. Nothing else about the request changes.
   - Refresh rules: cache the token with the expiry from `expires_in`, refresh before a definitions request once less than 20% of its life is left (at least 60 seconds), jitter the refresh point, and run one exchange at a time.
   - Error rules: on a `401`, drop the token, exchange once and retry once; a failed exchange keeps the loaded definitions and the current token while it is valid; terminal errors retry every 5 minutes and transient errors back off exponentially up to 5 minutes; a `429` honours `Retry-After`; a bad subject token fails loudly and names the likely cause.
-  - The error codes an SDK exposes, each with a terminal flag and optional server details.
+  - Error codes: PostHog's own error code passes through unchanged, the SDK uses its own codes only when the server sent none, and the HTTP status decides whether an error is terminal.
   - Event capture and remote `/flags` evaluation keep using the project token.
 - `flag-definition-loader`: workload identity is a third way to load definitions, next to a personal or secret key and an external flag definition cache provider. Where the loader speaks of privileged local-evaluation auth, workload identity counts, including the cache provider's fetch decision.
 - Acceptance: a new `acceptance/private/workload-identity.feature`, and four workload identity scenarios in `acceptance/private/flag-definition-loader.feature`.

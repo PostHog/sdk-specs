@@ -344,7 +344,7 @@ Feature: Flag Definition Loader
   Scenario: A failed exchange keeps the loaded definitions
     Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
     And local feature flag definitions include flag "beta-ui"
-    And the mock token endpoint will refuse every exchange as having no matching policy
+    And the mock token endpoint will refuse every exchange with error code "workload_no_matching_policy"
     When the SDK clock advances by "2 hours"
     And the flag definition loader refreshes
     Then local feature flag definitions should still include flag "beta-ui"

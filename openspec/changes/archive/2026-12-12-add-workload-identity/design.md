@@ -24,15 +24,15 @@ posthog-go is the reference implementation and is in progress. PostHog's support
 
 2. **Refresh on demand, no timer.** The SDK checks the token before each definitions request. The loader already wakes on its poll interval, so a second timer would add a lifecycle to start and stop for no benefit. With polling disabled, a manual refresh exchanges when it needs to.
 
-3. **Refresh at 20% of remaining life, at least 60 seconds, with up to 10% jitter.** 20% leaves room for several retries before expiry at any lifetime the server is likely to pick. The 60-second floor keeps a margin for a short-lived token. Jitter is chosen once per token, so a fleet that deployed together spreads out after the first refresh and stays spread. Alternative considered: refresh only on `401`. It makes every token expiry a failed request, and a fleet would still refresh in lockstep.
+3. **Refresh at 20% of remaining life, at least 60 seconds, with up to 10% jitter.** The server caps workload tokens at 10 minutes today, so the refresh margin is about 2 to 3 minutes, enough for the first retries of a transient failure. The 60-second floor keeps a margin for a short-lived token. Jitter is chosen once per token, so a fleet that deployed together spreads out after the first refresh and stays spread. Alternative considered: refresh only on `401`. It makes every token expiry a failed request, and a fleet would still refresh in lockstep.
 
 4. **Expiry from `expires_in`, measured from when the request was sent.** The workload token is opaque. Decoding it would tie SDKs to a token format the server may change, and measuring from the send time errs on the early side when the response is slow.
 
-5. **Terminal and transient errors.** A terminal error (no matching policy, untrusted issuer, wrong audience, any other refusal) needs a person to change a policy or a deployment. Retrying it quickly only adds load, so the SDK retries every 5 minutes and logs once. A transient error (network, `5xx`) usually clears on its own, so the SDK backs off exponentially, capped at 5 minutes. A token source failure and an expired subject token are transient too: a volume that mounts after the process starts, or a platform that has not rotated the file yet, fixes itself, and the backoff picks the token up sooner than a 5-minute wait. An unrecognised refusal gets its own `exchange_rejected` code rather than borrowing `no_matching_policy`, so a caller never reads a policy problem into a refusal PostHog did not explain.
+5. **Terminal and transient errors.** A terminal error (no matching policy, untrusted issuer, wrong audience, any other refusal) needs a person to change a policy or a deployment. Retrying it quickly only adds load, so the SDK retries every 5 minutes and logs once. A transient error (network, `5xx`) usually clears on its own, so the SDK backs off exponentially, capped at 5 minutes. A token source failure is transient too: a volume that mounts after the process starts, or a platform that has not written the file yet, fixes itself, and the backoff picks the token up sooner than a 5-minute wait. A refusal without a server code gets `exchange_rejected`, so a caller never reads a policy problem into a refusal PostHog did not explain.
 
-6. **Refusals without a specific code map to `no_matching_policy`.** The error list stays short and stable. The server's own message and details always reach the log and the callback, so the exact reason is never lost.
+6. **Server error codes pass through unchanged.** The error's code is PostHog's `error_code`, or the OAuth `error`, exactly as the server sent it, so a new server code reaches callers without an SDK release. The SDK only decides whether an error is terminal or transient, and it decides by status.
 
-7. **The subject token is never cached, and its `exp` may be read.** Platforms rotate the token, often more often than the PostHog token lives. Reading the subject token's `exp` without verifying it lets the SDK name an expired token before it spends an exchange. It is optional because the server reports the same condition.
+7. **The subject token is never cached.** Platforms rotate the token, often more often than the PostHog token lives.
 
 8. **No guessed exchange host for a custom host.** A custom host is often an ingestion proxy, and the subject token is a credential. The `emails` capability makes the same choice for its secret key. A self-hosted instance sets `exchangeHost`.
 
@@ -41,7 +41,6 @@ posthog-go is the reference implementation and is in progress. PostHog's support
 ## Risks / Trade-offs
 
 - [A terminal error at startup leaves the SDK without definitions for up to 5 minutes after the cause is fixed] → Flags fall back to remote evaluation as they do before any definitions load, and the `onExchange` callback lets an application surface the error at once.
-- [All source failures are terminal, so a brief metadata or function hiccup waits 5 minutes] → The refresh margin leaves time for several retries before the current token expires; the function source can retry internally.
 - [The server has not fixed the token lifetime or the exchange budget] → The SDK reads `expires_in` every time and honours `Retry-After`, so server changes need no SDK release.
 - [The harness has no mock token endpoint yet] → The features keep the legacy `@server` tag until the harness binds the steps and a reference SDK passes them.
 

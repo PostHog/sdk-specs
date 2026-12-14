@@ -31,7 +31,7 @@ Feature: Workload identity
       And the mock server should receive no requests
 
     Scenario: A custom host without an exchange host is rejected
-      When the SDK is initialized with token "test-token", host "https://proxy.example.com", and workload identity for project "12345" with a file token source and no exchange host
+      When the SDK is initialized with token "test-token", host "https://proxy.example.com", and workload identity for project "12345" with a file token source, no exchange host and no app host
       Then the SDK should report a configuration error naming the exchange host
       And the mock server should receive no requests
 
@@ -44,6 +44,13 @@ Feature: Workload identity
       And the token exchange request should go to "https://eu.posthog.com/oauth/token"
       And the token exchange request form field "resource" should equal "https://eu.posthog.com/api/projects/12345"
       And the flag definitions request should go to the host "https://eu.i.posthog.com"
+
+    Scenario: The app host setting serves as the exchange host
+      Given the SDK is initialized with token "test-token", host "https://proxy.example.com", app host "https://posthog.example.com", and workload identity for project "12345" with a caller-supplied token source and no exchange host
+      When the flag definition loader refreshes
+      Then the token source should have been called with audience "https://posthog.example.com"
+      And the token exchange request should go to "https://posthog.example.com/oauth/token"
+      And no token exchange request should go to "https://proxy.example.com"
 
   Rule: Token sources
 
@@ -220,6 +227,28 @@ Feature: Workload identity
       When the SDK clock advances by "1 minute"
       And the flag definition loader refreshes
       Then the mock server should receive no further token exchange requests
+      When the SDK clock advances by "4 minutes"
+      And the flag definition loader refreshes
+      Then the mock server should receive 1 further token exchange request
+
+    Scenario: A retry without an exchange does not start the 5-minute window
+      Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+      And the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+      And the flag definition loader has refreshed once
+      And the mock server will hold the next flag definition request and then fail it with status 401
+      And the mock token endpoint will issue workload token "phw_second" expiring in 3600 seconds
+      When a flag definition loader refresh starts
+      And the SDK clock advances by "50 minutes"
+      And a second flag definition loader refresh completes
+      And the mock server releases the held flag definition request
+      Then the mock server should receive 2 token exchange requests
+      And the last flag definitions request header "Authorization" should equal "Bearer phw_second"
+      Given the mock server will fail the next flag definition request with status 401
+      And the mock token endpoint will issue workload token "phw_third" expiring in 3600 seconds
+      When the SDK clock advances by "1 minute"
+      And the flag definition loader refreshes
+      Then the mock server should receive 3 token exchange requests
+      And the last two flag definitions requests should carry "Bearer phw_second" and then "Bearer phw_third"
 
   Rule: A failed exchange never stops flag evaluation
 
@@ -303,6 +332,12 @@ Feature: Workload identity
       When the SDK clock advances by "30 seconds"
       And the flag definition loader refreshes
       Then the mock server should receive 2 token exchange requests
+
+    Scenario: A 5xx ignores Retry-After
+      Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+      And the mock token endpoint will answer the next exchange with status 503, no error code, and header "Retry-After" set to "3600"
+      When the flag definition loader refreshes
+      Then the exchange callback should receive a failed result with code "server_error" and a retry time no more than 5 minutes after the failure
 
   Rule: Exchange callback
 

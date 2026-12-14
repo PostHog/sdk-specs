@@ -45,4 +45,4 @@ The spec deliberately does not fix these. An SDK that follows the refresh and er
 - **Exchange budget.** How many exchanges a project or a workload may make before a `429`. The SDK honours `Retry-After` and jitters its refresh point, but does not know the budget.
 - **Decrypted payloads.** Whether a definitions response authenticated with a workload token carries decrypted payloads for encrypted remote config flags, as a personal API key does today.
 - **Optional `projectId`.** Whether the server could take the project from the trust policy, so the exchange no longer needs `resource`. Today the SDK always sends it.
-- **Self-hosted `exchangeHost`.** How a self-hosted PostHog instance exposes the exchange and which audience its subject tokens need. Until then an SDK whose host is not PostHog Cloud needs an explicit `exchangeHost`.
+- **Self-hosted `exchangeHost`.** How a self-hosted PostHog instance exposes the exchange and which audience its subject tokens need. Until then an SDK whose host is not PostHog Cloud needs an explicit `exchangeHost` or app host.

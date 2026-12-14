@@ -29,7 +29,7 @@ A server SDK that loads local-evaluation flag definitions MAY offer an optional 
 |---|---|---|
 | `workloadIdentity.projectId` | yes | The PostHog project ID that the exchange names in `resource`. |
 | `workloadIdentity.subjectToken` | yes | A token source that returns a fresh platform OIDC token (see "Token sources"). |
-| `workloadIdentity.exchangeHost` | no | The host of the token endpoint. The default comes from the SDK's host (see "Exchange host and audience"). |
+| `workloadIdentity.exchangeHost` | no | The host of the token endpoint. The default is the SDK's app host setting, or comes from the SDK's host (see "Exchange host and audience"). |
 | `workloadIdentity.onExchange` | no | A callback the SDK calls after each exchange (see "Exchange callback"). |
 
 With workload identity configured, the SDK SHALL authenticate its local-evaluation flag definition requests with a PostHog workload token that it gets by exchanging the platform's OIDC token, and SHALL enable local evaluation as it does when a personal API key is configured. The SDK SHALL NOT need a personal API key or a project secret key for local evaluation.
@@ -57,9 +57,9 @@ The SDK SHALL reject a configuration at construction, through the channel it use
 - workload identity and a personal API key are both set. A project secret key in the SDK's privileged-key setting counts as a personal API key here.
 - workload identity is set without `projectId`, or with a `projectId` that is not a positive integer. An SDK MAY accept the ID as a string of decimal digits.
 - workload identity is set without `subjectToken`.
-- workload identity is set without `exchangeHost` and the SDK's host is not PostHog Cloud (see "Exchange host and audience").
-- workload identity is set with an `http` `exchangeHost` and the SDK's opt-in that allows `http` is not set (see "Exchange host and audience").
-- workload identity is set with an `exchangeHost` that has a path, a query or a fragment.
+- workload identity is set without `exchangeHost`, the SDK has no caller-set app host, and the SDK's host is not PostHog Cloud (see "Exchange host and audience").
+- workload identity is set and the exchange host uses `http` while the SDK's opt-in that allows `http` is not set (see "Exchange host and audience").
+- workload identity is set and the exchange host has credentials, a path, a query or a fragment.
 
 A rejected configuration SHALL NOT send any request. The error message SHALL name the conflicting or missing setting.
 
@@ -73,17 +73,25 @@ A rejected configuration SHALL NOT send any request. The error message SHALL nam
 #### Scenario: A custom host without an exchange host is rejected
 - **GIVEN** a fresh SDK acceptance test harness
 - **AND** the mock PostHog server is reset
-- **WHEN** the SDK is initialized with token "test-token", host "https://proxy.example.com", and workload identity for project "12345" with a file token source and no exchange host
+- **WHEN** the SDK is initialized with token "test-token", host "https://proxy.example.com", and workload identity for project "12345" with a file token source, no exchange host and no app host
 - **THEN** the SDK should report a configuration error naming the exchange host
 - **AND** the mock server should receive no requests
 
 ### Requirement: Exchange host and audience
 
-The SDK SHALL send the token exchange to the PostHog app host, not the ingestion host. Without a caller-set `exchangeHost`, `us.i.posthog.com`, `us.posthog.com` and `app.posthog.com` SHALL map to `https://us.posthog.com`, and `eu.i.posthog.com` and `eu.posthog.com` SHALL map to `https://eu.posthog.com`. A caller-set `exchangeHost` SHALL win. When it names a PostHog Cloud host, it maps to that region's app host as above.
+The SDK SHALL send the token exchange to the PostHog app host, not the ingestion host. The exchange host SHALL be the first of these that is set:
 
-For any other host, the SDK SHALL NOT guess an exchange host: the configuration needs `exchangeHost`, as "Workload identity configuration errors" requires. A custom host is often an ingestion proxy, and the subject token is a credential that a proxy must not receive.
+1. the caller-set `exchangeHost`
+2. the SDK's caller-set app host, in an SDK that has that setting (`appHost` in `emails`)
+3. the app host of the SDK's host, when that host is PostHog Cloud
 
-The exchange host SHALL use `https`. An SDK MAY offer an explicit opt-in that allows `http`, for local development. The SDK SHALL trim a trailing slash from the exchange host. An exchange host with a path, a query or a fragment is a configuration error, because stripping it would silently change the audience.
+`us.i.posthog.com`, `us.posthog.com` and `app.posthog.com` SHALL map to `https://us.posthog.com`, and `eu.i.posthog.com` and `eu.posthog.com` SHALL map to `https://eu.posthog.com`. The mapping applies to all three sources.
+
+When none of the three gives a host, the configuration is an error, as "Workload identity configuration errors" requires. The SDK SHALL NOT take the exchange host from any other setting and SHALL NOT guess it from a host that is not PostHog Cloud. A custom host is often an ingestion proxy, and the subject token is a credential that a proxy must not receive. The app host setting is different: the caller sets it explicitly as the PostHog app host, and the SDK already sends its secret key there.
+
+The rules below apply to the exchange host whichever setting it came from. A configuration error SHALL name the setting the value came from.
+
+The exchange host SHALL use `https`. An SDK MAY offer an explicit opt-in that allows `http`, for local development. The SDK SHALL trim a trailing slash from the exchange host. An exchange host with credentials, a path, a query or a fragment is a configuration error, because stripping them would silently change the audience.
 
 The audience is the exchange host, for example `https://us.posthog.com`. The SDK SHALL pass it to the token source, and SHALL build `resource` from it. PostHog accepts a subject token only when its `aud` claim equals PostHog's site URL, which for PostHog Cloud is the region's app host.
 
@@ -94,6 +102,13 @@ The audience is the exchange host, for example `https://us.posthog.com`. The SDK
 - **AND** the token exchange request should go to "https://eu.posthog.com/oauth/token"
 - **AND** the token exchange request form field "resource" should equal "https://eu.posthog.com/api/projects/12345"
 - **AND** the flag definitions request should go to the host "https://eu.i.posthog.com"
+
+#### Scenario: The app host setting serves as the exchange host
+- **GIVEN** the SDK is initialized with token "test-token", host "https://proxy.example.com", app host "https://posthog.example.com", and workload identity for project "12345" with a caller-supplied token source and no exchange host
+- **WHEN** the flag definition loader refreshes
+- **THEN** the token source should have been called with audience "https://posthog.example.com"
+- **AND** the token exchange request should go to "https://posthog.example.com/oauth/token"
+- **AND** no token exchange request should go to "https://proxy.example.com"
 
 ### Requirement: Token sources
 
@@ -127,7 +142,7 @@ The file source SHALL take a file path. It SHALL read the file on every exchange
 
 It serves platforms that write a rotated token to a file: Kubernetes service account token projection, Render, Nomad and a SPIRE agent writing a JWT-SVID.
 
-A missing or unreadable file SHALL fail with `subject_token_unavailable` and a message that names the path and the likely cause: the volume is not mounted, or the path is wrong. An empty file SHALL fail with `subject_token_unavailable` and a message that names the path and says the platform has not written a token there.
+A missing file SHALL fail with `subject_token_unavailable` and a message that names the path and the likely cause: the volume is not mounted, or the path is wrong. A file the SDK cannot read for another reason SHALL fail with `subject_token_unavailable` and a message that names the path and the operating system's error. An empty file SHALL fail with `subject_token_unavailable` and a message that names the path and says the platform has not written a token there.
 
 #### Scenario: The file is read on every exchange
 - **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
@@ -154,7 +169,7 @@ A missing or unreadable file SHALL fail with `subject_token_unavailable` and a m
 
 The Google Cloud source SHALL send `GET http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience={audience}`, with the audience URL-encoded, and the header `Metadata-Flavor: Google`. It SHALL return the trimmed response body. It serves Compute Engine, Cloud Run, Cloud Functions and GKE workloads that use the default service account.
 
-A response that is not `2xx`, an empty body, or a failure to reach the metadata server SHALL fail with `subject_token_unavailable`. The message SHALL say that the metadata server could not issue an identity token, which usually means the code is not running on Google Cloud.
+A response that is not `2xx`, an empty body, or a failure to reach the metadata server SHALL fail with `subject_token_unavailable`. The message SHALL say that the metadata server could not issue an identity token, which usually means the code is not running on Google Cloud or the workload has no service account attached.
 
 #### Scenario: The metadata request names the audience
 - **GIVEN** the SDK is initialized with token "test-token", host "https://us.i.posthog.com", and workload identity for project "12345" with a Google Cloud token source
@@ -241,7 +256,7 @@ An error response carries the OAuth fields `error` and `error_description`, Post
 
 ### Requirement: Definitions requests carry the workload token
 
-With workload identity configured, the SDK SHALL send each local-evaluation flag definitions request with the header `Authorization: Bearer {access_token}`, using a valid cached workload token. The request SHALL otherwise be the request the loader sends today, for example `GET {host}/flags/definitions?token={project token}` to the ingestion host, with `If-None-Match` when it holds an ETag. A `304`, a `200` and every other response SHALL be handled as `flag-definition-loader` handles them, except for a `401` (see "Unauthorized definitions responses").
+With workload identity configured, the SDK SHALL send each local-evaluation flag definitions request with the header `Authorization: Bearer {access_token}`, using a valid cached workload token. The request SHALL otherwise be the request the loader sends today, for example `GET {host}/flags/definitions?token={project token}` to the host the loader uses for a definitions request with a privileged key, with `If-None-Match` when it holds an ETag. "Exchange host and audience" does not govern this host: when it is an ingestion proxy, the workload token goes to the proxy, as a personal API key does. A `304`, a `200` and every other response SHALL be handled as `flag-definition-loader` handles them, except for a `401` (see "Unauthorized definitions responses").
 
 The SDK SHALL NOT send a definitions request without a valid workload token. When it has none and cannot get one, it SHALL skip the request, keep its loaded definitions, and leave local evaluation as it is (see "A failed exchange never stops flag evaluation").
 
@@ -307,9 +322,17 @@ Because every waiter shares the exchange, each exchange attempt, including the c
 
 ### Requirement: Unauthorized definitions responses
 
-When a definitions request sent with a workload token gets a `401`, the SDK SHALL drop that token if it is still the cached token, exchange once, and send the definitions request once more with the new token. If the cached token is already a different one, the SDK SHALL send the request once more with it instead. If the exchange fails, the SDK SHALL NOT send the request again, and the failed exchange follows "A failed exchange never stops flag evaluation". If the retried request gets a `401` too, the SDK SHALL NOT exchange or retry again for that refresh, and SHALL report the failure as `flag-definition-loader` reports an authorization failure.
+When a definitions request sent with a workload token gets a `401`, the SDK SHALL take the first of these steps that applies. "The rejected token" is the token that request carried.
 
-The SDK SHALL exchange because of a `401` at most once every 5 minutes. A `401` inside that window SHALL be reported as `flag-definition-loader` reports an authorization failure, with no exchange. The exchange after a `401` SHALL NOT run before a `Retry-After` time or the retry time of a terminal error. A `401` on a request sent with a workload token SHALL NOT by itself clear loaded definitions.
+1. The cached token is valid and is not the rejected token. The SDK SHALL send the request once more with the cached token, and SHALL NOT exchange.
+2. An exchange is in flight. The SDK SHALL drop the rejected token if it is still the cached token, wait for that exchange (see "One exchange at a time"), and, if it succeeds, send the request once more with the new token.
+3. The SDK started an exchange because of a `401` less than 5 minutes ago. The SDK SHALL NOT exchange and SHALL NOT send the request again. It SHALL keep the cached token.
+4. The retry time of a failed exchange has not passed (see "Exchange retry timing"). The SDK SHALL drop the rejected token, and SHALL NOT exchange or send the request again.
+5. Otherwise, the SDK SHALL drop the rejected token, record the current time as the start of the 5-minute window, exchange once, and, if the exchange succeeds, send the request once more with the new token.
+
+Only step 5 starts the 5-minute window. The window starts when that exchange starts, whether it succeeds or fails. Steps 1 to 4 SHALL NOT start or extend it. An exchange the SDK starts for any other reason, such as the refresh point, SHALL NOT start it and is not limited by it.
+
+If the exchange in step 2 or 5 fails, the SDK SHALL NOT send the request again, and the failed exchange follows "A failed exchange never stops flag evaluation". If the request the SDK sent again gets a `401` too, the SDK SHALL NOT apply these steps again for that refresh. In steps 3 and 4, and after a second `401`, the SDK SHALL report the failure as `flag-definition-loader` reports an authorization failure. A `401` on a request sent with a workload token SHALL NOT by itself clear loaded definitions.
 
 #### Scenario: A rejected token is replaced and the request retried once
 - **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
@@ -336,6 +359,28 @@ The SDK SHALL exchange because of a `401` at most once every 5 minutes. A `401` 
 - **WHEN** the SDK clock advances by "1 minute"
 - **AND** the flag definition loader refreshes
 - **THEN** the mock server should receive no further token exchange requests
+- **WHEN** the SDK clock advances by "4 minutes"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 1 further token exchange request
+
+#### Scenario: A retry without an exchange does not start the 5-minute window
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "phw_first" expiring in 3600 seconds
+- **AND** the flag definition loader has refreshed once
+- **AND** the mock server will hold the next flag definition request and then fail it with status 401
+- **AND** the mock token endpoint will issue workload token "phw_second" expiring in 3600 seconds
+- **WHEN** a flag definition loader refresh starts
+- **AND** the SDK clock advances by "50 minutes"
+- **AND** a second flag definition loader refresh completes
+- **AND** the mock server releases the held flag definition request
+- **THEN** the mock server should receive 2 token exchange requests
+- **AND** the last flag definitions request header "Authorization" should equal "Bearer phw_second"
+- **GIVEN** the mock server will fail the next flag definition request with status 401
+- **AND** the mock token endpoint will issue workload token "phw_third" expiring in 3600 seconds
+- **WHEN** the SDK clock advances by "1 minute"
+- **AND** the flag definition loader refreshes
+- **THEN** the mock server should receive 3 token exchange requests
+- **AND** the last two flag definitions requests should carry "Bearer phw_second" and then "Bearer phw_third"
 
 ### Requirement: A failed exchange never stops flag evaluation
 
@@ -377,11 +422,11 @@ The code SHALL be the `error_code` field of the error body when present, and oth
 | `server_error` | A `5xx` with no code, or a `200` the SDK cannot read. |
 | `exchange_rejected` | Any other refusal with no code. |
 
-The status, not the code, decides the terminal flag. A `429`, a `5xx`, a `200` the SDK cannot read, a network error and a token source failure are transient. Every other refusal (a `4xx`) is terminal.
+The status, not the code, decides the terminal flag. A `429`, a `5xx`, a `200` the SDK cannot read, a network error and a token source failure are transient. Every other status that is not `200`, such as a `4xx` or an unfollowed redirect, is terminal.
 
-The message SHALL be the server's `error_description` when present. The details SHALL carry every other field of the error body unchanged. PostHog puts extra fields, such as an approval URL, at the top level of the body.
+The message SHALL be the server's `error_description` when present. The details SHALL carry every field of the error body other than `error`, `error_code` and `error_description`, unchanged. PostHog puts extra fields, such as an approval URL, at the top level of the body.
 
-The SDK's own messages SHALL name the likely cause: an unmounted volume or a wrong path for a missing file, a token the platform has not written for an empty file, and code that is not running on Google Cloud for a failed metadata request. The server's description covers the rest. No error, message or log line SHALL contain a subject token or a workload token.
+The SDK's own messages SHALL name the likely cause: an unmounted volume or a wrong path for a missing file, a token the platform has not written for an empty file, and code that is not running on Google Cloud, or a workload without a service account, for a failed metadata request. The server's description covers the rest. No error, message or log line SHALL contain a subject token or a workload token.
 
 #### Scenario: A policy refusal is terminal and carries the server's details
 - **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
@@ -408,13 +453,15 @@ The SDK's own messages SHALL name the likely cause: an unmounted volume or a wro
 
 ### Requirement: Exchange retry timing
 
-After a failed exchange, the SDK SHALL NOT start another exchange before the failure's retry time. The one exception is the exchange after a `401`, which MAY run before the retry time of a transient failure that has no `Retry-After` time (see "Unauthorized definitions responses"). It SHALL check the retry time before definitions requests, as it checks the refresh point, and SHALL NOT run a separate timer. The retry time SHALL be:
+After a failed exchange, the SDK SHALL NOT start another exchange before the failure's retry time. This holds for the exchange after a `401` too (see "Unauthorized definitions responses"). It SHALL check the retry time before definitions requests, as it checks the refresh point, and SHALL NOT run a separate timer. The retry time SHALL be:
 
-- **Terminal errors:** 5 minutes after the failure. The SDK SHALL log a terminal error once, with the server's message and details, and SHALL NOT log it again on later retries until the code changes or an exchange succeeds.
-- **`rate_limited`:** the time the `Retry-After` header gives, in seconds or as an HTTP date. Without a readable `Retry-After`, the transient backoff below.
-- **Other transient errors:** an exponential backoff with random jitter. The delay SHALL grow with each consecutive transient failure from an initial delay the SDK chooses, and SHALL NOT exceed 5 minutes.
+- **Terminal errors:** 5 minutes after the failure.
+- **A `429`:** the time the `Retry-After` header gives, in seconds or as an HTTP date. The SDK SHALL NOT wait longer than 1 hour for a `Retry-After`, so a wrong header cannot stop exchanges for longer. A `Retry-After` that is missing, unreadable, zero, negative or in the past counts as absent, and the transient backoff below applies.
+- **Other transient errors, a `5xx` included:** an exponential backoff with random jitter. The SDK SHALL ignore `Retry-After` on a `5xx`, so a failing server cannot stop exchanges for longer than the backoff allows. The delay SHALL grow with each transient failure since the last successful exchange, from an initial delay the SDK chooses, and SHALL NOT exceed 5 minutes. A terminal failure SHALL NOT advance the backoff.
 
 A successful exchange SHALL reset the backoff. The retry time applies to every refresh path, a manual refresh included.
+
+The SDK SHALL log a terminal failure and a `subject_token_unavailable` failure at error level, with the message and details. These failures need someone to change something, such as a trust policy or a token volume. The SDK SHALL log such a failure once, and SHALL NOT log it again on later failures until a failure it logs at error level has a different code or an exchange succeeds. The SDK MAY log other transient failures at warning level on every failure.
 
 #### Scenario: A terminal error retries every 5 minutes and logs once
 - **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
@@ -449,6 +496,13 @@ A successful exchange SHALL reset the backoff. The retry time applies to every r
 - **WHEN** the SDK clock advances by "30 seconds"
 - **AND** the flag definition loader refreshes
 - **THEN** the mock server should receive 2 token exchange requests
+
+#### Scenario: A 5xx ignores Retry-After
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** the mock token endpoint will answer the next exchange with status 503, no error code, and header "Retry-After" set to "3600"
+- **WHEN** the flag definition loader refreshes
+- **THEN** the exchange callback should receive a failed result with code "server_error" and a retry time no more than 5 minutes after the failure
 
 ### Requirement: Exchange callback
 

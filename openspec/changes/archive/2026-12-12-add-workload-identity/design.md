@@ -34,7 +34,7 @@ posthog-go is the reference implementation and is in progress. PostHog's support
 
 7. **The subject token is never cached.** Platforms rotate the token, often more often than the PostHog token lives.
 
-8. **No guessed exchange host for a custom host.** A custom host is often an ingestion proxy, and the subject token is a credential. The `emails` capability makes the same choice for its secret key. A self-hosted instance sets `exchangeHost`.
+8. **No guessed exchange host for a custom host.** A custom host is often an ingestion proxy, and the subject token is a credential. The `emails` capability makes the same choice for its secret key. A self-hosted instance sets `exchangeHost`, or the SDK's app host setting, which the caller sets explicitly as the PostHog app host and which already receives the secret key.
 
 9. **A personal API key and workload identity together are an error.** Allowing both would need a precedence rule, and a deployment that moves to workload identity would keep the long-lived key it meant to remove.
 

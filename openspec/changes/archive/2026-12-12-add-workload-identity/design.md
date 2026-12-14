@@ -36,7 +36,7 @@ posthog-go is the reference implementation and is in progress. PostHog's support
 
 8. **No guessed exchange host for a custom host.** A custom host is often an ingestion proxy, and the subject token is a credential. The `emails` capability makes the same choice for its secret key. A self-hosted instance sets `exchangeHost`, or the SDK's app host setting, which the caller sets explicitly as the PostHog app host and which already receives the secret key.
 
-9. **A personal API key and workload identity together are an error.** Allowing both would need a precedence rule, and a deployment that moves to workload identity would keep the long-lived key it meant to remove.
+9. **A personal API key or a project secret key with workload identity is an error, in any setting.** Allowing both would need a precedence rule, and a deployment that moves to workload identity would keep the long-lived key it meant to remove. This includes a secret key the SDK uses only for another feature, such as sending email: those features are unavailable while workload identity is configured, because the workload token never stands in for a key.
 
 ## Risks / Trade-offs
 

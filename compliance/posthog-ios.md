@@ -1,9 +1,59 @@
 # posthog-ios — SDK Compliance
 
 **Repo:** [PostHog/posthog-ios](https://github.com/PostHog/posthog-ios)
-**Audited commit:** tag `4.0.5` at `c8fcc2c069c7119253aa5219c45c369f16d669dc` ([tag](https://github.com/PostHog/posthog-ios/tree/4.0.5)), re-audited on 2026-11-24 as a delta from `e27cbe4cb` (see [4.0.5 re-audit](#405-re-audit-2026-11-24)); before that audited on 2026-11-05 at `3460e534a` and re-checked on 2026-11-10 at `e27cbe4cb` on the 4.0 release branch ([PostHog/posthog-ios#873](https://github.com/PostHog/posthog-ios/pull/873)) (see [Re-check](#re-check-2026-11-10))
-**Audited against sdk-specs commit:** `44fe27a` (includes merged capture v1, [#146](https://github.com/PostHog/sdk-specs/pull/146)); previously `752f899` plus #146 at `d387ab79`, first audited against `dd11a6b`
-**Summary:** 43 ✅ · 15 🟡 · 1 ❌ · 11 ➖ (70 rows; #274 moved one row from 🟡 to ✅ when a flag result list could carry payloads, and row 60 moved from ✅ to 🟡 on 2026-12-01 for the replay flag-called report, which was reversed on 2026-12-11 (change `stop-internal-flag-called`); previous audit at `e27cbe4cb` scored 44/14/1/10 on 69 rows)
+**Audited commit:** release tag `4.5.5` at `0636edc3b7caccb3a1fb66b0f87fff90ffa3feac` ([tag](https://github.com/PostHog/posthog-ios/releases/tag/4.5.5)) — re-audited on 2026-12-14 as a targeted delta from `c8fcc2c0` (tag `4.0.5`, 2026-11-24; see [4.5.5 re-audit](#455-re-audit-2026-12-14)). Earlier: 2026-11-05 at `3460e534a`, re-checked 2026-11-10 at `e27cbe4cb` on the 4.0 release branch ([PostHog/posthog-ios#873](https://github.com/PostHog/posthog-ios/pull/873)) (see [Re-check](#re-check-2026-11-10))
+**Audited against sdk-specs commit:** `4ea3d51`; previously `44fe27a`, `752f899` plus #146 at `d387ab79`, first audited against `dd11a6b`
+**Summary:** 43 ✅ · 16 🟡 · 1 ❌ · 12 ➖ · 0 ❓ (72 rows, counted from the matrix table below; 43/15/1/11 on 70 rows at `4.0.5` — see the roll-up correction note in [README.md](README.md); previous audit at `e27cbe4cb` scored 44/14/1/10 on 69 rows)
+
+## 4.5.5 re-audit (2026-12-14)
+
+**Why this run:** rotation priority 1, alongside posthog-android. The same four spec changes bind
+both mobile SDKs — [#286](https://github.com/PostHog/sdk-specs/pull/286) and
+[#312](https://github.com/PostHog/sdk-specs/pull/312) (`session-replay-ingestion-controls`,
+`session-replay-trigger-groups`), [#296](https://github.com/PostHog/sdk-specs/pull/296)
+(`surveys`) — and `session-replay-trigger-groups` cited an **unmerged posthog-ios branch**
+(`feat/replay-v2-trigger-groups` at `23ffc5a905`) as its reference for three mobile requirements.
+That work shipped in 4.1.0 ([PostHog/posthog-ios#1113](https://github.com/PostHog/posthog-ios/pull/1113)),
+so this run scores it against released code for the first time.
+
+**Scope — a targeted re-audit, not a 72-row re-derivation.** The repo advanced from `c8fcc2c0`
+(4.0.5) to `0636edc3` (4.5.5), 30 releases. This run scored:
+
+- the **two rows new to the matrix**: Flag Rules V2 Local Evaluation (➖) and Session Replay Trigger
+  Groups ([n31](#n31));
+- every row the spec delta lands on: Session Replay Ingestion Controls ([n32](#n32)), Surveys
+  ([n29](#n29));
+- the rows whose code moved in that range and that carried an open finding: Capture and Capture AI
+  ([n4](#n4), [n27](#n27)), closed by
+  [#1095](https://github.com/PostHog/posthog-ios/pull/1095).
+
+Rows outside that set carry forward from 4.0.5 and say so. Line references in this run's sections
+are at `4.5.5`; older sections keep the refs they were written against.
+
+| Contract | 4.0.5 | 4.5.5 | Why |
+|---|---|---|---|
+| Flag Rules V2 Local Evaluation | — | ➖ | **new row**: applicability is `server`; iOS has no local rule engine |
+| Session Replay Trigger Groups | — | 🟡 | **new row**: V2 groups ship in full, including the `$snapshot` skip; the flag leg reports `$feature_flag_called`, which #312 forbids ([n31](#n31)) |
+| Capture AI | 🟡 | ✅ | Its only gap was the inherited `Set`/`NSSet` drop, fixed by [#1095](https://github.com/PostHog/posthog-ios/pull/1095) ([n27](#n27)) |
+| Capture | 🟡 | 🟡 | `Set`/`NSSet` now serialize as arrays; the other #215-era gaps stand ([n4](#n4)) |
+| Surveys | ✅ | 🟡 | The optional-question Skip of #296 conforms; eligibility reads outside the `survey-targeting-` prefix still send `$feature_flag_called`, which #312 now forbids ([n29](#n29)) |
+| Session Replay Ingestion Controls | 🟡 | 🟡 | The `errorsWhileComputingFlags` re-arm gap is fixed; the linked-flag report is now the open finding ([n32](#n32)) |
+
+posthog-ios moves from 43/15/1/11 on 70 rows to **43/16/1/12** on 72 rows (61%→60%, on denominator
+growth and one row that the spec moved under it).
+
+**Roll-up correction.** [README.md](README.md) carried posthog-ios as 44 ✅ · 14 🟡, one row ahead
+of this file's own table, which has read 43 ✅ · 15 🟡 since 2026-11-24. The table is the authority
+and the roll-up is corrected to match it; no cell changed to make that happen.
+
+**Three of this run's findings are one reversal.** [#312](https://github.com/PostHog/sdk-specs/pull/312)
+(merged 2026-12-12) reverses the archived `report-replay-linked-flag-as-called`: a replay or survey
+flag read SHALL now send no `$feature_flag_called`. 4.5.5 shipped the opposite —
+[#1140](https://github.com/PostHog/posthog-ios/pull/1140) (linked flag) and
+[#1141](https://github.com/PostHog/posthog-ios/pull/1141) (flag legs) — because that is what the
+spec asked for when they were written.
+[PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203) is open and removes
+every report, including the survey one.
 
 Note on repo layout: `posthog-ios` is a single-package repo, distributed through Swift Package Manager
 only from 4.0. Core SDK logic lives at `PostHog/` (flat files: `PostHogSDK.swift` — the main public
@@ -197,8 +247,8 @@ apply.
 | 2 | Traces | ❌ | [n2] |
 | 3 | Tracing Headers | ✅ | new server span-context bridge requirements (#129) are `@server` only |
 | 4 | Alias | 🟡 | [n3] |
-| 5 | Capture | 🟡 | was ✅; [n4]; #215: a `Set`/`NSSet` property is dropped instead of sent as a JSON array. Capture v1 wire conforms (merged #146); registered `$process_person_profile` left off identity events; empty event names dropped; `NSNull` properties omitted (#1047, now a MAY); own `$lib` pair filled after caller properties (#1050); empty variant left out of `$active_feature_flags` |
-| 6 | Capture AI | 🟡 | was ✅; inherits Capture's #215 `Set`/`NSSet` drop ([n4]). Merged #146 applies it to "client SDKs on capture v1 that ship an AI method"; the AI lane conforms, including the `NSNull` cleanup (#1047) — [n27] |
+| 5 | Capture | 🟡 | [n4]; #215 closed at 4.5.5 — a `Set`/`NSSet` property now serializes as a JSON array ([#1095](https://github.com/PostHog/posthog-ios/pull/1095)). Capture v1 wire conforms (merged #146); registered `$process_person_profile` left off identity events; empty event names dropped; `NSNull` properties omitted (#1047, now a MAY); own `$lib` pair filled after caller properties (#1050); empty variant left out of `$active_feature_flags` |
+| 6 | Capture AI | ✅ | was 🟡; its only gap, the inherited `Set`/`NSSet` drop, is fixed at 4.5.5 ([#1095](https://github.com/PostHog/posthog-ios/pull/1095)). The AI lane conforms, including the `NSNull` cleanup (#1047) — [n27] |
 | 7 | Capture Exception | ✅ | [n5]; `NSNull` custom properties omitted (#1047); synthesized stacks start at the caller (#224, posthog-ios#1079) |
 | 8 | Create Person Profile | ➖ | unchanged — spec Applicability still says only the posthog-js family exposes it; no `createPersonProfile` in iOS |
 | 9 | Debug | ✅ | |
@@ -246,23 +296,25 @@ apply.
 | 51 | Feature Flag Cache | ✅ | was 🟡; malformed → `nil`, bootstrap payloads decoded once — [n20] |
 | 52 | Feature Flag Called Tracker | ✅ | [n21]; client-level event default (#153), missing flag reports no value (#202) and `evaluation_failed` (#211, posthog-ios#1059) met; config-version-2 attribution needs `/flags?v=4`, which iOS does not request |
 | 53 | Flag Definition Loader | ➖ | unchanged: new keyless-provider and polling-opt-out requirements are server-only |
-| 54 | HTTP Client | ✅ | [n22]; gzip by default; `compression = .none` turns compression off for every request except the AI lane, which has its own `captureAiCompression`, as #146 now allows |
-| 55 | Local Feature Flag Evaluator | ➖ | unchanged: no local rule engine |
-| 56 | Persistent Storage | 🟡 | [n23] |
-| 57 | Remote Config | ✅ | |
-| 58 | Retry Queue | ✅ | capture v1 status set; jitter factor `[0.75, 1.25)`, capped at 30 s, `Retry-After` floor applied after jitter, also on 2xx retries (`PostHog/PostHogQueue.swift:14-43`, `:247-256`); no attempt limit (client allowance); retries exclude new events (#180) |
-| 59 | Session Manager | ✅ | |
-| 60 | Session Replay Ingestion Controls | 🟡 | was ✅; since 2026-12-11 (change `stop-internal-flag-called`, reversing `report-replay-linked-flag-as-called`) reading the V1 linked flag or a V2 flag leg SHALL NOT send `$feature_flag_called`. 4.0.5 reports the V1 linked flag, so it does not conform; [PostHog/posthog-ios](https://github.com/PostHog/posthog-ios) branch `fix/stop-internal-flag-called` at `a157078f3` removes the V1 report and the unshipped flag-leg report ([PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203)), which also replaces the React Native skip of [#1141](https://github.com/PostHog/posthog-ios/pull/1141). Gap: after a `/flags` response with `errorsWhileComputingFlags`, iOS re-arms replay from the response-only flags (`PostHog/PostHogRemoteConfig.swift:648`, from `:565`), not the merged `loadedFeatureFlags` (`:608`); a linked flag that keeps its cached value through that response (not recomputed, or `failed: true`, dropped at `:1461`) holds recording off while `getFeatureFlag` returns the cached value. posthog-android conforms (`PostHogRemoteConfig.kt:1061`, `:1099` at `9655a572`). |
-| 61 | Session Replay Privacy | 🟡 | was ❌; 4.0 removes wireframe mode, the only path that leaked; SwiftUI `postHogMask()` wins over an enclosing `postHogNoMask()` (over-masks, not a leak) — [n24] |
-| 62 | Surveys | ✅ | popup-delay (#121) and wait-period (#102) SHALLs met since #1049; `survey-targeting-` reads send no event (#181) and surveys default on (#226); since 2026-12-11 every eligibility read SHALL be silent, which 4.0.5 meets only for `survey-targeting-` keys (not re-scored; fixed on branch `fix/stop-internal-flag-called`); the SHOULD eligibility re-check when the delay elapses is not met and not scored — [n29] |
-| 63 | Bootstrap | ✅ | [n25] |
-| 64 | MCP Analytics | ➖ | Applicability is `server` add-on; no iOS package |
-| 65 | Session Replay Debug Properties | 🟡 | [n26]; (c) and (d) fixed ((d) by posthog-ios#1090, 4.0.3); (a), (b) still open; caller or registered `$sdk_debug_pending_queue_size` not removed or replaced (#238) |
-| 66 | Experiment Exposure | ➖ | **new row**: applies to SDKs that read `/flags?v=4` records; iOS requests `v=2` (`PostHog/PostHogApi.swift:595-599`), so config-version-2 flags read as legacy values |
-| 67 | AI Datasets | ➖ | **new row**: server SDKs only (personal API key); no iOS surface |
-| 68 | AI Scorers | ➖ | **new row**: server SDKs only (personal API key); no iOS surface |
-| 69 | Offline Evaluations | ➖ | **new row**: server SDKs only; no iOS surface |
-| 70 | Emails | ➖ | **new row**: "Server SDKs only" — needs a secret key that must never reach a client |
+| 54 | Flag Rules V2 Local Evaluation | ➖ | **new row**: applicability is `server` — "server SDKs that poll flag definitions and evaluate locally"; iOS has no local rule engine and never requests `/flags/definitions` |
+| 55 | HTTP Client | ✅ | [n22]; gzip by default; `compression = .none` turns compression off for every request except the AI lane, which has its own `captureAiCompression`, as #146 now allows |
+| 56 | Local Feature Flag Evaluator | ➖ | unchanged: no local rule engine |
+| 57 | Persistent Storage | 🟡 | [n23] |
+| 58 | Remote Config | ✅ | |
+| 59 | Retry Queue | ✅ | capture v1 status set; jitter factor `[0.75, 1.25)`, capped at 30 s, `Retry-After` floor applied after jitter, also on 2xx retries (`PostHog/PostHogQueue.swift:14-43`, `:247-256`); no attempt limit (client allowance); retries exclude new events (#180) |
+| 60 | Session Manager | ✅ | |
+| 61 | Session Replay Ingestion Controls | 🟡 | [n32] |
+| 62 | Session Replay Privacy | 🟡 | was ❌; 4.0 removes wireframe mode, the only path that leaked; SwiftUI `postHogMask()` wins over an enclosing `postHogNoMask()` (over-masks, not a leak) — [n24]. Not re-scored this run; the remote mobile masking of [#1124](https://github.com/PostHog/posthog-ios/pull/1124) and [#1137](https://github.com/PostHog/posthog-ios/pull/1137) is owed a reading next rotation |
+| 63 | Session Replay Trigger Groups | 🟡 | [n31] |
+| 64 | Surveys | 🟡 | was ✅; the optional-question Skip of #296 conforms in full; since #312 (2026-12-12) every eligibility read SHALL be silent, which 4.5.5 meets only for `survey-targeting-` keys; the SHOULD eligibility re-check when the delay elapses is not met and not scored — [n29] |
+| 65 | Bootstrap | ✅ | [n25] |
+| 66 | MCP Analytics | ➖ | Applicability is `server` add-on; no iOS package |
+| 67 | Session Replay Debug Properties | 🟡 | [n26]; (c) and (d) fixed ((d) by posthog-ios#1090, 4.0.3); (a), (b) still open; caller or registered `$sdk_debug_pending_queue_size` not removed or replaced (#238) |
+| 68 | Experiment Exposure | ➖ | **new row**: applies to SDKs that read `/flags?v=4` records; iOS requests `v=2` (`PostHog/PostHogApi.swift:595-599`), so config-version-2 flags read as legacy values |
+| 69 | AI Datasets | ➖ | **new row**: server SDKs only (personal API key); no iOS surface |
+| 70 | AI Scorers | ➖ | **new row**: server SDKs only (personal API key); no iOS surface |
+| 71 | Offline Evaluations | ➖ | **new row**: server SDKs only; no iOS surface |
+| 72 | Emails | ➖ | **new row**: "Server SDKs only" — needs a secret key that must never reach a client |
 
 ## Notes
 
@@ -316,6 +368,11 @@ apply.
 <a id="n4"></a>
 
 ### n4 — Capture (🟡 Partial; was ✅)
+- **4.5.5 (`0636edc3`), scored this run: the #215 `Set`/`NSSet` finding is closed.**
+  [PostHog/posthog-ios#1095](https://github.com/PostHog/posthog-ios/pull/1095) converts `Set`/`NSSet`
+  values to arrays of their elements, nested values included
+  (`PostHog/Utils/DictUtils.swift:40`, `:84`), so such a property is sent rather than dropped. The
+  row stays 🟡 on the other gaps listed below, none of which this run re-read.
 - **Spec requires:**
   - **New (#215):** "Capture serializes set-like and listed sequence property values as arrays"
     (`openspec/specs/capture/spec.md:1362`): such a value "SHALL serialize as a JSON array of its
@@ -836,7 +893,11 @@ apply.
 
 <a id="n27"></a>
 
-### n27 — Capture AI (🟡 Partial; was ✅, before that ➖)
+### n27 — Capture AI (✅ Pass; was 🟡, before that ✅ and ➖)
+- **4.5.5 (`0636edc3`), scored this run: the row returns to ✅.** Its only gap was the `Set`/`NSSet`
+  drop it inherited from Capture, which [#1095](https://github.com/PostHog/posthog-ios/pull/1095)
+  fixes in the shared serializer (`PostHog/Utils/DictUtils.swift:40`, `:84`). See [n4](#n4). The AI
+  lane's own conformance, recorded below, is carried forward from 4.0.5 and was not re-derived.
 - **Spec requires:** Applicability in merged [#146](https://github.com/PostHog/sdk-specs/pull/146)
   (`openspec/specs/capture-ai/spec.md:23`) covers "client SDKs on capture v1 that ship an AI method".
   The `d387ab79` text this row was first scored on named posthog-ios 4.0 explicitly; the merged
@@ -895,7 +956,7 @@ apply.
 
 <a id="n29"></a>
 
-### n29 — Surveys (✅ Pass)
+### n29 — Surveys (🟡 Partial; was ✅)
 - **Spec requires:** new requirement "Survey popup delay" (`openspec/specs/surveys/spec.md:321-417`,
   sdk-specs #121). Wait `appearance.surveyPopupDelaySeconds` (negative clamps to 0) before display;
   reserve the survey before the wait so repeats don't restart it or show a second survey. A survey
@@ -927,8 +988,41 @@ apply.
   Not scored (SHOULD): when the delay elapses, the default delegate's work item shows the reserved survey
   without re-checking eligibility (`PostHogSurveysDefaultDelegate.swift:115-130`), so, for example, an
   `identify` during the wait that turns the targeting flag off doesn't stop it.
-- **Backwards compatibility:** Backward-compatible; a re-check would only skip surveys that are no
-  longer eligible.
+- **4.5.5 (`0636edc3`), scored this run: one requirement passes and one fails.**
+  - **Pass: "Skipped optional survey questions record no answer"**
+    ([#296](https://github.com/PostHog/sdk-specs/pull/296), `surveys/spec.md:923`).
+    [PostHog/posthog-ios#1146](https://github.com/PostHog/posthog-ios/pull/1146) adds the Skip
+    action to every optional question type, and each one calls `onNextQuestion(nil)` rather than a
+    placeholder (`PostHog/Surveys/QuestionTypes.swift:54`, `:152`, `:157`, `:211`, `:216`, `:281`;
+    the button is rendered only for `question.isOptional`). The answer predicate is exactly the
+    spec's — blank text and an empty choice list are not answers, and a rating of `0` is
+    (`getSurveyResponseValue`, `PostHog/Surveys/PostHogSurveyIntegration.swift:782-790`) — and both
+    `$survey_partially_completed` (`:731`) and the intermediate partial-response send
+    (`shouldSendEvent`, `:601`, from
+    [#1185](https://github.com/PostHog/posthog-ios/pull/1185)) read it, so a survey that is only
+    skipped reports `false` and sends no intermediate `survey sent`. A skip does not follow a
+    response-based branch: a `nil` response finds no entry in `responseValues`, and
+    `getNextSurveyStep` falls back to the next question, or `.end` on the last
+    (`PostHog/Surveys/Utils/PostHogSurveyMatching.swift:370-376`).
+  - **Fail: "Survey eligibility flag reads emit no usage event"**
+    ([#312](https://github.com/PostHog/sdk-specs/pull/312), `surveys/spec.md:595`). Every
+    eligibility read SHALL be silent, "whichever field of the survey definition carried the key …
+    and whatever the key's prefix". 4.5.5 still suppresses the event only for the old prefix:
+    `sendFeatureFlagEvent: postHog.config.sendFeatureFlagEvent && !flagKey.hasPrefix("survey-targeting-")`
+    (`PostHog/Surveys/PostHogSurveyIntegration.swift:248`). A linked flag, an unprefixed targeting
+    flag, a `feature_flag_keys` entry, and a key that merely contains the prefix all still send
+    `$feature_flag_called` under the client default, spending the per-value dedupe slot the
+    application's own read needs. The linked-variant read at `:258` passes
+    `sendFeatureFlagEvent: false` and conforms.
+    [PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203) is open and fixes it.
+- **Backwards compatibility:** Backward-compatible — removing an SDK-internal event send is neither
+  an API nor a wire change, and the spec states that a flag only surveys read then shows no usage,
+  which it accepts. (The separate SHOULD re-check below is likewise backward-compatible; a re-check
+  would only skip surveys that are no longer eligible.)
+- **Remediation:** Land [PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203):
+  pass `sendFeatureFlagEvent: false` for every eligibility key at `:248`, not only the prefixed
+  ones. Leave no marker property or substitute event, and do not mark the
+  `feature-flag-called-tracker` dedupe.
 - **Remediation (optional, SHOULD):** Before the work item shows the survey, ask the integration to re-run its eligibility
   filter for that survey; when it fails, release the reservation (report the survey closed, which is
   now a no-op for an unshown survey) instead of displaying it.
@@ -955,3 +1049,87 @@ apply.
 - **Remediation:** Apply `droppingNullProperties`'s member cleanup to the step in
   `PostHogExceptionStepsBuffer.add`, after `sanitizeDictionary` and before measuring, and test that
   the buffered step equals the decoded queue and wire step.
+
+<a id="n31"></a>
+
+### n31 — Session Replay Trigger Groups (🟡 Partial, new row, scored at 4.5.5)
+- **Spec requires:** `openspec/specs/session-replay-trigger-groups/spec.md`, applicability "all
+  replay-capable SDKs". The spec was written against this SDK's then-unmerged
+  `feat/replay-v2-trigger-groups` branch (`23ffc5a905`) and cites it for the mobile screen leg, the
+  `$snapshot` rule, and the trigger-group debug properties. Evaluating a flag leg SHALL send no
+  `$feature_flag_called` ("Flag leg", tightened by
+  [#312](https://github.com/PostHog/sdk-specs/pull/312) on 2026-12-12).
+- **SDK currently:** the branch shipped in 4.1.0
+  ([PostHog/posthog-ios#1113](https://github.com/PostHog/posthog-ios/pull/1113)), and the
+  requirements the spec cited it for conform at the released tag.
+  - **Screen leg (mobile).** `onEvent` reads `$screen_name` from a `$screen` event and matches it
+    against the group's `urls` regexes with the group-level filters applied
+    (`PostHog/Replay/PostHogTriggerGroupsEvaluator.swift:87-120`, `:306-316`); a `$screen` without a
+    name yields no screen name and satisfies nothing (`:95-98`).
+  - **Remembered screen (mobile).** Every `$screen` is remembered (`rememberScreen`, `:80-85`,
+    `:98-100`), the remembered screen is re-checked for a new session and on each group load
+    (`:318-325`, driven by `recheckTriggerGroupsScreen`,
+    `PostHog/Replay/PostHogReplayIntegration.swift:2297-2304`), and while the app has stopped replay
+    the check is deferred to the next explicit start (`markSessionRecordingScreenUnchecked`, `:2299`).
+  - **`$snapshot` is not a trigger.** `handleTriggerGroupsEventCaptured` returns on
+    `event.event != PostHogKnownUnsafeEditableEvent.snapshot.rawValue`
+    (`PostHog/Replay/PostHogReplayIntegration.swift:2307-2311`), so a group that lists `$snapshot`
+    by name never activates. This is the requirement the spec cites this SDK for, and it holds.
+  - **Explicit stop.** The same guard checks `!isExplicitlyStopped` (`:2308`), so no leg restarts
+    recording after `stopSessionRecording()`.
+  - **Gap: a flag leg sends `$feature_flag_called`.** "The SDK SHALL NOT send `$feature_flag_called`
+    when it evaluates a group's flag leg, for any flag and whatever the SDK's switch for flag-called
+    events says" (`session-replay-trigger-groups/spec.md:680`). 4.5.5 does the opposite:
+    `applyTriggerGroupsConfigLocked` returns `LinkedFlagExposure` values that are appended to the V1
+    linked-flag exposures (`PostHog/PostHogRemoteConfig.swift:381-394`) and reported through
+    `featureFlagCalledCallback` (`reportLinkedFlagExposures`, `:483-488`). The only suppression is
+    `reportsReplayFlagExposures` (`:473-475`), which is off when the client-level
+    `sendFeatureFlagEvent` is off or the host is React Native — the spec requires silence
+    "whatever the SDK's switch for flag-called events says", so a project on the default setting
+    still sends it. This is
+    [PostHog/posthog-ios#1141](https://github.com/PostHog/posthog-ios/pull/1141), written for the
+    requirement as it stood before [#312](https://github.com/PostHog/sdk-specs/pull/312) reversed it
+    two days before this audit. Same cause as [n32](#n32).
+- **Backwards compatibility:** Backward-compatible — removing an SDK-internal event send is not an
+  API or wire change, and the spec accepts that a flag only replay reads then shows no usage.
+- **Remediation:** Land [PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203),
+  which removes the flag-leg report with the V1 linked-flag report. Leave no marker property or
+  substitute event, and do not mark the `feature-flag-called-tracker` dedupe, so the application's
+  own read of the same flag still sends its event.
+
+<a id="n32"></a>
+
+### n32 — Session Replay Ingestion Controls (🟡 Partial; was ✅, scored at 4.5.5)
+- **Spec requires:** `session-replay-ingestion-controls/spec.md:129` ("Linked feature flag gating").
+  The enablement gate, the linked-flag evaluation rules, sampling, event and URL triggers, the
+  minimum-duration buffer and the AND/OR combination rules. Since
+  [#312](https://github.com/PostHog/sdk-specs/pull/312) (2026-12-12, reversing the archived
+  `report-replay-linked-flag-as-called`): "Evaluating the linked flag SHALL NOT send
+  `$feature_flag_called`, for any flag key and whatever the SDK's switch for flag-called events
+  says", and it SHALL NOT mark the dedupe of `feature-flag-called-tracker` or leave a marker in its
+  place.
+- **SDK currently:**
+  - **Closed this run: the `errorsWhileComputingFlags` re-arm.** The previous audit found that after
+    a partial `/flags` response iOS re-armed replay from the response-only flags rather than the
+    merged map, so a linked flag that kept its cached value held recording off. 4.5.5 passes
+    `loadedFeatureFlags ?? featureFlags` into `rearmSessionReplayAndReportIsStale`
+    (`PostHog/PostHogRemoteConfig.swift:680-684`), and `loadedFeatureFlags` is the merged map on the
+    errored path (`:634-647`) and the full map otherwise (`:660`). The re-arm also now runs after the
+    cache commit, with the comment stating why. This row's older finding is resolved.
+  - **Open: the V1 linked-flag report.** `processSessionRecordingConfig` returns the linked flag's
+    key and value whenever `reportsReplayFlagExposures` is true (`:466-469`), and
+    `reportLinkedFlagExposures` sends each through `featureFlagCalledCallback` (`:483-488`) on the
+    `/config` path (`:282-283`), the `/flags` re-arm path (`:394`, `:697-698`) and the cached-config
+    path. `reportsReplayFlagExposures` is only the client-level `sendFeatureFlagEvent` plus a React
+    Native exclusion (`:473-475`); the spec requires silence regardless of that switch. This is
+    [PostHog/posthog-ios#1140](https://github.com/PostHog/posthog-ios/pull/1140), which the spec
+    asked for when it was written.
+  - **Not re-scored.** The sampling, event-trigger, URL-trigger and combination requirements carry
+    forward from 4.0.5.
+- **Backwards compatibility:** Backward-compatible — removing an SDK-internal event send needs no
+  API or wire change, and the spec states that a flag only replay reads then shows no usage, which
+  it accepts.
+- **Remediation:** Land [PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203).
+  Deleting `reportLinkedFlagExposures` and its call sites is enough; do not replace the event with a
+  marker property, a separate event, or a report on another path, and do not mark the
+  `feature-flag-called-tracker` dedupe.

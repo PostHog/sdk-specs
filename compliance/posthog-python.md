@@ -1,9 +1,45 @@
 # posthog-python — SDK Compliance
 
 **Repo:** [PostHog/posthog-python](https://github.com/PostHog/posthog-python)
-**Audited commit:** `52d3076e2bd6312d1e9e0524e111ea955093be67` ([commit](https://github.com/PostHog/posthog-python/commit/52d3076e2bd6312d1e9e0524e111ea955093be67)) — re-audited on 2026-11-30 (8.4.1); previously 2026-11-02 at `dca22075`
-**Audited against sdk-specs commit:** `6c979c7`
-**Summary:** 17 ✅ · 18 🟡 · 5 ❌ · 31 ➖ · 0 ❓ (71 rows)
+**Audited commit:** release tag `posthog-v8.17.0` at `a9d7ff3e64640bc5712b7dd84bf959b9bfdc14b1` ([tag](https://github.com/PostHog/posthog-python/releases/tag/posthog-v8.17.0)) — re-audited on 2026-12-14 as a targeted delta from `52d3076e` (8.4.1, 2026-11-30; see [8.17.0 re-audit](#8170-re-audit-2026-12-14)); before that 2026-11-02 at `dca22075`
+**Audited against sdk-specs commit:** `4ea3d51`; previously `6c979c7`
+**Summary:** 18 ✅ · 18 🟡 · 5 ❌ · 31 ➖ · 0 ❓ (72 rows; 17/18/5/31/0 on 71 rows at `52d3076e`)
+
+## 8.17.0 re-audit (2026-12-14)
+
+**Why this run:** rotation priority 1. Two spec changes merged since the previous weekly run bind a
+server SDK and name posthog-python directly:
+[#309](https://github.com/PostHog/sdk-specs/pull/309) adds "Server SDKs flush queued events when the
+process exits on its own" to `flush` and cites python's `atexit` as a conforming implementation, and
+[#302](https://github.com/PostHog/sdk-specs/pull/302) moved Flag Rules V2 Local Evaluation to
+contract 13.0.0 — the row python owes, and the one the previous run flagged python as the likeliest
+first adopter of. It was also the staleness pick among the server SDKs.
+
+**Scope — a targeted re-audit.** The repo advanced from `52d3076e` (8.4.1) to `a9d7ff3e` (8.17.0).
+This run scored:
+
+- the **one row new to the matrix**: Flag Rules V2 Local Evaluation ([n26](#n26)) — the first
+  non-➖ score for that contract anywhere in the matrix;
+- every row the spec delta lands on: Flush ([n6](#n6));
+- the rows whose code moved in that range and that carried an open finding: Experiment Exposure
+  ([n25](#n25)), whose local-evaluation gap the config version 2 evaluator closes.
+
+Rows outside that set carry forward from 8.4.1 and say so.
+
+| Contract | 8.4.1 | 8.17.0 | Why |
+|---|---|---|---|
+| Flag Rules V2 Local Evaluation | — | 🟡 | **new row, and the matrix's first real score for it**: the evaluator, the closed parser and the `v=2` feed all ship; dates are read in the project's timezone, which the merged spec does not yet allow ([n26](#n26)) |
+| Experiment Exposure | 🟡 | ✅ | A locally evaluated config version 2 read now produces a full record, so it sends `$experiment_exposure` with `locally_evaluated: true` ([n25](#n25)) |
+| Flush | 🟡 | 🟡 | The natural-exit flush of #309 conforms on every rule; the pre-existing drop-on-exhaustion gap is untouched ([n6](#n6)) |
+
+posthog-python moves from 17/18/5/31 on 71 rows to **18/18/5/31** on 72 rows (24%→25%; on the
+applicable basis, 18 Pass / 41 applicable = 44%).
+
+**posthog-python is the first SDK in this matrix to implement local evaluation of config version 2
+flags.** posthog-dotnet and posthog-go were both scored 🟡 on the same contract for abstaining — not
+requesting `v=2`, which the spec permits. python requests it and evaluates, which makes it the
+reference the other server SDKs can now be read against, and makes its one divergence
+([n26](#n26)) worth a spec decision rather than an SDK fix.
 
 **Previous audits:** 2026-11-02 at `dca22075` (68 rows, 17 ✅ · 16 🟡 · 5 ❌ · 30 ➖ · 0 ❓); 2026-10-12 at `509c8525` (64 rows, 13 ✅ · 16 🟡 · 5 ❌ · 30 ➖ · 0 ❓).
 
@@ -47,7 +83,7 @@ and each was checked against the spec rather than assumed — see [n21]–[n24] 
 | 8 | Create Person Profile | ➖ | client-side identity/profile-control API (`Applicability: client`); acceptance file `create-person-profile.feature` is `@client`-only |
 | 9 | Debug | ➖ | client-side runtime toggle (`Applicability: client`); acceptance file is `@client`-only |
 | 10 | Exception Steps | ➖ | spec explicitly scopes single-user buffer to client SDKs; server/multi-tenant explicitly out of scope pending a follow-up spec |
-| 11 | Flush | 🟡 | [n6] |
+| 11 | Flush | 🟡 | [n6]; the new natural-exit requirement ([#309](https://github.com/PostHog/sdk-specs/pull/309)) is met in full, the drop-on-exhaustion gap stands |
 | 12 | Get Anonymous ID | ➖ | client-side ambient-identity getter (`Applicability: client`); acceptance file is `@client`-only |
 | 13 | Get Distinct ID | 🟡 | [n7] |
 | 14 | Get Feature Flag | ✅ | |
@@ -89,25 +125,26 @@ and each was checked against the spec rather than assumed — see [n21]–[n24] 
 | 50 | Feature Flag Cache | 🟡 | [n15] |
 | 51 | Feature Flag Called Tracker | ✅ | |
 | 52 | Flag Definition Loader | ✅ | |
-| 53 | HTTP Client | 🟡 | [n18] |
-| 54 | Local Feature Flag Evaluator | 🟡 | [n19] |
-| 55 | Persistent Storage | ➖ | client-side persistent state layer (ambient identity/cached SDK state) (`Applicability: client`); acceptance is `@client`-only; Python has no local disk persistence |
-| 56 | Remote Config | ➖ | client-side ambient project-config bootstrap (session replay/surveys/flags config) (`Applicability: client`); Python's `get_remote_config_payload()` is a narrow, unrelated per-flag encrypted-payload fetch |
-| 57 | Retry Queue | 🟡 | [n16] |
-| 58 | Session Manager | ➖ | client-side ambient session id/rotation/persistence (`Applicability: client`); acceptance is `@client`-only |
-| 59 | Session Replay Ingestion Controls | ➖ | browser/mobile session-replay sampling/trigger controls (`Applicability: client`); acceptance is `@client`-only |
-| 60 | Session Replay Privacy | ➖ | browser/mobile DOM/screenshot masking (`Applicability: client`); acceptance is `@client`-only |
-| 61 | Surveys | ➖ | browser/mobile survey display lifecycle (`Applicability: client`); acceptance is `@client`-only, including the new intro-screen scenarios; Python has zero survey-related code at all |
-| 62 | Bootstrap | ➖ | client-side cold-start flag/identity hydration from server-rendered values (`Applicability: client`); acceptance file (`bootstrap.feature`) is `@client`-only; no local-storage/cold-start problem exists server-side |
-| 63 | Session Replay Debug Properties | ➖ | `client` applicability; the spec states server SDKs observe no session timeline and attach none of these keys; Python has no replay subsystem |
-| 64 | MCP Analytics | 🟡 | [n20] |
-| 65 | Emails | ✅ | [n21] |
-| 66 | AI Datasets | ✅ | [n22] |
-| 67 | AI Scorers | ✅ | [n23] |
-| 68 | Offline Evaluations | ✅ | [n24] |
-| 69 | Experiment Exposure | 🟡 | [n25] |
-| 70 | Get Remote Config Payload | 🟡 | [n26] |
-| 71 | Session Replay Trigger Groups | ➖ | new capability this cycle ([#241](https://github.com/PostHog/sdk-specs/pull/241)). `Applicability: client` — "browser and UI/mobile SDKs that own session replay capture. Server SDKs are out of scope" (`openspec/specs/session-replay-trigger-groups/spec.md:11`). Python has no replay subsystem and reads no `sessionRecording` config |
+| 53 | Flag Rules V2 Local Evaluation | 🟡 | [n27] |
+| 54 | HTTP Client | 🟡 | [n18] |
+| 55 | Local Feature Flag Evaluator | 🟡 | [n19] |
+| 56 | Persistent Storage | ➖ | client-side persistent state layer (ambient identity/cached SDK state) (`Applicability: client`); acceptance is `@client`-only; Python has no local disk persistence |
+| 57 | Remote Config | ➖ | client-side ambient project-config bootstrap (session replay/surveys/flags config) (`Applicability: client`); Python's `get_remote_config_payload()` is a narrow, unrelated per-flag encrypted-payload fetch |
+| 58 | Retry Queue | 🟡 | [n16] |
+| 59 | Session Manager | ➖ | client-side ambient session id/rotation/persistence (`Applicability: client`); acceptance is `@client`-only |
+| 60 | Session Replay Ingestion Controls | ➖ | browser/mobile session-replay sampling/trigger controls (`Applicability: client`); acceptance is `@client`-only |
+| 61 | Session Replay Privacy | ➖ | browser/mobile DOM/screenshot masking (`Applicability: client`); acceptance is `@client`-only |
+| 62 | Surveys | ➖ | browser/mobile survey display lifecycle (`Applicability: client`); acceptance is `@client`-only, including the new intro-screen scenarios; Python has zero survey-related code at all |
+| 63 | Bootstrap | ➖ | client-side cold-start flag/identity hydration from server-rendered values (`Applicability: client`); acceptance file (`bootstrap.feature`) is `@client`-only; no local-storage/cold-start problem exists server-side |
+| 64 | Session Replay Debug Properties | ➖ | `client` applicability; the spec states server SDKs observe no session timeline and attach none of these keys; Python has no replay subsystem |
+| 65 | MCP Analytics | 🟡 | [n20] |
+| 66 | Emails | ✅ | [n21] |
+| 67 | AI Datasets | ✅ | [n22] |
+| 68 | AI Scorers | ✅ | [n23] |
+| 69 | Offline Evaluations | ✅ | [n24] |
+| 70 | Experiment Exposure | ✅ | was 🟡; 8.17.0 evaluates config version 2 flags locally and sends the exposure with `locally_evaluated: true` — [n25] |
+| 71 | Get Remote Config Payload | 🟡 | [n26] |
+| 72 | Session Replay Trigger Groups | ➖ | new capability this cycle ([#241](https://github.com/PostHog/sdk-specs/pull/241)). `Applicability: client` — "browser and UI/mobile SDKs that own session replay capture. Server SDKs are out of scope" (`openspec/specs/session-replay-trigger-groups/spec.md:11`). Python has no replay subsystem and reads no `sessionRecording` config |
 
 ## Notes
 
@@ -175,6 +212,28 @@ questions around `mechanism`, `$exception_source` and reserved-key precedence re
 ### n6 — Flush (🟡 Partial)
 - **Spec requires:** `@both`. No-op on empty queue with no network call; bypass `flush_at`/`flush_interval` and drain immediately; on delivery failure (e.g. 503) must not throw, and the failed event must remain queued for a later retry.
 - **SDK currently:** `Client.flush(timeout_seconds=10)` (`posthog/client.py:2426`) delegates to per-lane blocking on `queue.unfinished_tasks`, correctly no-ops on an empty queue and bypasses batching intervals, and is wrapped so it never throws — matching the spec on those points. But `Consumer.upload()` (`consumer.py:167-193`) unconditionally calls `queue.task_done()` in a `finally` block regardless of send success, and once `is_retryable()`'s retry budget (`consumer.py:310-322`) is exhausted, `upload()` catches/logs/calls `on_error` — the batch is **not re-enqueued**, it is permanently dropped. `flush()` itself doesn't throw (matches spec), but failed events are not retained for retry as required; the SDK's own `join()`/`shutdown()` docstrings explicitly acknowledge "Failed or undrainable events may be dropped."
+- **8.17.0 (`a9d7ff3e`), scored this run: the new natural-exit requirement passes; the row stays 🟡
+  on the gap above, which this run did not re-read.** "Server SDKs flush queued events when the
+  process exits on its own" ([#309](https://github.com/PostHog/sdk-specs/pull/309),
+  `flush/spec.md:160`) is a SHOULD with four SHALLs for an SDK that takes it up. The spec cites
+  python's `atexit` as a conforming implementation; verified at the tag:
+  - **Bounded, one deadline across every queue and every client.** `_get_atexit_deadline()` computes
+    `time.monotonic() + _ATEXIT_FLUSH_TIMEOUT_SECONDS` (1.0 s) once, in a module-level global under
+    its own lock (`posthog/client.py:216`, `:363-368`), so the deadline is shared across live
+    clients rather than added up. `_atexit` drives the event lanes, the span flush and the metrics
+    flush against that one deadline (`:4338-4352`).
+  - **Doesn't hold the process open.** Each wait is `max(0.0, deadline - time.monotonic())`, and the
+    `finally` arm calls `consumer.pause()` on every consumer — "a non-draining stop … do not join
+    in-flight requests at exit" (`:4353-4358`). Consumers are daemon threads, so nothing survives
+    the deadline.
+  - **Tearing the client down is allowed here.** The rule reserves the "keep working" requirement
+    for a hook the process can continue past, such as Node's `beforeExit`; `atexit` is final, so
+    pausing workers is the permitted branch.
+  - **Never fails the app.** The handler is wrapped in `@no_throw()` (as are `_atexit_spans` and
+    `_atexit_metrics_autocapture`, `:4364`, `:4370`) and takes no part in the exit status. The
+    reentrancy guard at `:4331-4336` returns when a daemon lifecycle worker already owns cleanup,
+    so an explicit `shutdown()` racing the hook does not double-flush.
+  - The "no hook in an edge runtime" rule does not arise: there is no edge build of this SDK.
 - **Backwards compatibility:** Breaking — re-enqueueing failed batches changes delivery/ordering semantics (duplicate-send risk, unbounded queue growth under sustained outage) that the current design deliberately avoids. Any fix should be opt-in rather than a silent default-behavior change.
 - **Remediation:** Add an opt-in "retain failed batches for next flush cycle" mode, clearly documented as changing delivery-ordering guarantees; keep drop-on-exhaustion as the default to avoid surprising existing integrations.
 
@@ -538,7 +597,7 @@ two items carried forward: `$mcp_input_required`, and `$exception_source`/`mecha
   explicit null is sent as null" rule. It is carried in the prepared submission, so a replay after a
   lost response resends the same selection.
 
-### n25 — Experiment Exposure (🟡 Partial, new row)
+### n25 — Experiment Exposure (✅ Pass; was 🟡)
 
 - **Spec requires:** `openspec/specs/experiment-exposure/spec.md`, applicability `both` but
   conditioned on reading `/flags?v=4` records. A tracked read whose evaluation details are a
@@ -566,13 +625,21 @@ two items carried forward: `$mcp_input_required`, and `$exception_source`/`mecha
   The SDK already carries `locally_evaluated` into `flag_identity` (`:752`), so the field the spec
   names is in place; the record that would trigger the event is not. This is the same gap recorded
   on posthog-node.
-- **Backwards compatibility:** Backward-compatible — sending an exposure the spec requires for a
-  split that currently sends none is purely additive, and the dedupe key is already shaped to absorb
-  it.
-- **Remediation:** Have the local evaluator return the rule attribution it already computes
-  internally — the matched condition's rule id, rule type and the holdout/experiment reason — in a
-  shape `_rule_attribution()` can read, and set `value_from_details` for a locally evaluated config
-  version 2 flag. The capture path below it needs no change.
+- **8.17.0 (`a9d7ff3e`), scored this run: the gap is closed exactly as the remediation proposed, and
+  the row moves to ✅.** The config version 2 local evaluator returns a full `FeatureFlag` record
+  rather than a bare value, so a locally evaluated read takes the same path a remote one does:
+  `_locally_evaluate_flag` can return a `FeatureFlag` (`posthog/client.py:5206-5229`), the branch
+  that handles it builds the result from the record and sets `value_from_details = True`
+  (`:5229-5247`), and `value_from_details` is the one gate on `_rule_attribution(details)`
+  (`:846`) and therefore on `$experiment_exposure`. `flag_was_locally_evaluated` (`:5218`) still
+  carries `locally_evaluated: true` onto the paired `$feature_flag_called` (`:5815`), which is the
+  shape the spec names: "Server SDKs that evaluate config version 2 flags locally send the same
+  exposure with `locally_evaluated` true". The remote path's conformance, described above, is
+  carried forward and was not re-derived. A config version 1 flag still returns a bare value and
+  sends no exposure, which is correct — a config version 1 flag carries no experiment split.
+  The same gap remains open on posthog-node, which has no config version 2 evaluator.
+- **Backwards compatibility:** n/a — no gap remains. (Historical: the fix was additive.)
+- **Remediation:** none.
 
 ### n26 — Get Remote Config Payload (🟡 Partial, new row)
 
@@ -612,3 +679,56 @@ two items carried forward: `$mcp_input_required`, and `$exception_source`/`mecha
   whitespace-only `personal_api_key` as missing and a whitespace-only `api_key` as a disabled client,
   token first. And in `remote_config()`, when `response.data` is a `str`, `json.loads` it once and
   return the result, falling back to the string unchanged when that raises.
+
+<a id="n27"></a>
+
+### n27 — Flag Rules V2 Local Evaluation (🟡 Partial, new row, scored at 8.17.0)
+- **Spec requires:** `openspec/specs/flag-rules-v2-local-evaluation/spec.md`, applicability
+  `server`. An SDK that implements the capability requests definitions with exactly one `v`
+  parameter equal to `2` on every definitions request; reads the version 2 feed like the legacy one
+  and loads every entry it can read; parses each config version 2 document once through a closed
+  parser; evaluates rules and predicates in order against a partial property map; routes
+  inconclusive and unsupported outcomes to the existing fallback paths; sends the config version 2
+  attribution on `$feature_flag_called` and `$experiment_exposure`; and **reads dates in UTC**,
+  because "the definitions feed does not carry" the project's timezone
+  (`flag-rules-v2-local-evaluation/spec.md:342`).
+- **SDK currently:** implemented, and the first implementation of this contract in the matrix.
+  - **The feed.** `_load_feature_flags` requests
+    `/flags/definitions?token=…&send_cohorts&v=2` on every load, poll and manual reload, with the
+    ETag carried as before (`posthog/client.py:4762-4768`) — exactly one `v`, always `2`, and no
+    option to send another value. The cache keeps config version 2 entries in a separate
+    `flags_v2` field (`_V2_FLAGS_CACHE_FIELD`, `:239`, `:254`, `:4494`), as
+    `flag-definition-loader` specifies, so a release that reads only `flags` never evaluates a
+    definition it cannot read.
+  - **The parser and evaluator.** `posthog/_feature_flags_v2.py` (1,674 lines) parses each document
+    once (`_parse_config`, `:411`) into a typed `_Config`, and the parsed result is published with
+    the definitions (`parsed_v2_definitions`, `client.py:2257-2266`, `:4545`, `:4690-4691`) rather
+    than re-parsed per read. Outcomes are a closed union of evaluated, inconclusive, unsupported and
+    error (`_Outcome`, `:256`), which is the shape the fallback requirement needs. A rule id that is
+    not a UUID is rejected at parse time (`:596-599`), matching the fail-closed rule the remote path
+    already applies.
+  - **Events.** A locally evaluated config version 2 read produces a full record, so the attribution
+    and `$experiment_exposure` reach the capture path — see [n25](#n25), which this closes.
+  - **Gap: dates are read in the project's timezone, not UTC.** The merged spec says the evaluator
+    "SHALL read a date … without an offset in UTC … and SHALL NOT use the host's timezone", on the
+    stated premise that the feed does not carry the project's timezone. 8.17.0 reads a `timezone`
+    field from the definitions feed (`_read_project_timezone`, `client.py:281-295`), threads it into
+    the evaluation context (`_feature_flags_v2.py:378-389`), and resolves an offset-less date
+    through it, raising an unusable-context error when it is unknown (`_timezone`, `:1459-1462`).
+    A date value without an offset therefore resolves to the project's midnight, not UTC midnight —
+    the opposite of the merged requirement for any project not on UTC. Relative dates are counted
+    from UTC (`:807`), which conforms.
+- **Backwards compatibility:** **Unknown — needs a human maintainer decision**, and the decision is
+  most likely a spec change rather than an SDK change. The SDK is ahead of the spec here, not behind
+  it: the merged text rules out the project timezone only because "the definitions feed does not
+  carry it", and adds that "a later change can add the project's timezone to the feed as an optional
+  field". The feed now carries it and the SDK reads it, which makes the local result *match* the
+  flags service — the divergence the UTC rule accepts as a known cost. **[#305](https://github.com/PostHog/sdk-specs/pull/305)
+  ("read local evaluation dates in the project's timezone that the feed names") is open and is
+  exactly this change.** Scoring the cell 🟡 records the divergence from merged text; it is not a
+  claim that posthog-python is wrong.
+- **Remediation:** Merge [#305](https://github.com/PostHog/sdk-specs/pull/305), or close it and have
+  posthog-python drop the project timezone. Do not change the SDK before that decision: the two
+  readings give different results for any person whose date lies within the project's UTC offset of
+  a rule boundary, so flipping it twice would move live flag evaluations twice. This is listed under
+  "Scope decisions needed" in [README.md](README.md).

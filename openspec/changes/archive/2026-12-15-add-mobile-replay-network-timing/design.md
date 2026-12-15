@@ -107,13 +107,13 @@ All of these were decided on 2026-12-15.
     SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has
     resolved that state, a request that started before `setup()` counts as started while opted out. The
     state comes from the stored value, or from the configured start state when no value is stored or when a
-    wrapper keeps the value itself. Otherwise the SDK may record the request. This is decided for this spec,
-    not taken from posthog-js. posthog-js records requests that completed before replay started, as initial
-    entries (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `network-config.ts:377` at
-    `a2666eb79`). Browser SDKs are out of scope, so that is a difference and not a divergence. The check of
-    the other gates at the start stays optional. posthog-ios meets the rule in its `URLSession` hook,
-    because the hook is not installed while the user is opted out. posthog-android does not meet it (V20),
-    and the posthog-ios manual wrappers miss one case (V21).
+    wrapper keeps the value itself. If the user is not opted out then, the SDK may record the request. This is
+    decided for this spec, not taken from posthog-js. posthog-js records requests that completed before
+    replay started, as initial entries (`packages/browser-common/src/replay/network-plugin.ts:98-109`,
+    `network-config.ts:377` at `a2666eb79`). Browser SDKs are out of scope, so that is a difference and not
+    a divergence. The check of the other gates at the start stays optional. posthog-ios meets the rule in
+    its `URLSession` hook, because the hook is not installed while the user is opted out. posthog-android
+    does not meet it (V20), and the posthog-ios manual wrappers miss one case (V21).
 18. **A request that started before `reset()`, `optOut()` or `close()` and is not recorded yet is never
     recorded, in any session.** After `reset()` the next session can belong to another user, and that user's
     recording must not show the requests of the first one. After `optOut()` the consent is gone. After

@@ -104,9 +104,9 @@ to know the opt-out state at the start of each request.
 An SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has
 resolved that state, the SDK SHALL treat a request that started before `setup()` as started while the user
 was opted out. `setup()` resolves the state from the stored value, or from the configured start state when
-no value is stored or when a wrapper keeps the value itself. Otherwise the SDK MAY record that request, as
-posthog-js does (see the next paragraph). A request that started before an earlier `close()` stays out of
-the recording in both cases (see "Delivery and session").
+no value is stored or when a wrapper keeps the value itself. If the user is not opted out then, the SDK MAY
+record that request, as posthog-js does (see the next paragraph). A request that started before an earlier
+`close()` stays out of the recording in both cases (see "Delivery and session").
 
 This opt-out rule is decided for this spec, not taken from posthog-js. posthog-js records requests that
 completed before replay started, as initial entries

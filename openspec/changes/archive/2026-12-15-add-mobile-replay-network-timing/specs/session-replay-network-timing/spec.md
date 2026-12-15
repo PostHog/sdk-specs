@@ -492,9 +492,9 @@ it (`URLSessionInterceptor.swift:69`, `:96`, `:150-162`). If no other task follo
 ### Requirement: Transfer size
 
 `transferSize` SHALL be the sum, in bytes, of the request and response body sizes that the HTTP client
-reports. A body that does not exist counts as 0. The SDK SHALL omit `transferSize` when the size of either
-body is unknown, or when the sum is not greater than 0. The only exception is the `0` of a cache hit, as
-described next.
+reports. A body that does not exist counts as 0, also when a header names a size for it, as in the response
+to a `HEAD` request. The SDK SHALL omit `transferSize` when the size of either body is unknown, or when the
+sum is not greater than 0. The only exception is the `0` of a cache hit, as described next.
 
 When the hook sees a request fail, the size of its response is unknown, also when the response headers
 announced one. So its item has no `transferSize`, also when the request had a body.
@@ -533,9 +533,9 @@ Known divergence, posthog-ios `origin/main` `bbdafdaad`: it also sends a sum whe
 (`URLSessionInterceptor.swift:122-126`; the manual wrappers do the same at
 `URLSessionExtension.swift:263-266`). A 100-byte request body with a response of unknown length gives 99. A
 failed request with a 100-byte body gives 100, because a missing response counts as 0. When a request fails
-after the headers, the interceptor adds the announced length, although the body did not arrive. The request
-size comes only from `httpBody`, so a body that the app sends as a stream or through an upload task counts
-as 0.
+after the headers, the interceptor adds the announced length, although the body did not arrive. A response
+to a `HEAD` request counts as its `Content-Length`, although it has no body. The request size comes only
+from `httpBody`, so a body that the app sends as a stream or through an upload task counts as 0.
 
 #### Scenario: A response with a known size
 - **GIVEN** a request with no body
@@ -560,6 +560,11 @@ as 0.
 #### Scenario: An empty response
 - **GIVEN** a request with no body
 - **WHEN** the server answers with status 204 and no body, and the response did not come from a cache
+- **THEN** the item has no `transferSize` field
+
+#### Scenario: A response to a HEAD request
+- **GIVEN** a `HEAD` request with no body
+- **WHEN** the server answers with status 200 and `Content-Length: 2048`
 - **THEN** the item has no `transferSize` field
 
 #### Scenario: The server replaces the cached copy

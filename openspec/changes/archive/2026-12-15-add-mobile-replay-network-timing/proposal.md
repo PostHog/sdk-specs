@@ -70,9 +70,9 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
   option and the remote value (V9), and a task without a completion handler is recorded late or not at all
   (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, after a relaunch with `false`,
-  boolean `true`, missing key, after `reset()`), requests that started while the user was opted out,
-  requests that were running at `reset()`, `optOut()` or `close()`, failed requests, `transferSize`, the
-  request start (before the connection setup, after a redirect and on a cache hit), the user name and
+  boolean `true`, `null` or another type, after `reset()`), requests that started while the user was opted
+  out, requests that were running at `reset()`, `optOut()` or `close()`, failed requests, `transferSize`,
+  the request start (before the connection setup, after a redirect and on a cache hit), the user name and
   password in a URL, and its own uploads when the app gives it a client with the interceptor (V1 to V8, V13,
   V14, V16, V20, V22 and V23).
 - **posthog-flutter:** the pending stack matches, with three exceptions. On Android it inherits the remote

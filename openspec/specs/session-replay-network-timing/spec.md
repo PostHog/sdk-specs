@@ -415,16 +415,17 @@ a remote value). For the cached value, posthog-android
 no `capturePerformance`, `:1750-1787` in the same file, and for one that carries it, `:1955-1986`. For
 `reset()`, posthog-ios `PostHogTests/PostHogRemoteConfigTest.swift:1148-1164`.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: it records before the first remote config
-loads (`PostHogOkHttpInterceptor.kt:33-39`, `PostHogRemoteConfig.kt:177-178`, pinned by
+Known divergence, posthog-android `origin/main` `3954b17f7`: it records before the first remote config loads
+(`PostHogOkHttpInterceptor.kt:33-39`, `PostHogRemoteConfig.kt:177-178`, pinned by
 `PostHogRemoteConfigTest.kt:1729-1745`), it reads `capturePerformance: true` as off
-(`PostHogRemoteConfig.kt:771-774`), and it keeps the previous value when the remote config has no such key
-or has another type there (`:785-787`). It does not keep the off value `false` for the next launch:
-`false` removes the cached value (`:761-764`), a launch restores only a cached object (`:791-800`), and
-the default is on. So when the config holds `false`, it records at every launch until the config arrives.
-`reset()` turns the value off (`:2068`) until the next flags response restores it from the cache
-(`PostHogRemoteConfigTest.kt:1767-1783`), so it records nothing in between. posthog-android needs a
-follow-up to match this requirement.
+(`PostHogRemoteConfig.kt:771-774`), and it keeps the previous value when the remote config holds `null` or
+another type there (`:785-787`). A missing key is off, as this requirement asks, because the field defaults
+to `false` (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfigResponse.kt:18`). It does not
+keep the off value `false` for the next launch: `false` removes the cached value (`:761-764`), a launch
+restores only a cached object (`:791-800`), and the default is on. So when the config holds `false`, it
+records at every launch until the config arrives. `reset()` turns the value off (`:2068`) until the next
+flags response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`), so it records nothing in
+between. posthog-android needs a follow-up to match this requirement.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: it reads both values with `as? Bool`
 (`PostHogSessionReplayNetworkPlugin.swift:83`, `:87-88`). In Swift that cast also accepts the JSON number

@@ -40,12 +40,12 @@ All of these were decided on 2026-12-15.
 1. **Gates combine with AND.** posthog-js lets an explicit client value win over the remote value
    (`lazy-loaded-session-recorder.ts:765-788`). Both native SDKs need local and remote on. The spec
    keeps the mobile rule, so a project can turn capture off remotely. Decision 10 is the exception.
-2. **Missing or not loaded means off.** posthog-ios and posthog-js do this. posthog-android does not. The
-   restrictive reading wins, because an app that the project turned off must not record for the first
-   seconds of a launch. A config from the disk cache counts as loaded. posthog-ios caches the whole
-   config, so there the rule only matters at a launch with no cached config. posthog-android caches only
-   an object, and its default is on. So when the project sends `false`, it records at every launch until
-   the config arrives (V1).
+2. **Missing or not loaded means off.** posthog-ios and posthog-js do this. posthog-android does it only for
+   a missing key. The restrictive reading wins, because an app that the project turned off must not record
+   for the first seconds of a launch. A config from the disk cache counts as loaded. posthog-ios caches the
+   whole config, so there the rule only matters at a launch with no cached config. posthog-android caches
+   only an object, and its default is on. So when the project sends `false`, it records at every launch
+   until the config arrives (V1).
 3. **The duration end depends on the hook.** The complete response is the better number and matches
    posthog-js (`responseEnd`). An OkHttp interceptor returns when the headers arrive, so the spec
    allows that end and asks each SDK to document it. The SDK is not asked to wrap the response body.
@@ -158,7 +158,7 @@ Needs a follow-up in the SDK:
 | --- | --- | --- | --- |
 | V1 | android | Records before the first remote config loads (`OkHttp:33-39`, `RemoteConfig:177-178`). A test pins this (`PostHogRemoteConfigTest.kt:1729-1745`). When the server sends `false`, this happens at every launch: `false` removes the cached value (`RemoteConfig:761-764`), and a launch restores only a cached object (`RemoteConfig:791-800`) | Remote network timing value |
 | V2 | android | Reads `capturePerformance: true` as off (`RemoteConfig:771-774`). The server sends an object or `false` today (PostHog/posthog `posthog/models/remote_config.py:273-281` at `91bf421c3`), so no project sees this yet | Remote network timing value |
-| V3 | android | Keeps the previous value when the remote config has no `capturePerformance` key, or has another type there (`RemoteConfig:785-787`). Keeping the value on a flags response is correct (`RemoteConfig:1111-1113`) | Remote network timing value |
+| V3 | android | Keeps the previous value when the remote config holds `null` or another type in `capturePerformance` (`RemoteConfig:785-787`). A missing key is off, as required, because the field defaults to `false` (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfigResponse.kt:18`). Keeping the value on a flags response is correct (`RemoteConfig:1111-1113`) | Remote network timing value |
 | V4 | android | Does not record a failed request (`OkHttp:41-49`) | Requests without a response |
 | V5 | android | After a redirect, start and duration are those of the last hop (`OkHttp:73-74`) | Request start and duration |
 | V6 | android | On a cache hit with no network call, start and end are those of the earlier request that filled the cache. This is the documented behavior of OkHttp's `sentRequestAtMillis` and `receivedResponseAtMillis` (`CacheInterceptor.kt:78-85`, `Response.kt:338-339` at OkHttp 4.12.1). The event timestamp is that end (`OkHttp:102`), so the record can fall before the recording. PostHog drops the whole replay message when an event is 7 or more days off (PostHog/posthog `nodejs/src/ingestion/pipelines/sessionreplay/parse-message-step.ts:22`, `:303-306` at `91bf421c3`) | Request start and duration |

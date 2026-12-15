@@ -241,11 +241,12 @@ The SDK SHALL NOT record a request that started while the user was opted out, al
 before the request completes (see `opt-in`). The check at completion does not show this, so the SDK needs
 to know the opt-out state at the start of each request.
 
-An SDK cannot read the opt-out state before `setup()`. If the stored state that the SDK loads at `setup()`
-is opted out, the SDK SHALL treat a request that started before `setup()` as started while the user was
-opted out. Otherwise the SDK MAY record that request, as posthog-js does (see the next paragraph). A request
-that started before an earlier `close()` stays out of the recording in both cases (see "Delivery and
-session").
+An SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has resolved
+that state, the SDK SHALL treat a request that started before `setup()` as started while the user was opted
+out. `setup()` resolves the state from the stored value, or from the configured start state when no value is
+stored or when a wrapper keeps the value itself. Otherwise the SDK MAY record that request, as posthog-js
+does (see the next paragraph). A request that started before an earlier `close()` stays out of the recording
+in both cases (see "Delivery and session").
 
 This opt-out rule is decided for this spec, not taken from posthog-js. posthog-js records requests that
 completed before replay started, as initial entries
@@ -268,7 +269,9 @@ installed while the user is opted out (`PostHog/PostHogSDK.swift:397-401`, `:390
 stored samples (`PostHogSessionReplayNetworkPlugin.swift:51-61`, `URLSessionInterceptor.swift:164-168`).
 posthog-android `origin/main` `3954b17f7`
 (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:62-69` checks the three gates once,
-at completion; the default is at `:20-25`). The posthog-js rule is at
+at completion; the default is at `:20-25`). Both SDKs resolve the opt-out state from the stored value or the
+configuration (`PostHog/PostHogSDK.swift:330-337`,
+`posthog/src/main/java/com/posthog/PostHog.kt:2006-2023`). The posthog-js rule is at
 `packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:765-788`
 (`origin/main` `a2666eb79`).
 
@@ -286,7 +289,8 @@ above still applies to them.
 Known divergence, posthog-android `origin/main` `3954b17f7`: the interceptor does not read the opt-out
 state before it sends the request (`PostHogOkHttpInterceptor.kt:41-49`), and it checks the gates only
 after the response (`:62-69`). So when a request starts while the user is opted out, and `optIn()` starts
-replay before the request completes, the SDK records it.
+replay before the request completes, the SDK records it. The same holds for a request that started before
+`setup()`, when the user was opted out at `setup()` and opts in before the request completes.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers do not read the opt-out
 state. They read the session id at the start (`URLSessionExtension.swift:28`), and the SDK drops the
@@ -369,6 +373,21 @@ until the next config load or the next recording start.
 - **WHEN** a request starts
 - **AND** `optIn()` starts session replay before the request completes
 - **THEN** the SDK does not record that request
+
+#### Scenario: A request starts before setup with a stored opt-out
+- **GIVEN** the stored opt-out state is opted out, and a request is running before `setup()`
+- **AND** the local option and the remote value are on
+- **WHEN** `setup()` runs, the app calls `optIn()`, and session replay records
+- **AND** the request completes
+- **THEN** the SDK does not record the request
+
+#### Scenario: A request starts before setup and the configuration starts opted out
+- **GIVEN** no stored opt-out state and a configuration that starts opted out, and request A is running before `setup()`
+- **AND** the local option and the remote value are on
+- **WHEN** `setup()` runs, the app calls `optIn()`, and session replay records
+- **AND** request B starts and completes, and then request A completes
+- **THEN** the SDK records request B
+- **AND** the SDK does not record request A
 
 #### Scenario: Only the request that started after the opt-in is recorded
 - **GIVEN** the local option and the remote value are on, the user is opted out, and request A is running

@@ -91,7 +91,8 @@ The SDK SHALL check the gates for each request, with the values current at that 
 decide once at setup. The check SHALL happen at least when the request completes. The SDK MAY also
 check when the request starts, and then skip a request for which a gate was closed at the start.
 
-An SDK MAY also pause capture while the app is in the background.
+An SDK MAY also pause capture while the app is in the background. A request that completes while capture
+is paused MAY be recorded later without `duration`, or not at all.
 
 The option can live on the replay config or on the network hook that the app installs.
 
@@ -158,6 +159,11 @@ capture stays off until a later start, even when the new remote config turns it 
 - **GIVEN** a request that starts while all three gates are open
 - **WHEN** a remote config reload sets the remote value to off, or session replay stops, before the request completes
 - **THEN** the SDK does not record that request
+
+#### Scenario: A request completes while capture is paused
+- **GIVEN** an SDK that pauses capture in the background, and a request that starts while the app is in the foreground
+- **WHEN** the request completes while the app is in the background
+- **THEN** the SDK records it later without `duration`, or does not record it
 
 ### Requirement: Remote network timing value
 

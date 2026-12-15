@@ -589,8 +589,8 @@ Known divergence, posthog-ios `origin/main` `bbdafdaad`: it records the URL with
 password (`URLSessionInterceptor.swift:44-63`; the manual wrappers do the same at
 `URLSessionExtension.swift:257`).
 
-Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers that take a URL or resume
-data do not pass on the request (`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:72-74`,
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers that take a URL or resume data
+do not pass on the request (`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:72-74`, `:136-142`,
 `:208-214`, `:225-231`), so `name` comes from the response (`:257`). After a redirect it is the final URL,
 which can be a signed URL with a credential in its query string. When the request fails there is no
 response, and `name` is empty.

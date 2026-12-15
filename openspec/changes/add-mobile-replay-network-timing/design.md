@@ -1,0 +1,195 @@
+## Context
+
+Two mobile SDKs ship network timing in session replay today, posthog-ios and posthog-android. Neither
+was written against a spec. This change writes down the shared contract and lists where they differ.
+
+References were read at these commits, after a fetch on 2026-12-15:
+
+| Repository | Ref | Commit |
+| --- | --- | --- |
+| sdk-specs (base of this branch) | `origin/main` | `05178f7` |
+| posthog-ios | `origin/main` | `bbdafdaad` |
+| posthog-android | `origin/main` | `3954b17f7` |
+| posthog-js | `origin/main` | `a2666eb79` |
+
+The reference tests were read, not run.
+
+**Why the native SDKs are the reference.** posthog-js is normally the reference for SDK behavior. For
+the wire shape it cannot be: it records the browser's `PerformanceResourceTiming` entry, with fields
+that a mobile HTTP client does not have, and it calls the status `status`, not `responseStatus`
+(`packages/browser-common/src/replay/network-plugin.ts:495-553`). The replay player already reads the
+mobile shape. posthog-js is still the reference for how the remote value is read (decision 2) and for
+the filter on own uploads (decision 7).
+
+## Goals / Non-Goals
+
+**Goals:** one contract for timing records that ios, android and flutter can all meet; every known
+difference listed; a base that a later headers and bodies change can build on.
+
+**Non-Goals:** headers, bodies and masking; which HTTP clients an SDK hooks, and how; option names
+and public API shapes; tracing headers; browser capture.
+
+## Decisions
+
+All of these were decided on 2026-12-15.
+
+1. **Gates combine with AND.** posthog-js lets an explicit client value win over the remote value
+   (`lazy-loaded-session-recorder.ts:765-788`). Both native SDKs need local and remote on. The spec
+   keeps the mobile rule, so a project can always turn capture off remotely.
+2. **Missing or not loaded means off.** posthog-ios and posthog-js do this. posthog-android does not.
+   The restrictive reading wins, because an app that the project turned off must not record for the
+   first seconds of each new install. A config from the disk cache counts as loaded on both native
+   SDKs, so this only affects a launch with no cached config.
+3. **The duration end depends on the hook.** The complete response is the better number and matches
+   posthog-js (`responseEnd`). An OkHttp interceptor returns when the headers arrive, so the spec
+   allows that end and asks each SDK to document it. The SDK is not asked to wrap the response body.
+4. **Failed requests are recorded.** They are often the reason someone opens the replay. The status is
+   left out, because any number would be made up.
+5. **`transferSize: 0` means "from cache".** Both native SDKs have a comment that the UI treats `0`
+   this way. posthog-android can send it because OkHttp reports cache hits. An SDK with no cache
+   signal leaves the field out.
+6. **URL credentials SHOULD be removed.** No merged SDK does it. It is a SHOULD, so the three current
+   SDKs do not become non-conforming at once.
+7. **The own-upload filter depends on the hook.** posthog-ios hooks all of `URLSession`, its own uploads
+   included, so it must filter or it records its own traffic without end. A hook that the app installs
+   on its own client does not see SDK uploads.
+8. **Start or end are both allowed for the event timestamp and the session.** The two native SDKs
+   differ, and the item's own `timestamp` is always the start, so the player can place the request.
+9. **One request per event or a batch are both allowed.** Both native SDKs put one request in an event,
+   and send it with the touches that are waiting.
+
+## Requirement, reference and test map
+
+Path shorthands:
+
+- `NetPlugin` = `PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift`
+- `Interceptor` = `PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift`
+- `OkHttp` = `posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt`
+- `RemoteConfig` = `posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt`
+- `ReplayIntegration` = `posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt`
+
+| Requirement | posthog-ios `bbdafdaad` | posthog-android `3954b17f7` | Covering test |
+| --- | --- | --- | --- |
+| Network timing wire format | `PostHog/Replay/NetworkSample.swift:28-46`, `NetPlugin:197-207`, `PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` | `OkHttp:88-102`, `ReplayIntegration:1225-1234` | ios `NetworkSampleTest.swift:29-52`, `:74-91`; android plugin name only, `PostHogOkHttpInterceptorTest.kt:185-214` |
+| Capture gates | `NetPlugin:182-185`, `Interceptor:39-46`, `:78`, `:140-143` | `OkHttp:62-69` | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" |
+| Remote network timing value | `NetPlugin:76-94` | diverges, `RemoteConfig:766-789` | ios `PostHogSessionReplayPluginTest.swift:60-145`; js `lazy-sessionrecording.test.ts:822-854` |
+| Request start and duration | `Interceptor:52-63`, `:117-120` | `OkHttp:73-74`, `:93-94` | **None** |
+| Requests without a response | `Interceptor:77-98`, `:109-113` | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
+| Transfer size | `Interceptor:122-126` | `OkHttp:75-86` | **None** |
+| Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
+| Recorded URL: credentials | not done | not done | **None**, decided here |
+| Own ingestion requests | `NetPlugin:96-111`, `:187-195` | no filter, not required | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
+| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000` | `ReplayIntegration:1101-1140` | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change |
+
+## Duration end for each SDK
+
+| SDK and hook | End |
+| --- | --- |
+| posthog-ios, task with a completion handler | Complete response (`URLSessionSwizzler.swift:374-384`) |
+| posthog-ios, task without a completion handler | Not known, `duration` omitted (`Interceptor:150-162`) |
+| posthog-ios, manual wrappers | Complete response (`URLSessionExtension.swift:21-50`) |
+| posthog-android, OkHttp interceptor | Response headers (`OkHttp:74`) |
+| posthog-js | Complete response (`network-plugin.ts:522`) |
+| posthog-flutter, Dio adapter (pending) | Complete response with the default response type |
+| posthog-flutter, `http` client and `HttpOverrides` (pending) | Response headers |
+
+## Known divergences
+
+Needs a follow-up in the SDK:
+
+| # | SDK | Behavior today | Requirement |
+| --- | --- | --- | --- |
+| V1 | android | Records before the first remote config loads (`OkHttp:33-39`, `RemoteConfig:177-178`). A test pins this (`PostHogRemoteConfigTest.kt:1729-1745`) | Remote network timing value |
+| V2 | android | Reads `capturePerformance: true` as off (`RemoteConfig:771-774`). The server sends an object or `false` today (PostHog/posthog `posthog/models/remote_config.py:273-281` at `91bf421c3`), so no project sees this yet | Remote network timing value |
+| V3 | android | Keeps the previous value when the remote config has no `capturePerformance` key, or has another type there (`RemoteConfig:785-787`). Keeping the value on a flags response is correct (`RemoteConfig:1111-1113`) | Remote network timing value |
+| V4 | android | Does not record a failed request (`OkHttp:41-49`) | Requests without a response |
+| V5 | android | After a redirect, start and duration are those of the last hop (`OkHttp:73-74`) | Request start and duration |
+| V6 | android | On a cache hit with no network call, start and end are those of the earlier request that filled the cache. This is the documented behavior of OkHttp's `sentRequestAtMillis` and `receivedResponseAtMillis`. The event timestamp is that end, so the record can fall before the recording | Request start and duration |
+| V7 | android | Sends `transferSize: 0` for an empty response that is not a cache hit (`OkHttp:83-86`), and for a full 200 response after the server rejected the cached copy. The check is `cacheResponse != null` (`OkHttp:79-82`), and OkHttp sets that field for every conditional request (`CacheInterceptor.kt:128-131` at OkHttp 4.12.1, the version that posthog-android builds with) | Transfer size |
+| V8 | ios, android | An unknown response length is -1 and is added to the request length, so a request with a body and a response of unknown length is one byte short (`Interceptor:123`, `OkHttp:75`) | Transfer size |
+| V9 | ios | The manual wrappers check only that replay is active: no local option, no remote value and no own-upload filter. A code comment says that the local option is skipped on purpose (`URLSessionExtension.swift:247-251`) | Capture gates |
+| V10 | ios | The manual wrappers that take a URL record the final URL after a redirect, and an empty `name` when the request fails (`URLSessionExtension.swift:257`) | Recorded URL |
+| V11 | ios | A task without a completion handler is recorded only when another task is created or completes after it, and not at all if none does (`Interceptor:69`, `:96`, `:150-162`) | Requests without a response |
+| V12 | react-native | Combines its local option with the cached remote value once, when replay starts, and passes the result to the native SDK as the local option (`packages/react-native/src/posthog-rn.ts:4777-4793` at posthog-js `a2666eb79`). If the cached value was off, capture stays off until a later start, even when the new remote config turns it on | Capture gates |
+| V13 | android | `reset()` turns the value off in memory until the next flags response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`) | Remote network timing value |
+
+Allowed by the spec, listed so nobody reports them as bugs:
+
+- android sends `transferSize: 0` when the body came from the cache.
+- android and ios keep `user:password@` in the URL, and the posthog-js cleaning step does not remove it
+  either. The removal is a SHOULD.
+- android stamps the event with the end, ios with the start.
+- android checks the gates once, at completion. ios also checks at the start.
+- ios pauses its network plugin while the app is in the background (`NetPlugin:69-73`,
+  `PostHogReplayIntegration.swift:445-446`). A request that starts then is not recorded. A request that
+  completes then takes the V11 path: recorded later with no `duration`, or not at all. android has no
+  such pause.
+- posthog-js matches its own uploads by path, without the host (`network-config.ts:172-182`). The spec
+  follows ios here, because a mobile app can call another host with the same path.
+- android has no filter for own uploads. Its interceptor sits on a client that the app owns. The
+  internal option `PostHogConfig.httpClient` (`@PostHogInternal`,
+  `posthog/src/main/java/com/posthog/PostHogConfig.kt:406-407`) can put a client with the interceptor on
+  the SDK's own uploads (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:86-87`), and then the
+  SHOULD applies.
+- ios uses the session at the request start, android the one at completion. On ios a request that
+  spans a session change is dropped, because the record's session is no longer the current one
+  (`PostHogReplayIntegration.swift:994-1000`, `:2523-2525`).
+
+## Pending Flutter implementation
+
+PostHog/posthog-flutter#779, #782, #785, #786 and #787, with PostHog/posthog-ios#1204, are not merged.
+They are described here and are not a reference for any requirement. As read on 2026-12-15:
+
+- One `$snapshot` for each request, through the native SDK. Session at completion.
+- Gates checked once, at completion. The remote value comes from the native SDK, so Flutter on Android
+  inherits V1 to V3 and V13 until posthog-android changes.
+- Failed requests recorded with no `responseStatus`. `transferSize` only when greater than 0.
+- User name and password removed from the URL.
+- Event timestamp: the end on Android, the start on iOS.
+- No own-upload filter. SDK uploads leave from the native layer, so the Dart hooks do not see them.
+
+## Overlap with the mobile headers and bodies draft
+
+A separate draft, `add-mobile-replay-network-headers-bodies`, adds headers and bodies for mobile to
+`session-replay-privacy`. It is not committed yet. This change is meant as its base: it creates the
+item that the draft adds fields to. Both agree that headers and bodies attach only to a request that
+timing already records. They disagree on these points, and the draft should settle them when it
+rebases:
+
+| # | Point | This change | The draft |
+| --- | --- | --- | --- |
+| O1 | Own ingestion requests | SHOULD NOT record, and only when SDK uploads go through the hook | SHALL NOT, for every mobile SDK |
+| O2 | Local and remote | Both must be on | posthog-js rule for headers and bodies: a local `false` wins, otherwise local `true` or remote `true` (its open decision D1) |
+| O3 | When the remote value is read | Current value for each request | At replay start and on each config update |
+| O4 | `responseStatus` | Omitted when there is no response | Its wire scenario always has one |
+| O5 | URL credentials | SHOULD be removed | Not in the draft (its D11). This change covers it, so the draft can drop D11 |
+| O6 | Home of the rules | New capability `session-replay-network-timing` | Extends `session-replay-privacy`, with a new capability as the alternative (its D12). The folder now exists |
+
+O2 is not a conflict in itself. Timing and headers or bodies can have different rules, but an app
+could then have headers and bodies on and timing off. The draft attaches them only to recorded
+requests, so they would not be sent.
+
+## Risks / Trade-offs
+
+- **Few tests back this contract.** Five of the nine requirements have no test for their main rule in
+  either native SDK. The line references show what the code does, not that a test protects it.
+- **posthog-android needs a behavior change.** A project with network timing on loses the requests of
+  the first launch before the config arrives. That is the accepted cost of decision 2.
+- **Durations are not comparable across SDKs.** Decision 3 accepts this and asks for documentation.
+- **The query string is recorded as is.** It can hold tokens. This matches all current SDKs, and
+  masking belongs to the headers and bodies work.
+- **No acceptance feature is drafted.** The scenarios need a harness that can drive an HTTP client
+  inside the SDK under test.
+
+## Open Questions
+
+1. posthog-ios manual wrappers (V9): should they follow the gates, or stay an exception because the app
+   calls them by name? The spec records them as an exception for now.
+2. posthog-ios tasks without a completion handler have no `duration`, which the spec requires when the
+   end is not visible, and they are recorded late or never (V11). Should ios use the task metrics
+   instead?
+3. V5, V6, V13 and the second part of V7 (android: redirect times, cache-hit times, `reset()`, a
+   rejected cached copy) were not part of the 2026-12-15 decisions. The spec treats them as
+   divergences. Confirm that the Android follow-up should include them.
+4. The background pause on ios was not part of the decisions either. The spec allows it (MAY). Confirm,
+   or make it a divergence.

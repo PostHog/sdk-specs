@@ -1,0 +1,19 @@
+## 1. Spec delta
+
+- [x] 1.1 Re-read posthog-ios, posthog-android and posthog-js at the fetched `origin/main` and cite `file:line` for each requirement
+- [x] 1.2 Write the `session-replay-network-timing` delta, with a reference and a covering test (or "none") under each requirement
+- [x] 1.3 List the known divergences, the pending Flutter behavior and the overlap with the headers and bodies draft in `design.md`
+
+## 2. Validation
+
+- [x] 2.1 `openspec validate add-mobile-replay-network-timing --strict`
+- [x] 2.2 `openspec validate --specs --strict --no-interactive`
+
+## 3. Apply and archive (same PR, before it merges)
+
+- [ ] 3.1 Sync the delta into `openspec/specs/session-replay-network-timing/spec.md`
+- [ ] 3.2 Add the sections that a delta cannot carry: Purpose, Applicability (`client`, mobile SDKs), Public signature, Behavior, State and lifecycle
+- [ ] 3.3 Add the capability row to the table in `README.md`
+- [ ] 3.4 Point the `capturePerformance` row in `openspec/specs/remote-config/spec.md` at the new capability
+- [ ] 3.5 Archive the change under `openspec/changes/archive/YYYY-MM-DD-add-mobile-replay-network-timing/`
+- [ ] 3.6 Run `openspec validate --specs --strict --no-interactive` again

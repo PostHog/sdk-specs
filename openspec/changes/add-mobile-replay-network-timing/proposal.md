@@ -1,0 +1,61 @@
+## Why
+
+posthog-ios and posthog-android record the network requests of an app in session replay, with timing
+only: URL, method, status, start, duration and size. posthog-flutter is about to add the same
+(PostHog/posthog-flutter#779, #782, #785, #786, #787, not merged). No capability in
+`openspec/specs/` covers this. `remote-config` lists `capturePerformance` as "boolean or object" with
+no rule for reading it, and `session-replay-privacy` covers browser headers and bodies only.
+
+Without a contract the two native SDKs already differ. The same project setting gives different
+results: posthog-android records before the remote config loads and reads `capturePerformance: true`
+as off, and posthog-ios does the opposite in both cases. A failed request is recorded on iOS and not
+on Android. Flutter inherits the remote config difference, because each platform asks its native SDK.
+
+## What Changes
+
+- **New requirement: Network timing wire format.** The `$snapshot` envelope, the `rrweb/network@1`
+  plugin event and the eight item fields.
+- **New requirement: Capture gates.** Local option AND remote value AND replay active, checked for
+  each request, at least at completion.
+- **New requirement: Remote network timing value.** A boolean is used as is, an object uses
+  `network_timing`, and a missing value or a config that is not loaded means off.
+- **New requirement: Request start and duration.** The start is the request start. The end is the
+  complete response where the SDK's hook reports it, otherwise the response headers.
+- **New requirement: Requests without a response.** Recorded, with `responseStatus` omitted.
+- **New requirement: Transfer size.** Omitted unless greater than 0. Only a response body from the
+  cache can be `0`.
+- **New requirement: Recorded URL.** The original URL with query and fragment, and the final status
+  after a redirect. The SDK SHOULD remove the user name and password.
+- **New requirement: Own ingestion requests.** An SDK that hooks the client it uploads with SHOULD
+  skip its own uploads.
+- **New requirement: Delivery and session.** One request per event or a batch are both fine. The
+  session is the one at the request start or at its completion.
+
+Out of scope: request and response headers and bodies, masking callbacks, tracing headers, which HTTP
+clients each SDK supports, and browser network capture.
+
+## Capabilities
+
+### New Capabilities
+
+- `session-replay-network-timing`: what a mobile SDK records about a network request in session
+  replay, when it records it, and how it sends it.
+
+### Modified Capabilities
+
+_None._
+
+## Impact
+
+- **posthog-ios:** matches on the main path. Not yet: the manual `URLSession` wrappers, tasks without a
+  completion handler, the size of a response with unknown length, and the SHOULD on URL credentials
+  (V8 to V11 in `design.md`).
+- **posthog-android:** needs a follow-up for the remote value (before load, boolean `true`, missing
+  key, after `reset()`), failed requests, `transferSize`, and the request start after a redirect or on a
+  cache hit (V1 to V8 and V13).
+- **posthog-flutter:** the pending stack matches, except that on Android it inherits the remote value
+  rule from posthog-android.
+- **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
+  posthog-ios. It reads the cached remote value once, at replay start (V12).
+- **posthog-js:** not affected. The browser shape stays as it is.
+- **Server and replay player:** no change. The player already reads these fields.

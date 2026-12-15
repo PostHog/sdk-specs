@@ -109,7 +109,7 @@ Path shorthands:
 
 | SDK and hook | End |
 | --- | --- |
-| posthog-ios, task with a completion handler | Complete response (`URLSessionSwizzler.swift:374-384`) |
+| posthog-ios, task with a completion handler | Complete response (`URLSessionSwizzler.swift:374-384`). Can be omitted when requests overlap (V15) |
 | posthog-ios, task without a completion handler | Not known, `duration` omitted (`Interceptor:150-162`) |
 | posthog-ios, manual wrappers | Complete response (`URLSessionExtension.swift:21-50`) |
 | posthog-android, OkHttp interceptor | Response headers (`OkHttp:74`) |
@@ -135,6 +135,7 @@ Needs a follow-up in the SDK:
 | V12 | react-native | Combines its local option with the cached remote value once, when replay starts, and passes the result to the native SDK as the local option (`packages/react-native/src/posthog-rn.ts:4777-4793` at posthog-js `a2666eb79`). If the cached value was off, capture stays off until a later start, even when the new remote config turns it on | Capture gates |
 | V13 | android | `reset()` turns the value off in memory until the next flags response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`) | Remote network timing value |
 | V14 | android | Takes the start from OkHttp's `sentRequestAtMillis` (`OkHttp:73`). OkHttp sets it in its last interceptor, after the connection setup (`CallServerInterceptor.kt:35`, `RealCall.kt:176-186` at OkHttp 4.12.1). The start is late, and the duration is too short by the setup time | Request start and duration |
+| V15 | ios | When requests overlap, `finishAll()` can record a completed task before its completion handler runs (`Interceptor:69`, `:96`, `:150-162`). The handler then finds no stored sample (`:90-92`), so the item has no `duration` although the end is visible. Follow-up: `finishAll()` skips a task that has a wrapped completion handler | Request start and duration |
 
 V9 and V11 are accepted, so they are in the next list.
 

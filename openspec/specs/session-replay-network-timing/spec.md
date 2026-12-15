@@ -391,6 +391,13 @@ drops a whole replay message when one of its events is 7 or more days off (PostH
 `nodejs/src/ingestion/pipelines/sessionreplay/parse-message-step.ts:22`, `:303-306` at `91bf421c3`). So
 one old cache hit can also lose the other records in that message.
 
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: an item can have no `duration` although the SDK
+sees the end, when requests overlap. Each time that a task is created or completes
+(`URLSessionInterceptor.swift:69`, `:96`), `finishAll()` records every other completed task without an end
+(`:150-162`). It can reach a task before the completion handler of that task runs. The handler then finds
+no stored sample and returns (`:90-92`). posthog-ios needs a follow-up: `finishAll()` skips a task that
+has a wrapped completion handler.
+
 #### Scenario: The hook reports the complete response
 - **GIVEN** a hook that reports when the response body is complete
 - **WHEN** a request starts at `T`, the headers arrive at `T + 100` ms and the body is complete at `T + 400` ms

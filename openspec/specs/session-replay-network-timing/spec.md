@@ -820,9 +820,9 @@ The SDK SHALL record only requests with an `http` or `https` URL. It SHALL NOT r
 scheme, such as `data:` or `file:`, because such a URL can hold the content itself or a local path.
 
 The SDK SHALL remove the user name and the password (`user:password@`) from the URL before it records the
-item. By default the SDK SHALL keep the rest of the URL as the app sent it. An SDK MAY redact query values
-or a fragment that can hold credentials, and MAY let the app rewrite the URL or drop the item before it is
-queued (see `session-replay-privacy`).
+item. By default the SDK SHALL keep the rest of the URL as the app sent it. An SDK MAY offer an option that
+redacts query values or a fragment, and MAY let the app rewrite the URL or drop the item before it is queued
+(see `session-replay-privacy`).
 
 This spec owns the recorded URL of a mobile network item. `session-replay-privacy` owns the URL rules for
 the browser.

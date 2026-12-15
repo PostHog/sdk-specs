@@ -60,9 +60,10 @@ All of these were decided on 2026-12-15.
    reserved, so that a later player change can use it. posthog-android can send `0` because OkHttp reports
    cache hits. An SDK with no cache signal leaves the field out.
 6. **The user name and the password are removed from the URL.** They are credentials, and the player has no
-   use for them. This is decided for this spec, not taken from a reference. posthog-ios and
-   posthog-android do not do it, so both need a change (V23). posthog-js does not do it either. Only the
-   manual API of posthog-unity does, and that API is out of scope.
+   use for them. This is decided for this spec, not taken from a reference. posthog-ios and posthog-android
+   do not do it, so both need a change (V23). posthog-js does not do it either. Only the manual API of
+   posthog-unity does, and that API is out of scope. The rest of the URL is kept by default. An SDK may
+   offer an option that redacts query values or the fragment.
 7. **The own-upload filter depends on the hook.** posthog-ios hooks all of `URLSession`, its own uploads
    included, so it must filter or it records its own traffic without end. posthog-js always filters for
    the same reason. So the rule is a SHALL NOT for uploads that go through the hook. A hook that the app
@@ -284,10 +285,11 @@ requests, so they would not be sent.
   before the config arrives are lost. That is the accepted cost of decision 2. If it is off, posthog-android
   stops recording the requests at the start of each launch.
 - **Durations are not comparable across SDKs.** Decision 3 accepts this and asks for documentation.
-- **The query string is recorded by default.** It can hold tokens. This matches posthog-ios,
-  posthog-android and posthog-js. Only the manual API of posthog-unity removes it. An SDK can redact it,
-  or let the app rewrite the URL or drop the item, as posthog-js does with `maskCapturedNetworkRequestFn`
-  (`network-config.ts:312-368`). The mobile API for that belongs to the headers and bodies work.
+- **The query string is recorded by default.** It can hold tokens. This matches posthog-ios, posthog-android
+  and posthog-js. Only the manual API of posthog-unity removes it. An SDK can offer an option that redacts
+  it, or let the app rewrite the URL or drop the item, as posthog-js does with
+  `maskCapturedNetworkRequestFn` (`network-config.ts:312-368`). The mobile API for that belongs to the
+  headers and bodies work.
 - **No acceptance feature is drafted.** The scenarios need a harness that can drive an HTTP client
   inside the SDK under test.
 

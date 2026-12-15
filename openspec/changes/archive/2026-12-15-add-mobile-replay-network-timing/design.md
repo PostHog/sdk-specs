@@ -50,8 +50,9 @@ All of these were decided on 2026-12-15.
 3. **The duration end depends on the hook.** The complete response is the better number and matches
    posthog-js (`responseEnd`). An OkHttp interceptor returns when the headers arrive, so the spec
    allows that end and asks each SDK to document it. The SDK is not asked to wrap the response body.
-4. **Failed requests are recorded.** They are often the reason someone opens the replay. The status is
-   left out, because any number would be made up.
+4. **Failed requests are recorded.** They are often the reason someone opens the replay. The status is left
+   out, because any number would be made up. The status of a redirect that the client followed is not the
+   status of the request, so it is left out too.
 5. **`transferSize: 0` is reserved for a cache hit.** Both native SDKs have a comment that the UI treats
    `0` this way, but the replay player does not. It shows no size for `0`, and labels an item as cached
    only when `decodedBodySize` is also greater than 0 or a response body is present (PostHog/posthog

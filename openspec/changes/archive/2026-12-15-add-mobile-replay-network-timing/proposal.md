@@ -26,7 +26,8 @@ on Android. Flutter inherits the remote config difference, because each platform
   client, or when the hook first sees it, before the connection setup. The end is the complete response
   where the SDK's hook reports it, otherwise the response headers. A cache hit has its own times.
 - **New requirement: Requests without a response.** Recorded, with `responseStatus` omitted. When the hook
-  sees a request fail after the headers, the item keeps its status and has no `transferSize`.
+  sees a request fail after the headers, the item keeps its status and has no `transferSize`. The status of
+  a redirect that the client followed does not count.
 - **New requirement: Transfer size.** The sum of the two body sizes. Omitted when either size is unknown,
   or when the sum is not greater than 0. Only a response body from the cache can be `0`.
 - **New requirement: Recorded URL.** The original URL with query and fragment by default, and the final

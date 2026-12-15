@@ -676,9 +676,13 @@ body. When the hook sees such a failure, the SDK SHALL keep the received `respon
 time of the failure as the end, and SHALL omit `transferSize`. An SDK that ends at the headers does not see
 this failure, so this rule asks nothing of it.
 
+A redirect response that the HTTP client follows is not the response of the request. When the request fails
+after it, before the final response arrives, the SDK SHALL omit `responseStatus`.
+
 Reference: posthog-ios `origin/main` `bbdafdaad`
-(`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:77-98` records a task that completes
-with an error, `:109-113` leaves the status out when there is no HTTP response).
+(`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:77-98` records a task that completes with an
+error, `:109-113` leaves the status out when there is no HTTP response). When a request fails after a
+followed redirect, `URLSession` gives the task no response, so posthog-ios leaves the status out there too.
 
 Covering test: none for a failed request. posthog-ios `PostHogTests/NetworkSampleTest.swift:74-91`
 covers the omitted field.
@@ -715,9 +719,15 @@ it (`URLSessionInterceptor.swift:69`, `:96`, `:150-162`). If no other task follo
 
 #### Scenario: The connection drops during the response body
 - **GIVEN** a hook that reports when the response body is complete, and session replay that records
-- **WHEN** the server answers with status 200 and `Content-Length: 1000000`, and the connection drops after 10,000 bytes, 300 ms after the request started
+- **WHEN** the app sends a request with a 500-byte body, the server answers with status 200 and `Content-Length: 1000000`, and the connection drops after 10,000 bytes, 300 ms after the request started
 - **THEN** the SDK records one item with `responseStatus: 200` and `duration: 300`
 - **AND** the item has no `transferSize` field
+
+#### Scenario: The request fails after a redirect
+- **GIVEN** `https://api.example.com/old` answers with a 302 redirect to `https://down.example.com/new`, and no connection to `down.example.com` is possible
+- **WHEN** the app requests `https://api.example.com/old`, the HTTP client follows the redirect, and the SDK's hook sees the request fail
+- **THEN** the SDK records one item with `name: "https://api.example.com/old"`
+- **AND** the item has no `responseStatus` field and no `transferSize` field
 
 ### Requirement: Transfer size
 

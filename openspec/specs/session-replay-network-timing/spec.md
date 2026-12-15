@@ -763,9 +763,9 @@ any path prefix of the configured host. The SDK SHALL still record a request to 
 path, and a request to any other path on the PostHog host.
 
 A request matches a listed path when its own path, after the host's path prefix, equals the listed path or
-continues it at a `/`. So `/i/v1/analytics/events` matches `/i/`, and `/batches` does not match `/batch`.
-A missing `/` at the end makes no difference: `/e` matches `/e/`. When the host has a path prefix, a path
-that does not start with it matches no listed path.
+continues it at a `/`. So `/i/v1/analytics/events` matches `/i/`, and `/batches` does not match `/batch`. A
+missing `/` at the end makes no difference: `/e` matches `/e/`. A query string makes no difference either.
+When the host has a path prefix, a path that does not start with it matches no listed path.
 
 When the SDK's own requests go through the HTTP client that it hooks, the SDK SHALL NOT record its own
 PostHog ingestion requests. Without the filter, each recorded upload makes a new `$snapshot`, which makes
@@ -811,8 +811,13 @@ nothing filters them. posthog-android needs a follow-up.
 
 #### Scenario: The PostHog host has a path prefix
 - **GIVEN** an SDK whose own uploads go through the hook, with the PostHog host `https://proxy.example.com/ph`
-- **WHEN** the SDK sends a `POST` request to `https://proxy.example.com/ph/batch`
-- **THEN** the SDK does not record it
+- **WHEN** the SDK sends a `POST` request to each of `https://proxy.example.com/ph/batch` and `https://proxy.example.com/ph/i/`
+- **THEN** the SDK records none of them
+
+#### Scenario: A query string or a missing final slash makes no difference
+- **GIVEN** an SDK whose own uploads go through the hook, with the PostHog host `https://us.i.posthog.com`
+- **WHEN** the SDK sends a `POST` request to each of `https://us.i.posthog.com/e/?compression=gzip` and `https://us.i.posthog.com/e`
+- **THEN** the SDK records none of them
 
 #### Scenario: An upload does not cause another upload
 - **GIVEN** an SDK whose own uploads go through the hook, with network timing capture on and session replay active

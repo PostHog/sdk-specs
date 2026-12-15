@@ -18,6 +18,12 @@ not headers or bodies. `session-replay-privacy` owns the rules for browser heade
 embedded native SDK or through a hook in their managed layer. An SDK that does not record network
 requests is not required to add this capability.
 
+An API that the app calls by hand, with values that the app measured, is out of scope, because the SDK
+does not see the request. posthog-unity has only such an API (`RecordNetworkRequest`,
+`com.posthog.unity/Runtime/PostHogSDK.cs:1103` at `origin/main` `c6b7a6ab6`), so this spec sets no rule
+for it. The posthog-ios manual wrappers are in scope, because the SDK sends and measures the request
+itself.
+
 Browser SDKs are out of scope. posthog-js records the browser's `PerformanceResourceTiming` entries,
 which have another shape. Server SDKs are out of scope.
 
@@ -484,9 +490,12 @@ the request that the app sent, and the status from the final response). posthog-
 Covering test: none for redirects, the query string or the user name and password.
 
 The removal of the user name and password is decided for this spec, not taken from a reference. No
-merged SDK does it: posthog-android and posthog-ios record the URL as is at the lines above, and the
+reference SDK does it: posthog-android and posthog-ios record the URL as is at the lines above, and the
 posthog-js cleaning step does not remove it
 (`packages/browser-common/src/replay/network-config.ts:309-310` at `origin/main` `a2666eb79`).
+posthog-unity, which is out of scope, removes it in its manual API, together with the query string and the
+fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-151` at `origin/main`
+`c6b7a6ab6`).
 
 #### Scenario: The query string is kept
 - **WHEN** the app sends a request to `https://api.example.com/items?page=2#top`

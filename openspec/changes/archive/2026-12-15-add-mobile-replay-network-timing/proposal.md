@@ -32,7 +32,8 @@ on Android. Flutter inherits the remote config difference, because each platform
   session is the one at the request start or at its completion.
 
 Out of scope: request and response headers and bodies, masking callbacks, tracing headers, which HTTP
-clients each SDK supports, and browser network capture.
+clients each SDK supports, browser network capture, and an API that the app calls by hand with its own
+values (`RecordNetworkRequest` in posthog-unity).
 
 ## Capabilities
 

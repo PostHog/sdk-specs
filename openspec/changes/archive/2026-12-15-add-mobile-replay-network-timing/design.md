@@ -1,7 +1,9 @@
 ## Context
 
-Two mobile SDKs ship network timing in session replay today, posthog-ios and posthog-android. Neither
-was written against a spec. This change writes down the shared contract and lists where they differ.
+Two mobile SDKs measure the app's requests for session replay today, posthog-ios and posthog-android.
+Neither was written against a spec. This change writes down the shared contract and lists where they
+differ. posthog-unity also sends `rrweb/network@1` items, but only with values that the app passes in, so
+it is out of scope (decision 14).
 
 References were read at these commits, after a fetch on 2026-12-15:
 
@@ -11,6 +13,7 @@ References were read at these commits, after a fetch on 2026-12-15:
 | posthog-ios | `origin/main` | `bbdafdaad` |
 | posthog-android | `origin/main` | `3954b17f7` |
 | posthog-js | `origin/main` | `a2666eb79` |
+| posthog-unity | `origin/main` | `c6b7a6ab6` |
 
 The reference tests were read, not run.
 
@@ -48,8 +51,9 @@ All of these were decided on 2026-12-15.
 5. **`transferSize: 0` means "from cache".** Both native SDKs have a comment that the UI treats `0`
    this way. posthog-android can send it because OkHttp reports cache hits. An SDK with no cache
    signal leaves the field out.
-6. **URL credentials SHOULD be removed.** No merged SDK does it. It is a SHOULD, so the three current
-   SDKs do not become non-conforming at once.
+6. **URL credentials SHOULD be removed.** posthog-ios, posthog-android and posthog-js do not do it. Only
+   the manual API of posthog-unity does, and that API is out of scope. It is a SHOULD, so posthog-ios and
+   posthog-android do not become non-conforming at once.
 7. **The own-upload filter depends on the hook.** posthog-ios hooks all of `URLSession`, its own uploads
    included, so it must filter or it records its own traffic without end. A hook that the app installs
    on its own client does not see SDK uploads.
@@ -66,6 +70,12 @@ All of these were decided on 2026-12-15.
     after a rejected cached copy (second part of V7) and `reset()` (V13) are for a later posthog-android
     follow-up. The spec keeps the rule and is not loosened for them.
 13. **A pause in the background is optional.** posthog-ios has one and posthog-android does not.
+14. **A manual call with the app's own values is out of scope.** posthog-unity has no hook and no wrapper.
+    The app calls `RecordNetworkRequest` after each request and passes the URL, the status, the duration
+    and the size (`com.posthog.unity/Runtime/PostHogSDK.cs:1103`,
+    `com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:64-105`). The SDK does not see the
+    request, so it cannot follow rules about its start, its end or its size. The posthog-ios wrappers stay
+    in scope, because the SDK sends and measures the request itself.
 
 ## Requirement, reference and test map
 
@@ -190,8 +200,9 @@ requests, so they would not be sent.
 - **posthog-android needs a behavior change.** A project with network timing on loses the requests of
   the first launch before the config arrives. That is the accepted cost of decision 2.
 - **Durations are not comparable across SDKs.** Decision 3 accepts this and asks for documentation.
-- **The query string is recorded as is.** It can hold tokens. This matches all current SDKs, and
-  masking belongs to the headers and bodies work.
+- **The query string is recorded as is.** It can hold tokens. This matches posthog-ios, posthog-android
+  and posthog-js. Only the manual API of posthog-unity removes it. Masking belongs to the headers and
+  bodies work.
 - **No acceptance feature is drafted.** The scenarios need a harness that can drive an HTTP client
   inside the SDK under test.
 

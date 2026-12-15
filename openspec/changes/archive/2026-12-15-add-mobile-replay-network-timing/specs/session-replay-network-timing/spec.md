@@ -371,9 +371,12 @@ the request that the app sent, and the status from the final response). posthog-
 Covering test: none for redirects, the query string or the user name and password.
 
 The removal of the user name and password is decided for this spec, not taken from a reference. No
-merged SDK does it: posthog-android and posthog-ios record the URL as is at the lines above, and the
+reference SDK does it: posthog-android and posthog-ios record the URL as is at the lines above, and the
 posthog-js cleaning step does not remove it
 (`packages/browser-common/src/replay/network-config.ts:309-310` at `origin/main` `a2666eb79`).
+posthog-unity, which is out of scope, removes it in its manual API, together with the query string and the
+fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-151` at `origin/main`
+`c6b7a6ab6`).
 
 #### Scenario: The query string is kept
 - **WHEN** the app sends a request to `https://api.example.com/items?page=2#top`

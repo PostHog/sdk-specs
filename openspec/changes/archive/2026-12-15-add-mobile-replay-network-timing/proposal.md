@@ -19,13 +19,14 @@ on Android. Flutter inherits the remote config difference, because each platform
   each request, at least at completion. A request that started while the user was opted out is never
   recorded.
 - **New requirement: Remote network timing value.** A boolean is used as is, an object uses
-  `network_timing`, and a missing value or a config that is not loaded means off. A cached value, on or
-  off, applies after a relaunch, and `reset()` keeps it.
+  `network_timing`, and a missing value or a config that is not loaded means off. A cached value, on or off,
+  applies after a relaunch, and `reset()` keeps it. Only the remote config endpoint changes it, not a
+  feature flags response.
 - **New requirement: Request start and duration.** The start is when the app hands the request to the HTTP
   client, or when the hook first sees it, before the connection setup. The end is the complete response
   where the SDK's hook reports it, otherwise the response headers. A cache hit has its own times.
-- **New requirement: Requests without a response.** Recorded, with `responseStatus` omitted. A request that
-  fails after the headers keeps its status and has no `transferSize`.
+- **New requirement: Requests without a response.** Recorded, with `responseStatus` omitted. When the hook
+  sees a request fail after the headers, the item keeps its status and has no `transferSize`.
 - **New requirement: Transfer size.** The sum of the two body sizes. Omitted when either size is unknown,
   or when the sum is not greater than 0. Only a response body from the cache can be `0`.
 - **New requirement: Recorded URL.** The original URL with query and fragment by default, and the final
@@ -35,7 +36,7 @@ on Android. Flutter inherits the remote config difference, because each platform
   SHALL NOT record them.
 - **New requirement: Delivery and session.** One request per event or a batch are both fine. The session is
   the one at the request start or at its completion. A request that started before `reset()`, `optOut()` or
-  `close()` and is not recorded yet is never recorded.
+  `close()` and is not recorded yet is never recorded. A request that two hooks see is recorded once.
 - **Hand edit at archive** (no requirement changes there): `openspec/specs/reset/spec.md` (two places) and
   `openspec/specs/remote-config/spec.md` (three places). Where they say that `reset()` clears the remote
   config, they now name network timing as an exception, next to replay masking.
@@ -80,7 +81,7 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
   request, or a `reset()` or an `optOut()` while it runs. When only one body size is known, they send that
   size alone.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
-  posthog-ios. Its items have no `duration`, because React Native sends its requests there without a
+  posthog-ios. Its items have no `duration`, because React Native sends its requests on ios without a
   completion handler (V11). It reads the cached remote value once, when it sets up the native SDK (V12), and
   it misses one case for a request that was running at `reset()` (V24).
 - **posthog-js:** not affected. The browser shape stays as it is.

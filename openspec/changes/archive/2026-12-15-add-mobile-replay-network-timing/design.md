@@ -133,13 +133,13 @@ Path shorthands:
 | --- | --- | --- | --- |
 | Network timing wire format | `PostHog/Replay/NetworkSample.swift:28-46`, `NetPlugin:197-207`, `PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` | `OkHttp:88-102`, `ReplayIntegration:1225-1234` | ios `NetworkSampleTest.swift:29-52`, `:74-91`; android plugin name only, `PostHogOkHttpInterceptorTest.kt:185-214` |
 | Capture gates | `NetPlugin:182-185`, `Interceptor:39-42`, `:78-80`, `:140-143`; opt-out `PostHog/PostHogSDK.swift:397-401`, `:3907` | `OkHttp:62-69`; opt-out at the start diverges (V20) | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" or for the opt-out rule |
-| Remote network timing value | `NetPlugin:76-94` | diverges, `RemoteConfig:766-789` | ios `PostHogSessionReplayPluginTest.swift:60-145`, `PostHogRemoteConfigTest.swift:1148-1164` (`reset()`); js `lazy-sessionrecording.test.ts:822-854` |
+| Remote network timing value | `NetPlugin:76-94` | diverges, `RemoteConfig:766-789`; a flags response `:1111-1113` | ios `PostHogSessionReplayPluginTest.swift:60-145`, `PostHogRemoteConfigTest.swift:1148-1164` (`reset()`); android `PostHogRemoteConfigTest.kt:1509-1524` (cached value), `:1750-1787`, `:1955-1986` (flags response); js `lazy-sessionrecording.test.ts:822-854` |
 | Request start and duration | `Interceptor:52-63`, `:117-120` | start diverges, `OkHttp:73-74`, `:93-94` | **None** |
 | Requests without a response | `Interceptor:77-98`, `:109-113`; a failure after the headers diverges (V8, V26) | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
-| Transfer size | `Interceptor:122-126` | `OkHttp:75-86` | **None** |
+| Transfer size | `Interceptor:122-126`; an unknown size and `HEAD` diverge (V8) | `OkHttp:75-86`; an unknown size and an empty response diverge (V7, V8) | **None** |
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
 | Recorded URL: user name and password | diverges (V23), `Interceptor:44-63` | diverges (V23), `OkHttp:70` | **None**, decided here |
-| Own ingestion requests | `NetPlugin:96-111`, `:187-195` | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
+| Own ingestion requests | `NetPlugin:96-111`, `:187-195`; a path outside the host's path prefix diverges (V25) | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
 | Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907`, `close()` `:3991`, `:3997` | `ReplayIntegration:1101-1140`; `reset()`, `optOut()` and `close()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()`, `optOut()` or `close()`, or for two hooks |
 
 ## Duration end for each SDK

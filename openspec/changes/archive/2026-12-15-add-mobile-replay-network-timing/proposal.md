@@ -38,10 +38,13 @@ on Android. Flutter inherits the remote config difference, because each platform
   SHALL NOT record them.
 - **New requirement: Delivery and session.** One request per event or a batch are both fine. The session is
   the one at the request start or at its completion. A request that started before `reset()`, `optOut()` or
-  `close()` and is not recorded yet is never recorded. A request that two hooks see is recorded once.
-- **Hand edit at archive** (no requirement changes there): `openspec/specs/reset/spec.md` (two places) and
-  `openspec/specs/remote-config/spec.md` (three places). Where they say that `reset()` clears the remote
-  config, they now name network timing as an exception, next to replay masking.
+  `close()` and is not recorded yet is never recorded, also when it waits in a batch. A request that two
+  hooks see is recorded once.
+- **Hand edit at archive** (no requirement changes there): `openspec/specs/reset/spec.md` (three places),
+  `openspec/specs/remote-config/spec.md` (three places) and `openspec/specs/opt-in/spec.md` (one place).
+  Where the first two say that `reset()` clears the remote config, they now name network timing as an
+  exception, next to replay masking. Where `reset` and `opt-in` keep the queued events, they now say that
+  a network request that is not in an event yet is dropped.
 
 Out of scope: request and response headers and bodies, masking callbacks, tracing headers, which HTTP
 clients each SDK supports, browser network capture, and an API that the app calls by hand with its own
@@ -56,10 +59,12 @@ values (`RecordNetworkRequest` in posthog-unity).
 
 ### Modified Capabilities
 
-No requirement changes, so there is no delta for these. Both got hand edits at archive:
+No requirement changes, so there is no delta for these. All three got hand edits at archive:
 
-- `reset`: the cleared caches in Behavior and in "State cleared by reset" leave out network timing.
+- `reset`: the cleared caches in Behavior and in "State cleared by reset" leave out network timing. "Preserve
+  pending outbound events" leaves out a network request that is not in an event yet.
 - `remote-config`: the same exception in Behavior, in "Lifecycle behavior" and in Interactions.
+- `opt-in`: the data that stays deliverable after `optOut()` leaves out the same request.
 
 ## Impact
 

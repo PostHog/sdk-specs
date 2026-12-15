@@ -1027,10 +1027,16 @@ own while a request runs, for example at the maximum session length (see `sessio
   the old session, or drops it.
 
 The SDK SHALL NOT record a request that started before a call to `reset()`, `optOut()` or `close()` (see
-`shutdown`) and that it has not recorded yet. This includes a request that completed before the call but is
+`shutdown`) and that it has not recorded yet. A request counts as recorded when the SDK has put it in a
+`$snapshot` event and captured that event. A request that still waits in a batch is not recorded yet, so the
+SDK SHALL drop it at these calls. The rule also includes a request that completed before the call but is
 recorded late (see "Capture gates" and "Request start and duration"). The request goes into neither the old
 session nor a new one, also when the user opts in again, or the app calls `setup()` again, before it
 completes.
+
+An event that the SDK captured before the call stays in the queue and is delivered (see `reset` and
+`opt-in`). This does not cover an event in a replay buffer that the SDK still holds back, for example until
+the minimum duration is met.
 
 Otherwise a request of one user can appear in the recording of the next user. After `close()`, the next
 `setup()` can use another project, so a request of one project can appear in the recording of another. The
@@ -1060,6 +1066,11 @@ and those that are recorded late, also those of the manual wrappers. `optOut()` 
 `close()` stops the hook in the same way (`PostHogSDK.swift:3997`). In a native app it also ends the session
 (`:3991`), so the check drops the requests of the manual wrappers.
 
+Both native SDKs drop a batch that still waits when the session changes or the hook stops: posthog-ios
+`PostHogReplayIntegration.swift:1084-1091`, `:1121-1122`, posthog-android
+`PostHogReplayIntegration.kt:1208-1214`. They send a network request at once, with the touches that wait, so
+it waits in a batch only for a moment.
+
 For two hooks, posthog-flutter `origin/main` `4521cd2e6` is the reference. It turns the native ios capture
 off (`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:365-366`),
 so only a hook in its managed layer can record a request there.
@@ -1068,7 +1079,9 @@ Covering test: posthog-android
 `posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1664-1675` and
 posthog-ios `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (sent in one event with the pending
 touches; the ios test uses a manual wrapper). None for a request that spans a session change, `reset()`,
-`optOut()` or `close()`, or for a request that two hooks see.
+`optOut()` or `close()`, or for a request that two hooks see. For a batch that waits, with touches only:
+posthog-ios `PostHogReplayCaptureTouchesTest.swift:657-683` (`reset()`) and posthog-android
+`PostHogReplayIntegrationTest.kt:1413-1431` (a session change), `:1778-1794` (`close()`).
 
 Known divergence, posthog-android `origin/main` `3954b17f7`: it reads the session when it buffers the record
 (`PostHogReplayIntegration.kt:1126-1140`), and the event gets the distinct id that is current then
@@ -1138,6 +1151,16 @@ a follow-up.
 - **WHEN** `close()` is called, `setup()` is called with the project token of project B, and session replay records again
 - **AND** the request completes
 - **THEN** no recording has an item for that request, neither in project A nor in project B
+
+#### Scenario: A request waits in a batch when `reset()` is called
+- **GIVEN** an SDK that puts several replay records in one `$snapshot` event, and session replay that records user A
+- **AND** no hold on the replay buffer
+- **AND** a `$snapshot` event of user A that the SDK captured and that is still in the queue
+- **AND** a request of user A that completed and waits in a batch
+- **WHEN** `reset()` is called before the SDK captures an event with that batch
+- **AND** user B is identified, and session replay records user B
+- **THEN** no `$snapshot` event has an item for that request, neither in the session of user A nor in that of user B
+- **AND** the event that was in the queue before the call is delivered
 
 #### Scenario: `reset()` is called before a completed request is recorded
 - **GIVEN** an SDK that can record a request late, and session replay that records user A

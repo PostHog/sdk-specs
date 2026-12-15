@@ -119,14 +119,16 @@ All of these were decided on 2026-12-15.
     recording must not show the requests of the first one. After `optOut()` the consent is gone. After
     `close()` the next `setup()` can use another project, and that project must not get the requests of the
     first one. The old session does not get the request either, because the call ended that recording. The
-    rule also covers a request that completed before the call but is recorded late. This is decided for this
-    spec, not taken from posthog-js. The difference in decision 17 applies to `reset()` and `optOut()` too.
-    posthog-ios meets the rule in its `URLSession` hook, for `close()` because it stops the hook. Its manual
-    wrappers meet it for `reset()` and `close()`, but miss one case for `optOut()` (V21). Under React
-    Native on ios, a request that was running at `reset()`, or that completed before it and is not recorded
-    yet, is recorded in the old session when the SDK records it after replay is active again and before
-    JavaScript reads the session again (V24). There `shutdown()`, the React Native name of `close()`, does
-    not stop the native SDK (V28). posthog-android does not meet the rule (V22).
+    rule also covers a request that completed before the call but is recorded late, and one that waits in a
+    batch. A request is recorded once the event that holds it is captured, and that event is still
+    delivered. This is decided for this spec, not taken from posthog-js. The difference in decision 17
+    applies to `reset()` and `optOut()` too. posthog-ios meets the rule in its `URLSession` hook, for
+    `close()` because it stops the hook. Its manual wrappers meet it for `reset()` and `close()`, but miss
+    one case for `optOut()` (V21). Under React Native on ios, a request that was running at `reset()`, or
+    that completed before it and is not recorded yet, is recorded in the old session when the SDK records it
+    after replay is active again and before JavaScript reads the session again (V24). There `shutdown()`,
+    the React Native name of `close()`, does not stop the native SDK (V28). posthog-android does not meet
+    the rule (V22).
 19. **Only `http` and `https` requests are recorded.** `URLSession` also loads `data:` and `file:` URLs. A
     `data:` URL is the content itself, and a `file:` URL is a local path. The rule matches posthog-js when
     it records only the timing: it then reads the browser's performance entries

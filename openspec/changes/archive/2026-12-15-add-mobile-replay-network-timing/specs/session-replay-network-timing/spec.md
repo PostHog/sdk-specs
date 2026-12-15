@@ -307,8 +307,10 @@ has a wrapped completion handler.
 
 The SDK SHALL record a request that fails before any response arrives, for example on a timeout, a
 lost connection, a DNS failure or a cancel, with `responseStatus` omitted. It SHALL NOT send `0`, a
-negative number or a made-up status in its place. A request whose end the SDK cannot see is the only
-exception (see "Request start and duration").
+negative number or a made-up status in its place.
+
+A failed request follows the same gate, filter and session rules as any other request. A request whose
+end the SDK cannot see can be missing (see "Request start and duration").
 
 A response with an error status, such as 404 or 500, is a response. It SHALL be recorded with that
 status.
@@ -332,6 +334,12 @@ it (`URLSessionInterceptor.swift:69`, `:96`, `:150-162`). If no other task follo
 - **GIVEN** network timing capture is on and session replay is active
 - **WHEN** the app sends a request to a host that cannot be reached, and the SDK's hook sees it fail
 - **THEN** the SDK records one item with the request's `name`, `method` and `timestamp`
+- **AND** the item has no `responseStatus` field
+
+#### Scenario: The request times out
+- **GIVEN** network timing capture is on and session replay is active
+- **WHEN** the app sends a request that gets no response, and the SDK's hook sees it time out 10 s after it started
+- **THEN** the SDK records one item with `duration: 10000`
 - **AND** the item has no `responseStatus` field
 
 #### Scenario: The server answers with an error status

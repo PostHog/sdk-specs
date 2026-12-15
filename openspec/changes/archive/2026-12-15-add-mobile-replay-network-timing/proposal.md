@@ -18,7 +18,8 @@ on Android. Flutter inherits the remote config difference, because each platform
 - **New requirement: Capture gates.** Local option AND remote value AND replay active, checked for
   each request, at least at completion.
 - **New requirement: Remote network timing value.** A boolean is used as is, an object uses
-  `network_timing`, and a missing value or a config that is not loaded means off.
+  `network_timing`, and a missing value or a config that is not loaded means off. A cached value, on or
+  off, applies after a relaunch.
 - **New requirement: Request start and duration.** The start is when the app hands the request to the HTTP
   client, or when the hook first sees it, before the connection setup. The end is the complete response
   where the SDK's hook reports it, otherwise the response headers. A cache hit has its own times.
@@ -56,10 +57,10 @@ _None._
   the local option off and on again (V17, V18), a remote value sent as the number `1` (V19), and the
   SHOULD on URL credentials. Two differences are accepted: the manual wrappers skip the gates (V9), and a
   task without a completion handler is recorded late or not at all (V11).
-- **posthog-android:** needs a follow-up for the remote value (before load, boolean `true`, missing key,
-  after `reset()`), failed requests, `transferSize`, the request start (before the connection setup, after
-  a redirect and on a cache hit), and its own uploads when the app gives it a client with the interceptor
-  (V1 to V8, V13, V14 and V16).
+- **posthog-android:** needs a follow-up for the remote value (before load, after a relaunch with `false`,
+  boolean `true`, missing key, after `reset()`), failed requests, `transferSize`, the request start
+  (before the connection setup, after a redirect and on a cache hit), and its own uploads when the app
+  gives it a client with the interceptor (V1 to V8, V13, V14 and V16).
 - **posthog-flutter:** the pending stack matches, except that on Android it inherits the remote value
   rule from posthog-android.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows

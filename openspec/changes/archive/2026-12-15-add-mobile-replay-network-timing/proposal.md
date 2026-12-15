@@ -21,7 +21,7 @@ on Android. Flutter inherits the remote config difference, because each platform
   `network_timing`, and a missing value or a config that is not loaded means off.
 - **New requirement: Request start and duration.** The start is when the app hands the request to the HTTP
   client, or when the hook first sees it, before the connection setup. The end is the complete response
-  where the SDK's hook reports it, otherwise the response headers.
+  where the SDK's hook reports it, otherwise the response headers. A cache hit has its own times.
 - **New requirement: Requests without a response.** Recorded, with `responseStatus` omitted.
 - **New requirement: Transfer size.** Omitted unless greater than 0. Only a response body from the
   cache can be `0`.

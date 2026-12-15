@@ -14,6 +14,7 @@ References were read at these commits, after a fetch on 2026-12-15:
 | posthog-android | `origin/main` | `3954b17f7` |
 | posthog-js | `origin/main` | `a2666eb79` |
 | posthog-unity | `origin/main` | `c6b7a6ab6` |
+| PostHog/posthog | `origin/master` | `91bf421c3` |
 
 The reference tests were read, not run.
 
@@ -127,7 +128,7 @@ Needs a follow-up in the SDK:
 | V3 | android | Keeps the previous value when the remote config has no `capturePerformance` key, or has another type there (`RemoteConfig:785-787`). Keeping the value on a flags response is correct (`RemoteConfig:1111-1113`) | Remote network timing value |
 | V4 | android | Does not record a failed request (`OkHttp:41-49`) | Requests without a response |
 | V5 | android | After a redirect, start and duration are those of the last hop (`OkHttp:73-74`) | Request start and duration |
-| V6 | android | On a cache hit with no network call, start and end are those of the earlier request that filled the cache. This is the documented behavior of OkHttp's `sentRequestAtMillis` and `receivedResponseAtMillis`. The event timestamp is that end, so the record can fall before the recording | Request start and duration |
+| V6 | android | On a cache hit with no network call, start and end are those of the earlier request that filled the cache. This is the documented behavior of OkHttp's `sentRequestAtMillis` and `receivedResponseAtMillis` (`CacheInterceptor.kt:78-85`, `Response.kt:338-339` at OkHttp 4.12.1). The event timestamp is that end (`OkHttp:102`), so the record can fall before the recording. PostHog drops the whole replay message when an event is 7 or more days off (PostHog/posthog `nodejs/src/ingestion/pipelines/sessionreplay/parse-message-step.ts:22`, `:303-306` at `91bf421c3`) | Request start and duration |
 | V7 | android | Sends `transferSize: 0` for an empty response that is not a cache hit (`OkHttp:83-86`), and for a full 200 response after the server rejected the cached copy. The check is `cacheResponse != null` (`OkHttp:79-82`), and OkHttp sets that field for every conditional request (`CacheInterceptor.kt:128-131` at OkHttp 4.12.1, the version that posthog-android builds with) | Transfer size |
 | V8 | ios, android | An unknown response length is -1 and is added to the request length, so a request with a body and a response of unknown length is one byte short (`Interceptor:123`, `OkHttp:75`) | Transfer size |
 | V10 | ios | The manual wrappers that take a URL record the final URL after a redirect, and an empty `name` when the request fails (`URLSessionExtension.swift:257`) | Recorded URL |

@@ -232,6 +232,9 @@ The start SHALL be the time when the app hands the request to the HTTP client, o
 hook first sees it. It SHALL be before the client sets up a connection, so the connection setup is part of
 `duration`. The wait in the client's queue is part of it too, unless the hook runs only after that wait.
 
+The start and the end SHALL be those of this request, also when the HTTP client serves the response from
+its cache. They SHALL NOT be the times of the earlier request that filled the cache.
+
 The request end SHALL be the time when the response is complete, with its body, where the SDK's hook
 into the HTTP client reports it. Otherwise it SHALL be the time when the response headers arrive. The
 SDK is not required to wrap the response body to see its end. Each SDK SHALL document which of the
@@ -259,9 +262,14 @@ start and duration are written.
 Known divergence, posthog-android `origin/main` `3954b17f7`: it takes both times from the OkHttp response
 (`PostHogOkHttpInterceptor.kt:73-74`). The start is `sentRequestAtMillis`, which OkHttp sets after the
 connection setup (`CallServerInterceptor.kt:35` at OkHttp 4.12.1), so it is late and the duration is too
-short. After a redirect both times belong to the last hop, not to the app's request. On a cache hit that
-needs no network they belong to the earlier request that filled the cache, so the item can have a time
-before the recording started.
+short. After a redirect both times belong to the last hop, not to the app's request.
+
+On a cache hit that needs no network, OkHttp copies the times of the earlier request that filled the cache
+(`CacheInterceptor.kt:78-85`, `Response.kt:338-339` at OkHttp 4.12.1). The item carries these old times,
+and so does its rrweb event, which is stamped with the end (`PostHogOkHttpInterceptor.kt:102`). PostHog
+drops a whole replay message when one of its events is 7 or more days off (PostHog/posthog
+`nodejs/src/ingestion/pipelines/sessionreplay/parse-message-step.ts:22`, `:303-306` at `91bf421c3`). So
+one old cache hit can also lose the other records in that message.
 
 #### Scenario: The hook reports the complete response
 - **GIVEN** a hook that reports when the response body is complete
@@ -272,6 +280,11 @@ before the recording started.
 - **GIVEN** a request that the app sends at `T`
 - **WHEN** the HTTP client waits 80 ms for the connection, and the request ends 120 ms after that
 - **THEN** the item has `timestamp: T` and `duration: 200`
+
+#### Scenario: The response comes from the cache
+- **GIVEN** a response that the HTTP client stored in its cache one day before `T`
+- **WHEN** the app sends the same request at `T`, and the client answers it from the cache at `T + 5` ms
+- **THEN** the item has `timestamp: T` and `duration: 5`
 
 #### Scenario: The hook reports only the headers
 - **GIVEN** a hook that reports only when the response headers arrive

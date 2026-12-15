@@ -66,7 +66,7 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
    complete response, or at the headers when the hook cannot see the body. Omit the duration when the end
    is not visible.
 6. **Build the item.** Use the original URL without its user name and password, the final status and the
-   size. Omit each field that has no value. A request that gets no response has no status and no size.
+   size. Omit each field that has no value. A request that gets no final response has no status and no size.
 7. **Send it.** Drop a request that started before a call to `reset()`, `optOut()` or `close()` and that is
    not recorded yet. Put every item that is left in an `rrweb/network@1` plugin event in a mobile
    `$snapshot`, alone or with other replay records, in the session of the request.
@@ -78,7 +78,7 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
 - the local network timing option
 - `capturePerformance` from the loaded remote config, which can come from the disk cache
 - whether session replay is active
-- whether the user is opted out when a request starts
+- whether the user is opted out when a request starts, or at `setup()` for a request that started before it
 - whether a gate closed after a request started, in an SDK that records requests late
 - whether `reset()`, `optOut()` or `close()` was called after a request started
 - the current session id
@@ -108,9 +108,10 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
 
 ## Error handling
 
-- A request that fails with no response is recorded without `responseStatus` and `transferSize`.
-- A request that the hook sees fail after the response headers arrived keeps its `responseStatus` and has no
-  `transferSize`.
+- A request that fails before its final response arrives is recorded without `responseStatus` and
+  `transferSize`. A redirect that the client followed is not the final response.
+- A request that the hook sees fail after the headers of the final response arrived keeps its
+  `responseStatus` and has no `transferSize`.
 - A response with an error status is recorded with that status.
 - A malformed `capturePerformance` value is off.
 - An unknown size of either body, or an unknown end, leaves its field out. No stand-in value is sent.
@@ -246,12 +247,12 @@ The SDK SHALL NOT record a request that started while the user was opted out, al
 before the request completes (see `opt-in`). The check at completion does not show this, so the SDK needs
 to know the opt-out state at the start of each request.
 
-An SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has resolved
-that state, the SDK SHALL treat a request that started before `setup()` as started while the user was opted
-out. `setup()` resolves the state from the stored value, or from the configured start state when no value is
-stored or when a wrapper keeps the value itself. Otherwise the SDK MAY record that request, as posthog-js
-does (see the next paragraph). A request that started before an earlier `close()` stays out of the recording
-in both cases (see "Delivery and session").
+An SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has
+resolved that state, the SDK SHALL treat a request that started before `setup()` as started while the user
+was opted out. `setup()` resolves the state from the stored value, or from the configured start state when
+no value is stored or when a wrapper keeps the value itself. Otherwise the SDK MAY record that request, as
+posthog-js does (see the next paragraph). A request that started before an earlier `close()` stays out of
+the recording in both cases (see "Delivery and session").
 
 This opt-out rule is decided for this spec, not taken from posthog-js. posthog-js records requests that
 completed before replay started, as initial entries
@@ -872,8 +873,8 @@ response, and `name` is empty.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the `URLSession` hook records a request with any
 scheme. It stores the URL without a check (`URLSessionInterceptor.swift:62`), and its URL filter skips only
-requests to the PostHog host (`PostHogSessionReplayNetworkPlugin.swift:99`). The manual wrappers do not check
-the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-up.
+requests to the PostHog host (`PostHogSessionReplayNetworkPlugin.swift:99`). The manual wrappers do not
+check the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-up.
 
 #### Scenario: A request with another scheme is not recorded
 - **GIVEN** network timing capture is on and session replay is active

@@ -83,8 +83,8 @@ All of these were decided on 2026-12-15.
     project does not stop them. The opt-out rule of decision 17 still applies to them (V21).
 11. **A request whose end is not visible can be late or missing.** This accepts what posthog-ios does for
     a task without a completion handler (V11). An SDK whose hook sees the error, such as an OkHttp
-    interceptor, does not get this exception. The gates cannot be checked at an end that is not visible, so a
-    late request is dropped when a gate was closed at any time since its start.
+    interceptor, does not get this exception. The gates cannot be checked at an end that is not visible, so
+    a late request is dropped when a gate was closed at any time since its start.
 12. **The extra android differences stay divergences.** Redirect times (V5), cache-hit times (V6), the size
     after a rejected cached copy (second part of V7) and the remote value after `reset()` (V13) are for a
     later posthog-android follow-up. The spec keeps the rule and is not loosened for them.
@@ -104,16 +104,16 @@ All of these were decided on 2026-12-15.
     flags response (V13).
 17. **A request that starts while the user is opted out is never recorded.** This also holds when the user
     opts in before the request completes, because the app sent the request without consent to record it. An
-    SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has resolved
-    that state, a request that started before `setup()` counts as started while opted out. The state comes
-    from the stored value, or from the configured start state when no value is stored or when a wrapper keeps
-    the value itself. Otherwise the SDK may record the request. This is decided for this spec, not taken
-    from posthog-js. posthog-js records requests that completed before replay started, as initial entries
-    (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `network-config.ts:377` at `a2666eb79`).
-    Browser SDKs are out of scope, so that is a difference and not a divergence. The check of the other
-    gates at the start stays optional. posthog-ios meets the rule in its `URLSession` hook, because the hook
-    is not installed while the user is opted out. posthog-android does not meet it (V20), and the
-    posthog-ios manual wrappers miss one case (V21).
+    SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has
+    resolved that state, a request that started before `setup()` counts as started while opted out. The
+    state comes from the stored value, or from the configured start state when no value is stored or when a
+    wrapper keeps the value itself. Otherwise the SDK may record the request. This is decided for this spec,
+    not taken from posthog-js. posthog-js records requests that completed before replay started, as initial
+    entries (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `network-config.ts:377` at
+    `a2666eb79`). Browser SDKs are out of scope, so that is a difference and not a divergence. The check of
+    the other gates at the start stays optional. posthog-ios meets the rule in its `URLSession` hook,
+    because the hook is not installed while the user is opted out. posthog-android does not meet it (V20),
+    and the posthog-ios manual wrappers miss one case (V21).
 18. **A request that started before `reset()`, `optOut()` or `close()` and is not recorded yet is never
     recorded, in any session.** After `reset()` the next session can belong to another user, and that user's
     recording must not show the requests of the first one. After `optOut()` the consent is gone. After
@@ -149,16 +149,16 @@ Path shorthands:
 | Requirement | posthog-ios `bbdafdaad` | posthog-android `3954b17f7` | Covering test |
 | --- | --- | --- | --- |
 | Network timing wire format | `PostHog/Replay/NetworkSample.swift:28-46`, `NetPlugin:197-207`, `PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` | `OkHttp:88-102`, `ReplayIntegration:1225-1234` | ios `NetworkSampleTest.swift:29-52`, `:74-91`; android plugin name only, `PostHogOkHttpInterceptorTest.kt:185-214` |
-| Capture gates | `NetPlugin:182-185`, `Interceptor:39-42`, `:78-80`, `:140-143`; opt-out `PostHog/PostHogSDK.swift:397-401`, `:3907` | `OkHttp:62-69`; opt-out at the start diverges (V20) | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" or for the opt-out rule |
-| Remote network timing value | `NetPlugin:76-94` | diverges, `RemoteConfig:766-789`; a flags response `:1111-1113` | ios `PostHogSessionReplayPluginTest.swift:60-145`, `PostHogRemoteConfigTest.swift:1148-1164` (`reset()`); android `PostHogRemoteConfigTest.kt:1509-1524` (cached value), `:1750-1787`, `:1955-1986` (flags response); js `lazy-sessionrecording.test.ts:822-854` |
-| Request start and duration | `Interceptor:52-63`, `:117-120` | start diverges, `OkHttp:73-74`, `:93-94` | **None** |
+| Capture gates | `NetPlugin:182-185`, `Interceptor:39-42`, `:78-80`, `:140-143`; opt-out `PostHog/PostHogSDK.swift:330-337`, `:397-401`, `:3907`; a late record, a change of the local option and the manual wrappers diverge (V17, V18, V21) | `OkHttp:62-69`; opt-out at the start diverges (V20) | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" or for the opt-out rule |
+| Remote network timing value | `NetPlugin:76-94`; the number `1` diverges (V19) | diverges, `RemoteConfig:766-789`; a flags response `:1111-1113` | ios `PostHogSessionReplayPluginTest.swift:60-145`, `PostHogRemoteConfigTest.swift:1148-1164` (`reset()`); android `PostHogRemoteConfigTest.kt:1509-1524` (cached value), `:1750-1787`, `:1955-1986` (flags response); js `lazy-sessionrecording.test.ts:822-854` |
+| Request start and duration | `Interceptor:52-63`, `:117-120`; requests that overlap diverge (V15) | start diverges, `OkHttp:73-74`, `:93-94` | **None** |
 | Requests without a response | `Interceptor:77-98`, `:109-113`; a failure after the headers diverges (V8, V26) | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
 | Transfer size | `Interceptor:122-126`; an unknown size and `HEAD` diverge (V8) | `OkHttp:75-86`; an unknown size and an empty response diverge (V7, V8) | **None** |
-| Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
+| Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113`; the manual wrappers diverge (V10) | `OkHttp:42-46`, `:70-72` | **None** |
 | Recorded URL: scheme | diverges (V27), `Interceptor:62`, `NetPlugin:99` | conforms, OkHttp accepts only `http` and `https` | **None** |
 | Recorded URL: user name and password | diverges (V23), `Interceptor:44-63` | diverges (V23), `OkHttp:70` | **None**, decided here |
 | Own ingestion requests | `NetPlugin:96-111`, `:187-195`; a path outside the host's path prefix diverges (V25) | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
-| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907`, `close()` `:3991`, `:3997` (not called by React Native, V28) | `ReplayIntegration:1101-1140`; `reset()`, `optOut()` and `close()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()`, `optOut()` or `close()`, or for two hooks |
+| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`, a waiting batch `:1084-1091`, `:1121-1122`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907`, `close()` `:3991`, `:3997` (not called by React Native, V28) | `ReplayIntegration:1101-1140`, a waiting batch `:1208-1214`; `reset()`, `optOut()` and `close()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper), `:657-683` (a waiting batch, touches only); android `PostHogReplayIntegrationTest.kt:1664-1675`, `:1413-1431` and `:1778-1794` (a waiting batch, touches only). **None** for a session change, `reset()`, `optOut()` or `close()`, or for two hooks |
 
 ## Duration end for each SDK
 
@@ -256,7 +256,12 @@ change cites. It adds only the getter and changes no capture behavior. As read o
 - Failed requests recorded with no `responseStatus`.
 - `transferSize` only when greater than 0. When only one body size is known, the hooks send that size alone.
   So they do not meet the "Transfer size" rule yet.
-- User name and password removed from the URL.
+- User name and password removed from the URL. The `HttpOverrides` hook also loses the fragment, because the
+  `uri` of a Dart `HttpClientRequest` has none. So it does not meet the "Recorded URL" rule yet.
+- No check of the scheme. Dart's `HttpClient` refuses a URL that is not `http` or `https`, and the hooks
+  record that as a failed request, with the whole URL. So they do not meet decision 19 yet.
+- The `HttpOverrides` hook and a client adapter that uses Dart's `HttpClient` record the same request twice.
+  The code comment tells the app to use only one of them. The "Delivery and session" rule asks for one item.
 - Event timestamp: the end on Android, the start on iOS. With the session at completion, an event on iOS can
   be earlier than its session when the session changed while the request ran. Decision 8 recommends the end
   there.
@@ -303,4 +308,4 @@ requests, so they would not be sent.
 
 ## Open Questions
 
-None. The last ones were answered on 2026-12-15 (decisions 10 to 18).
+None. The last ones were answered on 2026-12-15 (decisions 10 to 19).

@@ -61,8 +61,8 @@ values (`RecordNetworkRequest` in posthog-unity).
 
 No requirement changes, so there is no delta for these. All three got hand edits at archive:
 
-- `reset`: the cleared caches in Behavior and in "State cleared by reset" leave out network timing. "Preserve
-  pending outbound events" leaves out a network request that is not in an event yet.
+- `reset`: the cleared caches in Behavior and in "State cleared by reset" leave out network timing.
+  "Preserve pending outbound events" leaves out a network request that is not in an event yet.
 - `remote-config`: the same exception in Behavior, in "Lifecycle behavior" and in Interactions.
 - `opt-in`: the data that stays deliverable after `optOut()` leaves out the same request.
 
@@ -83,10 +83,12 @@ No requirement changes, so there is no delta for these. All three got hand edits
   the request start (before the connection setup, after a redirect and on a cache hit), the user name and
   password in a URL, and its own uploads when the app gives it a client with the interceptor (V1 to V8, V13,
   V14, V16, V20, V22 and V23).
-- **posthog-flutter:** the pending stack matches, with three exceptions. On Android it inherits the remote
-  value rule from posthog-android. On both platforms its hooks do not notice an opt-out at the start of a
+- **posthog-flutter:** the pending stack matches on the main path. On Android it inherits the remote value
+  rule from posthog-android. On both platforms its hooks do not notice an opt-out at the start of a
   request, or a `reset()`, an `optOut()` or a `close()` while it runs. When only one body size is known,
-  they send that size alone.
+  they send that size alone. They record a request with another scheme, which Dart refuses, as a failed
+  request. The `HttpOverrides` hook loses the fragment, and together with a client adapter it records a
+  request twice.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. Its items have no `duration`, because React Native sends its requests on ios without a
   completion handler (V11). It reads the cached remote value once, when it sets up the native SDK (V12). A

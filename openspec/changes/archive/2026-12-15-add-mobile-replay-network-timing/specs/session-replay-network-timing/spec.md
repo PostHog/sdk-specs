@@ -101,12 +101,12 @@ The SDK SHALL NOT record a request that started while the user was opted out, al
 before the request completes (see `opt-in`). The check at completion does not show this, so the SDK needs
 to know the opt-out state at the start of each request.
 
-An SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has resolved
-that state, the SDK SHALL treat a request that started before `setup()` as started while the user was opted
-out. `setup()` resolves the state from the stored value, or from the configured start state when no value is
-stored or when a wrapper keeps the value itself. Otherwise the SDK MAY record that request, as posthog-js
-does (see the next paragraph). A request that started before an earlier `close()` stays out of the recording
-in both cases (see "Delivery and session").
+An SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has
+resolved that state, the SDK SHALL treat a request that started before `setup()` as started while the user
+was opted out. `setup()` resolves the state from the stored value, or from the configured start state when
+no value is stored or when a wrapper keeps the value itself. Otherwise the SDK MAY record that request, as
+posthog-js does (see the next paragraph). A request that started before an earlier `close()` stays out of
+the recording in both cases (see "Delivery and session").
 
 This opt-out rule is decided for this spec, not taken from posthog-js. posthog-js records requests that
 completed before replay started, as initial entries
@@ -727,8 +727,8 @@ response, and `name` is empty.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the `URLSession` hook records a request with any
 scheme. It stores the URL without a check (`URLSessionInterceptor.swift:62`), and its URL filter skips only
-requests to the PostHog host (`PostHogSessionReplayNetworkPlugin.swift:99`). The manual wrappers do not check
-the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-up.
+requests to the PostHog host (`PostHogSessionReplayNetworkPlugin.swift:99`). The manual wrappers do not
+check the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-up.
 
 #### Scenario: A request with another scheme is not recorded
 - **GIVEN** network timing capture is on and session replay is active

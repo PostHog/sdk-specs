@@ -234,6 +234,11 @@ Exception, posthog-ios manual wrappers: the `URLSession` helpers that the app ca
 (`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:247-251`). This exception is accepted as it
 is, and it covers only these helpers.
 
+Known divergence, posthog-react-native at posthog-js `origin/main` `a2666eb79`: it combines its local
+option with the cached remote value once, when replay starts, and passes the result to the native SDK as
+the local option (`packages/react-native/src/posthog-rn.ts:4777-4793`). If the cached value was off,
+capture stays off until a later start, even when the new remote config turns it on.
+
 #### Scenario: All gates are open
 - **GIVEN** the local option is on, the remote value is on and session replay is active
 - **AND** the app is in the foreground
@@ -569,6 +574,10 @@ posthog-js cleaning step does not remove it
 posthog-unity, which is out of scope, removes it in its manual API, together with the query string and the
 fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-151` at `origin/main`
 `c6b7a6ab6`).
+
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers that take a URL record the
+final URL after a redirect, and an empty `name` when the request fails
+(`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:257`).
 
 #### Scenario: The query string is kept
 - **WHEN** the app sends a request to `https://api.example.com/items?page=2#top`

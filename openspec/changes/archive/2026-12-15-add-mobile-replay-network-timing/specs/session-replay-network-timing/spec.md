@@ -95,6 +95,12 @@ The SDK SHALL NOT record a request that started while the user was opted out, al
 before the request completes (see `opt-in`). The check at completion does not show this, so the SDK needs
 to know the opt-out state at the start of each request.
 
+An SDK cannot read the opt-out state before `setup()`. If the stored state that the SDK loads at `setup()`
+is opted out, the SDK SHALL treat a request that started before `setup()` as started while the user was
+opted out. Otherwise the SDK MAY record that request, as posthog-js does (see the next paragraph). A request
+that started before an earlier `close()` stays out of the recording in both cases (see "Delivery and
+session").
+
 This opt-out rule is decided for this spec, not taken from posthog-js. posthog-js records requests that
 completed before replay started, as initial entries
 (`packages/browser-common/src/replay/network-plugin.ts:98-109` and

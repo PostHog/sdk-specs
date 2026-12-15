@@ -94,14 +94,16 @@ All of these were decided on 2026-12-15.
     `session-replay-privacy`. posthog-ios and posthog-js keep it. posthog-android turns it off until the next
     flags response (V13).
 17. **A request that starts while the user is opted out is never recorded.** This also holds when the user
-    opts in before the request completes, because the app sent the request without consent to record it.
-    This is decided for this spec, not taken from posthog-js. posthog-js records requests that completed
+    opts in before the request completes, because the app sent the request without consent to record it. An
+    SDK cannot read the opt-out state before `setup()`. If the stored state at `setup()` is opted out, a
+    request that started before `setup()` counts as started while opted out. Otherwise the SDK may record
+    it. This is decided for this spec, not taken from posthog-js. posthog-js records requests that completed
     before replay started, as initial entries
-    (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `network-config.ts:377` at
-    `a2666eb79`). Browser SDKs are out of scope, so that is a difference and not a divergence. The check
-    of the other gates at the start stays optional. posthog-ios meets the rule in its `URLSession` hook,
-    because the hook is not installed while the user is opted out. posthog-android does not meet it
-    (V20), and the posthog-ios manual wrappers miss one case (V21).
+    (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `network-config.ts:377` at `a2666eb79`).
+    Browser SDKs are out of scope, so that is a difference and not a divergence. The check of the other
+    gates at the start stays optional. posthog-ios meets the rule in its `URLSession` hook, because the hook
+    is not installed while the user is opted out. posthog-android does not meet it (V20), and the
+    posthog-ios manual wrappers miss one case (V21).
 18. **A request that started before `reset()`, `optOut()` or `close()` and is not recorded yet is never
     recorded, in any session.** After `reset()` the next session can belong to another user, and that user's
     recording must not show the requests of the first one. After `optOut()` the consent is gone. After

@@ -206,8 +206,10 @@ Allowed by the spec, listed so nobody reports them as bugs:
 
 ## Pending Flutter implementation
 
-PostHog/posthog-flutter#779, #782, #785, #786 and #787, with PostHog/posthog-ios#1204, are not merged.
-They are described here and are not a reference for any requirement. As read on 2026-12-15:
+PostHog/posthog-flutter#779, #782, #785, #786 and #787 are not merged. They are described here and are
+not a reference for any requirement. They read the remote value through a getter that
+PostHog/posthog-ios#1204 added. That PR was merged on 2026-12-15, after the posthog-ios commit that this
+change cites. It adds only the getter and changes no capture behavior. As read on 2026-12-15:
 
 - One `$snapshot` for each request, through the native SDK. Session at completion.
 - Gates checked once, at completion. The remote value comes from the native SDK, so Flutter on Android

@@ -544,11 +544,13 @@ visible end.
 
 Reference: posthog-ios `origin/main` `bbdafdaad` ends at the complete response
 (`PostHog/Replay/Plugins/Network/URLSessionSwizzler.swift:374-384` wraps the completion handler,
-`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:52-63` takes the start and `:117-120`
-computes the duration). It omits `duration` for a task that has no completion handler (`:150-162`).
-posthog-android `origin/main` `3954b17f7` ends at the response headers
-(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:73-74`, `:93-94`). posthog-js ends at
-the complete response too (`packages/browser-common/src/replay/network-plugin.ts:522` at
+`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:52-63` takes the start and `:117-120` computes
+the duration). It omits `duration` for a task that has no completion handler (`:150-162`). React Native
+sends its requests on ios in this way, through a session with a delegate (facebook/react-native v0.79.6
+`packages/react-native/Libraries/Network/RCTHTTPRequestHandler.mm:97`, `:103`, with the end at `:173`). So
+the items of posthog-react-native have no `duration` there. posthog-android `origin/main` `3954b17f7` ends
+at the response headers (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:73-74`, `:93-94`).
+posthog-js ends at the complete response too (`packages/browser-common/src/replay/network-plugin.ts:522` at
 `origin/main` `a2666eb79`).
 
 Covering test: none. posthog-ios `PostHogTests/NetworkSampleTest.swift:29-52` covers only how a given

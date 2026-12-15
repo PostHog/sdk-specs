@@ -188,8 +188,11 @@ Allowed by the spec, listed so nobody reports them as bugs:
 - V9, ios: the manual wrappers check only that replay is active: no local option, no remote value and no
   own-upload filter. A code comment says that the local option is skipped on purpose
   (`URLSessionExtension.swift:247-251`). The missing opt-out check is not part of this (V21).
-- V11, ios: a task without a completion handler is recorded only when another task is created or
-  completes after it, and not at all if none does (`Interceptor:69`, `:96`, `:150-162`).
+- V11, ios: a task without a completion handler is recorded only when another task is created or completes
+  after it, and not at all if none does (`Interceptor:69`, `:96`, `:150-162`). The item has no `duration`.
+  React Native sends its requests on ios in this way, through a session with a delegate
+  (facebook/react-native v0.79.6 `packages/react-native/Libraries/Network/RCTHTTPRequestHandler.mm:97`,
+  `:103`, with the end at `:173`). So this is the normal path for posthog-react-native there.
 - android sends `transferSize: 0` when the body came from the cache.
 - posthog-js keeps `user:password@` in the URL, because its cleaning step does not remove it
   (`network-config.ts:309-310`). Browser SDKs are out of scope.

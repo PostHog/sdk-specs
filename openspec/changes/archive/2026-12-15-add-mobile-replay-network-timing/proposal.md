@@ -30,10 +30,10 @@ on Android. Flutter inherits the remote config difference, because each platform
   a redirect that the client followed does not count.
 - **New requirement: Transfer size.** The sum of the two body sizes. Omitted when either size is unknown,
   or when the sum is not greater than 0. Only a response body from the cache can be `0`.
-- **New requirement: Recorded URL.** Only `http` and `https` requests are recorded. The original URL with
-  query and fragment by default, and the final status after a redirect. The SDK SHALL remove the user name
-  and password. It can offer an option that redacts query values or the fragment, or let the app rewrite the
-  URL or drop the item.
+- **New requirement: Recorded URL.** Only `http` and `https` requests are recorded, and no WebSocket
+  connection. The original URL with query and fragment by default, and the final status after a redirect. The
+  SDK SHALL remove the user name and password. It can offer an option that redacts query values or the
+  fragment, or let the app rewrite the URL or drop the item.
 - **New requirement: Own ingestion requests.** An SDK whose uploads go through the client that it hooks
   SHALL NOT record them.
 - **New requirement: Delivery and session.** One request per event or a batch are both fine. The session is
@@ -79,16 +79,16 @@ No requirement changes, so there is no delta for these. All three got hand edits
   value (V9), and a task without a completion handler is recorded late or not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, after a relaunch with `false`,
   boolean `true`, `null` or another type, after `reset()`), requests that started while the user was opted
-  out, requests that were running at `reset()`, `optOut()` or `close()`, failed requests, `transferSize`,
-  the request start (before the connection setup, after a redirect and on a cache hit), the user name and
-  password in a URL, and its own uploads when the app gives it a client with the interceptor (V1 to V8, V13,
-  V14, V16, V20, V22 and V23).
+  out, requests that were running at `reset()`, `optOut()` or `close()`, failed requests, `transferSize`, the
+  request start (before the connection setup, after a redirect and on a cache hit), the user name and password
+  in a URL, a WebSocket connection, and its own uploads when the app gives it a client with the interceptor
+  (V1 to V8, V13, V14, V16, V20, V22, V23 and V29).
 - **posthog-flutter:** the pending stack matches on the main path. On Android it inherits the remote value
-  rule from posthog-android. On both platforms its hooks do not notice an opt-out at the start of a
-  request, or a `reset()`, an `optOut()` or a `close()` while it runs. When only one body size is known,
-  they send that size alone. They record a request with another scheme, which Dart refuses, as a failed
-  request. The `HttpOverrides` hook loses the fragment, and together with a client adapter it records a
-  request twice.
+  rule from posthog-android. On both platforms its hooks do not notice an opt-out at the start of a request,
+  or a `reset()`, an `optOut()` or a `close()` while it runs. When only one body size is known, they send that
+  size alone. They record a request with another scheme, which Dart refuses, as a failed request. They also
+  record a WebSocket connection. The `HttpOverrides` hook loses the fragment, and together with a client
+  adapter it records a request twice.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. Its items have no `duration`, because React Native sends its requests on ios without a
   completion handler (V11). It reads the cached remote value once, when it sets up the native SDK (V12). A

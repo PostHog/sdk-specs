@@ -104,37 +104,45 @@ All of these were decided on 2026-12-15.
     flags response (V13).
 17. **A request that starts while the user is opted out is never recorded.** This also holds when the user
     opts in before the request completes, because the app sent the request without consent to record it. An
-    SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has
-    resolved that state, a request that started before `setup()` counts as started while opted out. The
-    state comes from the stored value, or from the configured start state when no value is stored or when a
-    wrapper keeps the value itself. If the user is not opted out then, the SDK may record the request. This is
-    decided for this spec, not taken from posthog-js. posthog-js records requests that completed before
-    replay started, as initial entries (`packages/browser-common/src/replay/network-plugin.ts:98-109`,
-    `network-config.ts:377` at `a2666eb79`). Browser SDKs are out of scope, so that is a difference and not
-    a divergence. The check of the other gates at the start stays optional. posthog-ios meets the rule in
-    its `URLSession` hook, because the hook is not installed while the user is opted out. posthog-android
-    does not meet it (V20), and the posthog-ios manual wrappers miss one case (V21).
+    SDK does not know the opt-out state before `setup()`, and it can need longer to read the stored value, for
+    example on Android before the first unlock of the device. If the user is opted out when the SDK has
+    resolved the state, a request that started before that counts as started while opted out. The state comes
+    from the stored value, or from the configured start state when no value is stored or when a wrapper keeps
+    the value itself. If the user is not opted out then, the SDK may record the request. This is decided for
+    this spec, not taken from posthog-js. posthog-js records requests that completed before replay started, as
+    initial entries (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `network-config.ts:377` at
+    `a2666eb79`). Browser SDKs are out of scope, so that is a difference and not a divergence. The check of
+    the other gates at the start stays optional. posthog-ios meets the rule in its `URLSession` hook, because
+    the hook is not installed while the user is opted out. posthog-android does not meet it (V20), and the
+    posthog-ios manual wrappers miss one case (V21).
 18. **A request that started before `reset()`, `optOut()` or `close()` and is not recorded yet is never
     recorded, in any session.** After `reset()` the next session can belong to another user, and that user's
     recording must not show the requests of the first one. After `optOut()` the consent is gone. After
     `close()` the next `setup()` can use another project, and that project must not get the requests of the
     first one. The old session does not get the request either, because the call ended that recording. The
     rule also covers a request that completed before the call but is recorded late, and one that waits in a
-    batch. A request is recorded once the event that holds it is captured, and that event is still
-    delivered. This is decided for this spec, not taken from posthog-js. The difference in decision 17
+    batch. A request is recorded once the event that holds it is captured, and that event is still delivered.
+    The exception is an event in a replay buffer that the SDK still holds back: the SDK may discard it. Both
+    native SDKs discard it at the next recording start or session (posthog-ios
+    `PostHogReplayIntegration.swift:376-378`, `:704-713`, posthog-android `PostHogReplayIntegration.kt:1371`,
+    `:4351-4359`). This is decided for this spec, not taken from posthog-js. The difference in decision 17
     applies to `reset()` and `optOut()` too. posthog-ios meets the rule in its `URLSession` hook, for
-    `close()` because it stops the hook. Its manual wrappers meet it for `reset()` and `close()`, but miss
-    one case for `optOut()` (V21). Under React Native on ios, a request that was running at `reset()`, or
-    that completed before it and is not recorded yet, is recorded in the old session when the SDK records it
-    after replay is active again and before JavaScript reads the session again (V24). There `shutdown()`,
-    the React Native name of `close()`, does not stop the native SDK (V28). posthog-android does not meet
-    the rule (V22).
-19. **Only `http` and `https` requests are recorded.** `URLSession` also loads `data:` and `file:` URLs. A
-    `data:` URL is the content itself, and a `file:` URL is a local path. The rule matches posthog-js when
-    it records only the timing: it then reads the browser's performance entries
-    (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `:149-178` at `a2666eb79`), and the
-    Fetch standard reports the timing only for an HTTP(S) scheme (https://fetch.spec.whatwg.org/, "fetch
-    response handover"). OkHttp accepts only these two schemes. posthog-ios records the others (V27).
+    `close()` because it stops the hook. Its manual wrappers meet it for `reset()` and `close()`, but miss one
+    case for `optOut()` (V21). Under React Native on ios, a request that was running at `reset()`, or that
+    completed before it and is not recorded yet, is recorded in the old session when the SDK records it after
+    replay is active again and before JavaScript reads the session again (V24). There `shutdown()`, the React
+    Native name of `close()`, does not stop the native SDK (V28). posthog-android does not meet the rule
+    (V22).
+19. **Only `http` and `https` requests are recorded, and no WebSocket connection.** `URLSession` also loads
+    `data:` and `file:` URLs. A `data:` URL is the content itself, and a `file:` URL is a local path. The rule
+    matches posthog-js when it records only the timing: it then reads the browser's performance entries
+    (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `:149-178` at `a2666eb79`), and the Fetch
+    standard reports the timing only for an HTTP(S) scheme (https://fetch.spec.whatwg.org/, "fetch response
+    handover"). OkHttp refuses another scheme, and posthog-ios records it (V27). A WebSocket connection is a
+    long-lived channel, not a request with a duration, and its URL can hold a token. posthog-js records none:
+    it has no hook for one, and a browser reports no timing for it. OkHttp changes `ws:` and `wss:` to `http:`
+    and `https:` before the interceptor runs, so a check of the scheme does not find it there, and
+    posthog-android records it (V29).
 
 ## Requirement, reference and test map
 
@@ -152,10 +160,10 @@ Path shorthands:
 | Capture gates | `NetPlugin:182-185`, `Interceptor:39-42`, `:78-80`, `:140-143`; opt-out `PostHog/PostHogSDK.swift:330-337`, `:397-401`, `:3907`; a late record, a change of the local option and the manual wrappers diverge (V17, V18, V21) | `OkHttp:62-69`; opt-out at the start diverges (V20) | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" or for the opt-out rule |
 | Remote network timing value | `NetPlugin:76-94`; the number `1` diverges (V19) | diverges, `RemoteConfig:766-789`; a flags response `:1111-1113` | ios `PostHogSessionReplayPluginTest.swift:60-145`, `PostHogRemoteConfigTest.swift:1148-1164` (`reset()`); android `PostHogRemoteConfigTest.kt:1509-1524` (cached value), `:1750-1787`, `:1955-1986` (flags response); js `lazy-sessionrecording.test.ts:822-854` |
 | Request start and duration | `Interceptor:52-63`, `:117-120`; requests that overlap diverge (V15) | start diverges, `OkHttp:73-74`, `:93-94` | **None** |
-| Requests without a response | `Interceptor:77-98`, `:109-113`; a failure after the headers diverges (V8, V26) | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
+| Requests without a response | `Interceptor:77-98`, `:109-113`; a failure after the headers diverges (V8, V26) | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field; a run with a `URLSession` data task on macOS 27.2.1 (not on ios): after a followed redirect, a refused connection (-1004), a dropped connection (-1005), too many redirects (-1007) and a bad `Location` give the task no response |
 | Transfer size | `Interceptor:122-126`; an unknown size and `HEAD` diverge (V8) | `OkHttp:75-86`; an unknown size and an empty response diverge (V7, V8) | **None** |
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113`; the manual wrappers diverge (V10) | `OkHttp:42-46`, `:70-72` | **None** |
-| Recorded URL: scheme | diverges (V27), `Interceptor:62`, `NetPlugin:99` | conforms, OkHttp accepts only `http` and `https` | **None** |
+| Recorded URL: scheme and WebSocket | diverges (V27), `Interceptor:62`, `NetPlugin:99` | scheme: conforms, OkHttp refuses another one; WebSocket: diverges (V29), `OkHttp:62-72` | **None**; ios `PostHogReplayCaptureTouchesTest.swift:728` expects an item for a `data:` URL |
 | Recorded URL: user name and password | diverges (V23), `Interceptor:44-63` | diverges (V23), `OkHttp:70` | **None**, decided here |
 | Own ingestion requests | `NetPlugin:96-111`, `:187-195`; a path outside the host's path prefix diverges (V25) | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
 | Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`, a waiting batch `:1084-1091`, `:1121-1122`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907`, `close()` `:3991`, `:3997` (not called by React Native, V28) | `ReplayIntegration:1101-1140`, a waiting batch `:1208-1214`; `reset()`, `optOut()` and `close()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper), `:657-683` (a waiting batch, touches only); android `PostHogReplayIntegrationTest.kt:1664-1675`, `:1413-1431` and `:1778-1794` (a waiting batch, touches only). **None** for a session change, `reset()`, `optOut()` or `close()`, or for two hooks |
@@ -202,8 +210,9 @@ Needs a follow-up in the SDK:
 | V24 | react-native, on ios | The JavaScript layer owns the session, so the native `reset()` starts no new one (`PostHog/PostHogSessionManager.swift:78-81`, `:179-180`). The native SDK gets the new id at the next session read in JavaScript (`packages/react-native/src/posthog-rn.ts:3362-3376` at posthog-js `a2666eb79`), normally with the next event. `reset()` also stops replay until the next flags response (`PostHog/PostHogRemoteConfig.swift:1434-1458`). A request that was running at `reset()`, or that completed before it and is not recorded yet, is recorded in the old session when the SDK records it after that response and before that read. It is never recorded in the new one. Found by reading the code, not by a test. Follow-up: send the new session id to the native SDK in `reset()` | Delivery and session |
 | V25 | ios | When the PostHog host has a path prefix and the request path does not start with it, the own-upload filter compares the whole path (`NetPlugin:134-141`, `:103-110`). With the host `https://proxy.example.com/ph`, an app request to `https://proxy.example.com/batch` is not recorded. The same holds for `/e/`, `/i/` and the snapshot endpoint. Follow-up: when the host has a prefix, match only a path that starts with it | Own ingestion requests |
 | V26 | ios | When a request fails after the response headers arrived, the manual wrappers pass no response to the record (`URLSessionExtension.swift:40-47`). So the item has no `responseStatus`. The `URLSession` hook keeps it (`Interceptor:109-113`) | Requests without a response |
-| V27 | ios | Records a request with any scheme. The `URLSession` hook stores the URL without a check (`Interceptor:62`), and its URL filter skips only requests to the PostHog host (`NetPlugin:99`). The manual wrappers do the same (`URLSessionExtension.swift:257`). So a `data:` URL puts its content into `name`, and a `file:` URL puts a local path there. Follow-up: skip a URL that is not `http` or `https` | Recorded URL |
+| V27 | ios | Records a request with any scheme. The `URLSession` hook stores the URL without a check (`Interceptor:62`), and its URL filter skips only requests to the PostHog host (`NetPlugin:99`). The manual wrappers do the same (`URLSessionExtension.swift:257`). So a `data:` URL puts its content into `name`, and a `file:` URL puts a local path there. Follow-up: skip a URL that is not `http` or `https`, and move the test at `PostHogReplayCaptureTouchesTest.swift:728` from a `data:` URL to an `http` URL | Recorded URL |
 | V28 | react-native, on ios | `shutdown()` is the React Native name of `close()`, and it does not stop the native SDK. `_shutdown()` makes no native call (`packages/react-native/src/posthog-rn.ts:1149-1206` at posthog-js `a2666eb79`). The ios plugin forwards `reset()` (`packages/react-native-plugin/ios/PosthogReactNativePlugin.swift:628`) and the opt-out state (`:657`), but it has no close. So a request that was running at `shutdown()` is still recorded. Found by reading the code, not by a test. Follow-up: close the native SDK in `shutdown()` | Delivery and session |
+| V29 | android | Records a WebSocket connection. OkHttp changes its `ws:` or `wss:` URL to `http:` or `https:` (`okhttp3/Request.kt:173-184` at OkHttp 4.12.1) and runs the interceptors of the app for the upgrade (`okhttp3/internal/connection/RealCall.kt:178`). The interceptor does not look for an upgrade (`OkHttp:62-72`), so the item gets the whole URL and the status 101. The OkHttp part was checked with a test interceptor on the JVM. Follow-up: skip a request with the header `Upgrade: websocket` | Recorded URL |
 
 V9 and V11 are accepted, so they are in the next list.
 
@@ -259,7 +268,9 @@ change cites. It adds only the getter and changes no capture behavior. As read o
 - User name and password removed from the URL. The `HttpOverrides` hook also loses the fragment, because the
   `uri` of a Dart `HttpClientRequest` has none. So it does not meet the "Recorded URL" rule yet.
 - No check of the scheme. Dart's `HttpClient` refuses a URL that is not `http` or `https`, and the hooks
-  record that as a failed request, with the whole URL. So they do not meet decision 19 yet.
+  record that as a failed request, with the whole URL. Dart's `WebSocket.connect` uses an `HttpClient` too,
+  with the URL changed to `http` or `https`, so the `HttpOverrides` hook records a WebSocket connection with
+  the status 101 (read in the code, not run). So they do not meet decision 19 yet.
 - The `HttpOverrides` hook and a client adapter that uses Dart's `HttpClient` record the same request twice.
   The code comment tells the app to use only one of them. The "Delivery and session" rule asks for one item.
 - Event timestamp: the end on Android, the start on iOS. With the session at completion, an event on iOS can

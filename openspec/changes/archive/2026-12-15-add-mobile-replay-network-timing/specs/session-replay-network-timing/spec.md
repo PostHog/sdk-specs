@@ -101,12 +101,17 @@ The SDK SHALL NOT record a request that started while the user was opted out, al
 before the request completes (see `opt-in`). The check at completion does not show this, so the SDK needs
 to know the opt-out state at the start of each request.
 
-An SDK does not know the opt-out state before `setup()`. If the user is opted out when `setup()` has
-resolved that state, the SDK SHALL treat a request that started before `setup()` as started while the user
-was opted out. `setup()` resolves the state from the stored value, or from the configured start state when
-no value is stored or when a wrapper keeps the value itself. If the user is not opted out then, the SDK MAY
-record that request, as posthog-js does (see the next paragraph). A request that started before an earlier
-`close()` stays out of the recording in both cases (see "Delivery and session").
+An SDK does not know the opt-out state before `setup()`. It can also need longer than `setup()` to read the
+stored value, for example on Android before the first unlock of the device. If the user is opted out when the
+SDK has resolved the state, the SDK SHALL treat each request that started before that moment as started while
+the user was opted out. The SDK resolves the state from the stored value, or from the configured start state
+when no value is stored or when a wrapper keeps the value itself. If the user is not opted out then, the SDK
+MAY record such a request, as posthog-js does (see the next paragraph). A request that started before an
+earlier `close()` stays out of the recording in both cases (see "Delivery and session").
+
+Reference for the late read: posthog-android `origin/main` `3954b17f7`
+(`posthog/src/main/java/com/posthog/PostHog.kt:2000-2024`) waits for its storage before it resolves the stored
+value.
 
 This opt-out rule is decided for this spec, not taken from posthog-js. posthog-js records requests that
 completed before replay started, as initial entries
@@ -245,11 +250,12 @@ until the next config load or the next recording start.
 - **THEN** the SDK does not record that request
 
 #### Scenario: A request starts before setup with a stored opt-out
-- **GIVEN** the stored opt-out state is opted out, and a request is running before `setup()`
+- **GIVEN** the stored opt-out state is opted out, and request A is running before `setup()`
 - **AND** the local option and the remote value are on
 - **WHEN** `setup()` runs, the app calls `optIn()`, and session replay records
-- **AND** the request completes
-- **THEN** the SDK does not record the request
+- **AND** request B starts and completes, and then request A completes
+- **THEN** the SDK records request B
+- **AND** the SDK does not record request A
 
 #### Scenario: A request starts before setup and the configuration starts opted out
 - **GIVEN** no stored opt-out state and a configuration that starts opted out, and request A is running before `setup()`
@@ -428,6 +434,14 @@ boolean (`lazy-loaded-session-recorder.ts:171-176`, `:782-783`). So a value of a
 - **THEN** the SDK does not record that request
 - **AND** the SDK does not record it later, when the config arrives with network timing on
 
+#### Scenario: No remote config is loaded or cached
+- **GIVEN** no remote config is cached, and the local option is on
+- **WHEN** request A starts and completes after `setup()` and before the first remote config arrives
+- **AND** the config arrives with session replay and network timing on, and session replay is active
+- **AND** request B starts and completes
+- **THEN** the SDK records request B
+- **AND** the SDK does not record request A
+
 ### Requirement: Request start and duration
 
 The item's `timestamp` SHALL be the time when the request started. `duration` SHALL be the time from
@@ -538,8 +552,9 @@ after it, before the final response arrives, the SDK SHALL omit `responseStatus`
 
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:77-98` records a task that completes with an
-error, `:109-113` leaves the status out when there is no HTTP response). When a request fails after a
-followed redirect, `URLSession` gives the task no response, so posthog-ios leaves the status out there too.
+error, `:109-113` leaves the status out when there is no HTTP response). When a request fails after a followed
+redirect, `URLSession` gives the task no response, so posthog-ios leaves the status out there too. This was
+checked with a `URLSession` data task on macOS, not on ios.
 
 Covering test: none for a failed request. posthog-ios `PostHogTests/NetworkSampleTest.swift:74-91`
 covers the omitted field.
@@ -676,6 +691,9 @@ By default, `name` SHALL be the URL of the request that the app sent, with its q
 The SDK SHALL record only requests with an `http` or `https` URL. It SHALL NOT record a request with another
 scheme, such as `data:` or `file:`, because such a URL can hold the content itself or a local path.
 
+A WebSocket connection is not such a request. The SDK SHALL NOT record it, also when the HTTP client changes
+its `ws` or `wss` URL to `http` or `https` before the hook sees it.
+
 The SDK SHALL remove the user name and the password (`user:password@`) from the URL before it records the
 item. By default the SDK SHALL keep the rest of the URL as the app sent it. An SDK MAY offer an option that
 redacts query values or a fragment, and MAY let the app rewrite the URL or drop the item before it is queued
@@ -697,10 +715,16 @@ The scheme rule matches posthog-js when it records only the timing. It then read
 entries (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `:149-178` at `origin/main`
 `a2666eb79`), and the Fetch standard reports the timing of a request only when its URL has an HTTP(S) scheme
 (https://fetch.spec.whatwg.org/, "fetch response handover"). It wraps `fetch` and XHR only to record headers
-or bodies (`:1193-1211`), which this spec does not cover. posthog-android meets the rule, because OkHttp
-accepts only `http` and `https` URLs (`HttpUrl.kt:1245-1256` at OkHttp 4.12.1).
+or bodies (`:1193-1211`), which this spec does not cover. posthog-android meets the scheme rule, because
+OkHttp refuses a URL with another scheme (`HttpUrl.kt:1245-1256` at OkHttp 4.12.1).
 
-Covering test: none for the scheme, redirects, the query string or the user name and password.
+posthog-js records no WebSocket connection either. It has no hook for one. A browser reports the timing only
+for a request that has an initiator type (Fetch standard, "fetch response handover"), and the WebSockets
+standard sets none (https://websockets.spec.whatwg.org/, "establish a WebSocket connection").
+
+Covering test: none for the scheme, a WebSocket connection, redirects, the query string or the user name and
+password. One posthog-ios test expects the opposite of the scheme rule
+(`PostHogTests/PostHogReplayCaptureTouchesTest.swift:728` sends a `data:` URL and expects an item).
 
 The removal of the user name and the password is decided for this spec, not taken from a reference. The
 posthog-js cleaning step does not remove them
@@ -727,15 +751,33 @@ response, and `name` is empty.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the `URLSession` hook records a request with any
 scheme. It stores the URL without a check (`URLSessionInterceptor.swift:62`), and its URL filter skips only
-requests to the PostHog host (`PostHogSessionReplayNetworkPlugin.swift:99`). The manual wrappers do not
-check the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-up.
+requests to the PostHog host (`PostHogSessionReplayNetworkPlugin.swift:99`). The manual wrappers do not check
+the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-up, which must also move the
+test above to an `http` URL.
+
+Known divergence, posthog-android `origin/main` `3954b17f7`: the OkHttp interceptor records a WebSocket
+connection. OkHttp changes a `ws:` or `wss:` URL to `http:` or `https:` (`okhttp3/Request.kt:173-184` at
+OkHttp 4.12.1) and runs the interceptors of the app for the upgrade request
+(`okhttp3/internal/connection/RealCall.kt:178`). The interceptor does not look for an upgrade
+(`PostHogOkHttpInterceptor.kt:62-72`). So the item gets the whole URL, which can hold a token, and the status
+101. The OkHttp part was checked with a test interceptor on the JVM. posthog-android needs a follow-up: skip a
+request with the header `Upgrade: websocket`.
 
 #### Scenario: A request with another scheme is not recorded
-- **GIVEN** network timing capture is on and session replay is active
+- **GIVEN** an HTTP client that can load a `data:` URL, such as `URLSession`
+- **AND** network timing capture is on and session replay is active
 - **WHEN** the app sends a request to `data:text/plain;base64,c2VjcmV0` through the hooked client, and it completes
 - **AND** the app then sends a request to `https://api.example.com/users` through the same client, and it completes
 - **THEN** the SDK records no item for the `data:` request
 - **AND** no queued replay record holds `c2VjcmV0`
+- **AND** the SDK records one item for the `https` request
+
+#### Scenario: A WebSocket connection is not recorded
+- **GIVEN** network timing capture is on and session replay is active
+- **WHEN** the app opens a WebSocket connection to `wss://api.example.com/socket?token=abc123` through the hooked client, and the connection closes
+- **AND** the app then sends a request to `https://api.example.com/users` through the same client, and it completes
+- **THEN** the SDK records no item for the WebSocket connection
+- **AND** no queued replay record holds `abc123`
 - **AND** the SDK records one item for the `https` request
 
 #### Scenario: The query string is kept
@@ -833,6 +875,17 @@ nothing filters them. posthog-android needs a follow-up.
 - **WHEN** the SDK sends a `POST` request to each of `https://proxy.example.com/ph/batch` and `https://proxy.example.com/ph/i/`
 - **THEN** the SDK records none of them
 
+#### Scenario: Letter case and the default port make no difference to the PostHog host
+- **GIVEN** an SDK whose own uploads go through the hook, with the PostHog host `https://us.i.posthog.com`
+- **WHEN** the SDK sends a `POST` request to `https://US.I.POSTHOG.COM:443/batch`
+- **THEN** the SDK does not record it
+
+#### Scenario: An app request uses another scheme than the PostHog host
+- **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `https://us.i.posthog.com`
+- **AND** network timing capture is on and session replay is active
+- **WHEN** the app sends a request to `http://us.i.posthog.com/batch`, and it completes
+- **THEN** the SDK records it
+
 #### Scenario: A query string or a missing final slash makes no difference
 - **GIVEN** an SDK whose own uploads go through the hook, with the PostHog host `https://us.i.posthog.com`
 - **WHEN** the SDK sends a `POST` request to each of `https://us.i.posthog.com/e/?compression=gzip` and `https://us.i.posthog.com/e`
@@ -893,9 +946,9 @@ recorded late (see "Capture gates" and "Request start and duration"). The reques
 session nor a new one, also when the user opts in again, or the app calls `setup()` again, before it
 completes.
 
-An event that the SDK captured before the call stays in the queue and is delivered (see `reset` and
-`opt-in`). This does not cover an event in a replay buffer that the SDK still holds back, for example until
-the minimum duration is met.
+An event that the SDK captured before the call stays in the queue and is delivered (see `reset` and `opt-in`).
+The SDK MAY discard an event in a replay buffer that it still holds back, for example until the minimum
+duration is met (see `session-replay-ingestion-controls`).
 
 Otherwise a request of one user can appear in the recording of the next user. After `close()`, the next
 `setup()` can use another project, so a request of one project can appear in the recording of another. The
@@ -925,9 +978,12 @@ and those that are recorded late, also those of the manual wrappers. `optOut()` 
 `close()` stops the hook in the same way (`PostHogSDK.swift:3997`). In a native app it also ends the session
 (`:3991`), so the check drops the requests of the manual wrappers.
 
-Both native SDKs drop a batch that still waits when the session changes or the hook stops: posthog-ios
-`PostHogReplayIntegration.swift:1084-1091`, `:1121-1122`, posthog-android
-`PostHogReplayIntegration.kt:1208-1214`. They send a network request at once, with the touches that wait, so
+Both native SDKs drop a batch that still waits when the session changes, and at `optOut()` and `close()`:
+posthog-ios `PostHogReplayIntegration.swift:1084-1091`, `:1121-1122` (the capture returns nothing after
+`PostHogSDK.swift:3901-3907` and `:3941`, see `:2087-2093`), posthog-android
+`PostHogReplayIntegration.kt:1208-1214`. An explicit stop of the recording sends the batch, while the remote
+config has replay on (posthog-ios `PostHogReplayIntegration.swift:507-512`, posthog-android
+`PostHogReplayIntegration.kt:1215-1245`). They send a network request at once, with the touches that wait, so
 it waits in a batch only for a moment.
 
 For two hooks, posthog-flutter `origin/main` `4521cd2e6` is the reference. It turns the native ios capture
@@ -939,8 +995,9 @@ Covering test: posthog-android
 posthog-ios `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (sent in one event with the pending
 touches; the ios test uses a manual wrapper). None for a request that spans a session change, `reset()`,
 `optOut()` or `close()`, or for a request that two hooks see. For a batch that waits, with touches only:
-posthog-ios `PostHogReplayCaptureTouchesTest.swift:657-683` (`reset()`) and posthog-android
-`PostHogReplayIntegrationTest.kt:1413-1431` (a session change), `:1778-1794` (`close()`).
+posthog-ios `PostHogReplayCaptureTouchesTest.swift:484-497` (an explicit stop sends it), `:657-683`
+(`reset()`) and posthog-android `PostHogReplayIntegrationTest.kt:1413-1431` (a session change), `:1433-1450`
+(an explicit stop sends it), `:1778-1794` (`close()`).
 
 Known divergence, posthog-android `origin/main` `3954b17f7`: it reads the session when it buffers the record
 (`PostHogReplayIntegration.kt:1126-1140`), and the event gets the distinct id that is current then

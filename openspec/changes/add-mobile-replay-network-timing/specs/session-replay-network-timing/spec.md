@@ -272,8 +272,8 @@ filled the cache, so the item can have a time before the recording started.
 
 ### Requirement: Requests without a response
 
-A request that fails before any response arrives, for example on a timeout, a lost connection, a DNS
-failure or a cancel, SHALL be recorded with `responseStatus` omitted. The SDK SHALL NOT send `0`, a
+The SDK SHALL record a request that fails before any response arrives, for example on a timeout, a
+lost connection, a DNS failure or a cancel, with `responseStatus` omitted. It SHALL NOT send `0`, a
 negative number or a made-up status in its place.
 
 A response with an error status, such as 404 or 500, is a response. It SHALL be recorded with that
@@ -388,14 +388,14 @@ posthog-js cleaning step does not remove it
 
 ### Requirement: Own ingestion requests
 
-When the SDK's own requests go through the HTTP client that it hooks, the SDK SHOULD NOT record its
-own PostHog ingestion requests. Without this filter, each recorded upload makes a new `$snapshot`,
-which makes a new upload.
+A filter for the SDK's own PostHog ingestion requests SHALL match the configured PostHog host and
+the ingestion paths together. The ingestion paths are the snapshot endpoint, `/batch`, `/e/` and
+`/i/`, after any path prefix of the configured host. The SDK SHALL still record a request to another
+host with the same path, and a request to another path on the PostHog host.
 
-The filter SHALL match the configured PostHog host and the ingestion paths together. The ingestion
-paths are the snapshot endpoint, `/batch`, `/e/` and `/i/`, after any path prefix of the configured
-host. The SDK SHALL still record a request to another host with the same path, and a request to
-another path on the PostHog host.
+When the SDK's own requests go through the HTTP client that it hooks, the SDK SHOULD NOT record its
+own PostHog ingestion requests. Without the filter, each recorded upload makes a new `$snapshot`,
+which makes a new upload.
 
 An SDK whose own requests do not go through the hook is not required to filter. Two examples are a
 hook that the app installs on its own HTTP client, and a managed-layer hook in an SDK that uploads
@@ -429,16 +429,16 @@ Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:14
 
 ### Requirement: Delivery and session
 
-The SDK MAY send one `$snapshot` event for each request, or put several requests, or requests and
-other replay records, in one `$snapshot` event. In both cases each item SHALL keep its own
-`timestamp`.
-
 The SDK SHALL attribute a request to the session that was current when the request started, or to the
 session that was current when it completed. When the session changes while a request runs:
 
 - An SDK that uses the completion records the request in the new session.
 - An SDK that uses the start SHALL NOT record the request in the new session. It records the request in
   the old session, or drops it.
+
+The SDK MAY send one `$snapshot` event for each request, or put several requests, or requests and
+other replay records, in one `$snapshot` event. In both cases each item SHALL keep its own
+`timestamp`.
 
 Reference: posthog-android `origin/main` `3954b17f7` uses the completion
 (`posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1126-1140`

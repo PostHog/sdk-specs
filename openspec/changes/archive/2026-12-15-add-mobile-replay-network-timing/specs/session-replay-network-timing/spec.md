@@ -91,6 +91,16 @@ The SDK SHALL check the gates for each request, with the values current at that 
 decide once at setup. The check SHALL happen at least when the request completes. The SDK MAY also
 check when the request starts, and then skip a request for which a gate was closed at the start.
 
+The SDK SHALL NOT record a request that started while the user was opted out, also when the user opts in
+before the request completes (see `opt-in`). The check at completion does not show this, so the SDK needs
+to know the opt-out state at the start of each request.
+
+This opt-out rule is decided for this spec, not taken from posthog-js. posthog-js records requests that
+completed before replay started, as initial entries
+(`packages/browser-common/src/replay/network-plugin.ts:98-109` and
+`packages/browser-common/src/replay/network-config.ts:377` at `origin/main` `a2666eb79`). Browser SDKs are
+out of scope, so this difference needs no fix.
+
 An SDK MAY also pause capture while the app is in the background. A request that completes while capture
 is paused MAY be recorded later without `duration`, or not at all.
 
@@ -101,7 +111,10 @@ Reference: posthog-ios `origin/main` `bbdafdaad`
 `PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:39-42` checks it at the start, `:78-80` at
 completion, and `:140-143` when it records the stored sample;
 `PostHog/Replay/PostHogReplayIntegration.swift:2574-2610` starts or stops the plugin on each remote config
-load; the default is at `PostHog/Replay/PostHogSessionReplayConfig.swift:66-70`). posthog-android
+load; the default is at `PostHog/Replay/PostHogSessionReplayConfig.swift:66-70`). Its hook is not
+installed while the user is opted out (`PostHog/PostHogSDK.swift:397-401`, `:3907`), and a stop removes the
+stored samples (`PostHogSessionReplayNetworkPlugin.swift:51-61`, `URLSessionInterceptor.swift:164-168`).
+posthog-android
 `origin/main` `3954b17f7`
 (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:62-69` checks the three gates once,
 at completion; the default is at `:20-25`). The posthog-js rule is at
@@ -110,12 +123,26 @@ at completion; the default is at `:20-25`). The posthog-js rule is at
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayManualModeTest.swift:398-410` and
 `:451-498` (plugins start and stop with recording and with a remote config reload, through a test
-plugin). No test in either SDK asserts that a request is not recorded while a gate is closed.
+plugin). No test in either SDK asserts that a request is not recorded while a gate is closed, or when it
+started while the user was opted out.
 
 Exception, posthog-ios manual wrappers: the `URLSession` helpers that the app calls by name
 (`postHogData`, `postHogUpload`, `postHogDownload`) check only gate 3. All of them go through one function
 (`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:21-50`) and share one guard (`:247-251`). This
-exception is accepted as it is, and it covers only these helpers.
+exception is accepted as it is. It covers only these helpers, and only gates 1 and 2. The opt-out rule
+above still applies to them.
+
+Known divergence, posthog-android `origin/main` `3954b17f7`: the interceptor reads no state before it
+sends the request (`PostHogOkHttpInterceptor.kt:41-49`), and it checks the gates only after the response
+(`:62-69`). So when a request starts while the user is opted out, and `optIn()` starts replay before the
+request completes, the SDK records it.
+
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers do not read the opt-out
+state. They read the session id at the start (`URLSessionExtension.swift:28`), and the SDK drops the
+record when that session is no longer the current one. That is enough when `optIn()` starts a new session.
+`optIn()` does this only when the app wanted replay at the opt-out (`PostHogSDK.swift:3840-3842`). When
+the app did not, and calls `startSessionRecording()` after the opt-in, the session stays the same
+(`:4078-4080`). The wrapper then records a request that started while the user was opted out.
 
 Known divergence, posthog-react-native at posthog-js `origin/main` `a2666eb79`: it combines its local
 option with the cached remote value once, when replay starts, and passes the result to the native SDK as
@@ -178,6 +205,12 @@ restarts.
 #### Scenario: A gate closes while a request runs
 - **GIVEN** a request that starts while all three gates are open
 - **WHEN** a remote config reload sets the remote value to off, or session replay stops, before the request completes
+- **THEN** the SDK does not record that request
+
+#### Scenario: A request starts while the user is opted out
+- **GIVEN** the local option and the remote value are on, and the user is opted out
+- **WHEN** a request starts
+- **AND** `optIn()` starts session replay before the request completes
 - **THEN** the SDK does not record that request
 
 #### Scenario: A request completes while capture is paused

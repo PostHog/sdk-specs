@@ -70,7 +70,7 @@ All of these were decided on 2026-12-15.
    and send it with the touches that are waiting.
 10. **The ios manual wrappers stay outside the gates.** `postHogData`, `postHogUpload` and
     `postHogDownload` keep checking only that replay is active (V9). Turning network timing off in the
-    project does not stop them.
+    project does not stop them. The opt-out rule of decision 17 still applies to them (V21).
 11. **A request whose end is not visible can be late or missing.** This accepts what posthog-ios does for
     a task without a completion handler (V11). An SDK whose hook sees the error, such as an OkHttp
     interceptor, does not get this exception.
@@ -91,6 +91,15 @@ All of these were decided on 2026-12-15.
 16. **`reset()` keeps the remote value.** `capturePerformance` is project config, like the replay masking in
     `session-replay-privacy`. posthog-ios and posthog-js keep it. posthog-android turns it off until the next
     flags response (V13).
+17. **A request that starts while the user is opted out is never recorded.** This also holds when the user
+    opts in before the request completes, because the app sent the request without consent to record it.
+    This is decided for this spec, not taken from posthog-js. posthog-js records requests that completed
+    before replay started, as initial entries
+    (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `network-config.ts:377` at
+    `a2666eb79`). Browser SDKs are out of scope, so that is a difference and not a divergence. The check
+    of the other gates at the start stays optional. posthog-ios meets the rule in its `URLSession` hook,
+    because the hook is not installed while the user is opted out. posthog-android does not meet it
+    (V20), and the posthog-ios manual wrappers miss one case (V21).
 
 ## Requirement, reference and test map
 
@@ -105,7 +114,7 @@ Path shorthands:
 | Requirement | posthog-ios `bbdafdaad` | posthog-android `3954b17f7` | Covering test |
 | --- | --- | --- | --- |
 | Network timing wire format | `PostHog/Replay/NetworkSample.swift:28-46`, `NetPlugin:197-207`, `PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` | `OkHttp:88-102`, `ReplayIntegration:1225-1234` | ios `NetworkSampleTest.swift:29-52`, `:74-91`; android plugin name only, `PostHogOkHttpInterceptorTest.kt:185-214` |
-| Capture gates | `NetPlugin:182-185`, `Interceptor:39-42`, `:78-80`, `:140-143` | `OkHttp:62-69` | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" |
+| Capture gates | `NetPlugin:182-185`, `Interceptor:39-42`, `:78-80`, `:140-143`; opt-out `PostHog/PostHogSDK.swift:397-401`, `:3907` | `OkHttp:62-69`; opt-out at the start diverges (V20) | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" or for the opt-out rule |
 | Remote network timing value | `NetPlugin:76-94` | diverges, `RemoteConfig:766-789` | ios `PostHogSessionReplayPluginTest.swift:60-145`, `PostHogRemoteConfigTest.swift:1148-1164` (`reset()`); js `lazy-sessionrecording.test.ts:822-854` |
 | Request start and duration | `Interceptor:52-63`, `:117-120` | start diverges, `OkHttp:73-74`, `:93-94` | **None** |
 | Requests without a response | `Interceptor:77-98`, `:109-113` | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
@@ -150,6 +159,8 @@ Needs a follow-up in the SDK:
 | V17 | ios | When a gate is closed at completion and the plugin was not stopped, the stored sample stays (`Interceptor:78-80`). After the gates open again, the next request that starts or completes makes the SDK record the old one, without `duration` (`:150-162`). Follow-up: remove the sample before the gate check | Capture gates |
 | V18 | ios | A remote config load does not stop an installed plugin whose type the local options no longer allow (`PostHogReplayIntegration.swift:2577-2592`, `PostHogSessionReplayConfig.swift:161-163`), and the plugin's gate does not read the remote value (`NetPlugin:182-185`). Local option off, then remote value off, then local option on: the SDK records while the remote value is off, until the next config load or until recording restarts | Capture gates |
 | V19 | ios | Reads `capturePerformance` and `network_timing` with `as? Bool` (`NetPlugin:83`, `:87-88`), which also accepts the JSON number `1`. So `1` counts as on. The server sends booleans, so no project sees this yet | Remote network timing value |
+| V20 | android | Checks the gates only after the response (`OkHttp:62-69`) and reads no state before the request (`OkHttp:41-49`). A request that starts while the user is opted out is recorded when `optIn()` starts replay before it completes. Follow-up: read the opt-out state before `chain.proceed` | Capture gates |
+| V21 | ios | The manual wrappers do not read the opt-out state (`URLSessionExtension.swift:21-50`, `:247-251`). Normally the record is dropped, because `optIn()` starts a new session (`PostHogSDK.swift:3840-3842`). When the app did not want replay at the opt-out, the session stays the same. If the app then calls `startSessionRecording()` before the request completes (`:4078-4080`), the wrapper records it. Follow-up: read the opt-out state when the wrapper starts | Capture gates |
 
 V9 and V11 are accepted, so they are in the next list.
 
@@ -157,14 +168,15 @@ Allowed by the spec, listed so nobody reports them as bugs:
 
 - V9, ios: the manual wrappers check only that replay is active: no local option, no remote value and no
   own-upload filter. A code comment says that the local option is skipped on purpose
-  (`URLSessionExtension.swift:247-251`).
+  (`URLSessionExtension.swift:247-251`). The missing opt-out check is not part of this (V21).
 - V11, ios: a task without a completion handler is recorded only when another task is created or
   completes after it, and not at all if none does (`Interceptor:69`, `:96`, `:150-162`).
 - android sends `transferSize: 0` when the body came from the cache.
 - android and ios keep `user:password@` in the URL, and the posthog-js cleaning step does not remove it
   either. The removal is a SHOULD.
 - android stamps the event with the end, ios with the start.
-- android checks the gates once, at completion. ios also checks at the start.
+- android checks the gates once, at completion. ios also checks at the start. Only the opt-out state is
+  required at the start (V20).
 - ios pauses its network plugin while the app is in the background (`NetPlugin:69-73`,
   `PostHogReplayIntegration.swift:445-446`). A request that starts then is not recorded. A request that
   completes then takes the V11 path: recorded later with no `duration`, or not at all. android has no
@@ -185,7 +197,8 @@ They are described here and are not a reference for any requirement. As read on 
 
 - One `$snapshot` for each request, through the native SDK. Session at completion.
 - Gates checked once, at completion. The remote value comes from the native SDK, so Flutter on Android
-  inherits V1 to V3 and V13 until posthog-android changes.
+  inherits V1 to V3 and V13 until posthog-android changes. The hooks do not read the opt-out state at the
+  start, so they do not meet decision 17 yet.
 - Failed requests recorded with no `responseStatus`. `transferSize` only when greater than 0.
 - User name and password removed from the URL.
 - Event timestamp: the end on Android, the start on iOS.

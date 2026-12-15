@@ -16,7 +16,8 @@ on Android. Flutter inherits the remote config difference, because each platform
 - **New requirement: Network timing wire format.** The `$snapshot` envelope, the `rrweb/network@1`
   plugin event and the eight item fields.
 - **New requirement: Capture gates.** Local option AND remote value AND replay active, checked for
-  each request, at least at completion.
+  each request, at least at completion. A request that started while the user was opted out is never
+  recorded.
 - **New requirement: Remote network timing value.** A boolean is used as is, an object uses
   `network_timing`, and a missing value or a config that is not loaded means off. A cached value, on or
   off, applies after a relaunch, and `reset()` keeps it.
@@ -60,15 +61,18 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
 - **posthog-ios:** matches on the main path for requests that do not overlap. When requests overlap, an
   item can lose its `duration` (V15 in `design.md`). Not yet: the URL that the manual wrappers record
   (V10), the size when one body size is unknown or the request fails (V8), two cases where the app turns
-  the local option off and on again (V17, V18), a remote value sent as the number `1` (V19), and the
-  SHOULD on URL credentials. Two differences are accepted: the manual wrappers skip the gates (V9), and a
-  task without a completion handler is recorded late or not at all (V11).
+  the local option off and on again (V17, V18), a remote value sent as the number `1` (V19), one opt-in
+  case in the manual wrappers (V21), and the SHOULD on URL credentials. Two differences are accepted: the
+  manual wrappers skip the local option and the remote value (V9), and a task without a completion handler
+  is recorded late or not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, after a relaunch with `false`,
-  boolean `true`, missing key, after `reset()`), failed requests, `transferSize`, the request start
-  (before the connection setup, after a redirect and on a cache hit), and its own uploads when the app
-  gives it a client with the interceptor (V1 to V8, V13, V14 and V16).
-- **posthog-flutter:** the pending stack matches, except that on Android it inherits the remote value
-  rule from posthog-android.
+  boolean `true`, missing key, after `reset()`), requests that started while the user was opted out,
+  failed requests, `transferSize`, the request start (before the connection setup, after a redirect and on
+  a cache hit), and its own uploads when the app gives it a client with the interceptor (V1 to V8, V13,
+  V14, V16 and V20).
+- **posthog-flutter:** the pending stack matches, with two exceptions. On Android it inherits the remote
+  value rule from posthog-android. On both platforms its hooks do not read the opt-out state when a
+  request starts.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. It reads the cached remote value once, at replay start (V12).
 - **posthog-js:** not affected. The browser shape stays as it is.

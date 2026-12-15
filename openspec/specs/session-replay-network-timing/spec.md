@@ -8,8 +8,8 @@ method, the status, the start time, the duration and the size. The replay player
 recording.
 
 It exists because the same project setting must give the same result on each mobile platform. This spec
-defines the wire format, when a request is recorded, and what each field means. It covers timing only,
-not headers or bodies. `session-replay-privacy` owns the rules for browser headers and bodies.
+defines the wire format, when a request is recorded, and what each field means. It covers timing only, not
+headers or bodies. `session-replay-privacy` owns the rules for browser URLs, headers and bodies.
 
 ## Applicability
 
@@ -114,7 +114,8 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
 - **is-session-replay-active** — is the third gate.
 - **session-replay-ingestion-controls / session-replay-trigger-groups** — decide whether replay is
   active. They have no separate rule for network timing.
-- **session-replay-privacy** — owns browser headers and bodies.
+- **session-replay-privacy** — owns the rules for browser URLs, headers and bodies. This spec owns the
+  recorded URL of a mobile network item (see "Recorded URL").
 - **session-manager** — supplies the session id.
 - **tracing-headers** — can use the same HTTP hook, but it is a separate capability with its own option.
 
@@ -558,6 +559,9 @@ The SDK SHOULD remove the user name and password (`user:password@`) from the URL
 item. By default the SDK SHALL keep the rest of the URL as the app sent it. An SDK MAY redact query values
 or a fragment that can hold credentials, and MAY let the app rewrite the URL or drop the item before it is
 queued (see `session-replay-privacy`).
+
+This spec owns the recorded URL of a mobile network item. `session-replay-privacy` owns the URL rules for
+the browser.
 
 When the HTTP client follows redirects for the app, the SDK SHALL record one item for the app's
 request, with the original URL and the status of the final response.

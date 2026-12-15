@@ -439,6 +439,9 @@ item. By default the SDK SHALL keep the rest of the URL as the app sent it. An S
 or a fragment that can hold credentials, and MAY let the app rewrite the URL or drop the item before it is
 queued (see `session-replay-privacy`).
 
+This spec owns the recorded URL of a mobile network item. `session-replay-privacy` owns the URL rules for
+the browser.
+
 When the HTTP client follows redirects for the app, the SDK SHALL record one item for the app's
 request, with the original URL and the status of the final response.
 

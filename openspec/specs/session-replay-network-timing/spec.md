@@ -370,6 +370,13 @@ until the next config load or the next recording start.
 - **AND** `optIn()` starts session replay before the request completes
 - **THEN** the SDK does not record that request
 
+#### Scenario: Only the request that started after the opt-in is recorded
+- **GIVEN** the local option and the remote value are on, the user is opted out, and request A is running
+- **WHEN** `optIn()` is called and session replay records
+- **AND** request B starts and completes, and then request A completes
+- **THEN** the SDK records request B
+- **AND** the SDK does not record request A
+
 #### Scenario: A request completes while capture is paused
 - **GIVEN** an SDK that pauses capture in the background, and a request that starts while the app is in the foreground
 - **WHEN** the request completes while the app is in the background
@@ -590,6 +597,11 @@ has a wrapped completion handler.
 - **WHEN** the HTTP client waits 80 ms for the connection, and the request ends 120 ms after that
 - **THEN** the item has `timestamp: T` and `duration: 200`
 
+#### Scenario: The wait in the client's queue is part of the duration
+- **GIVEN** an SDK whose hook sees the request before the HTTP client's queue
+- **WHEN** a request starts at `T`, waits 200 ms in the queue, and ends 100 ms after that
+- **THEN** the item has `timestamp: T` and `duration: 300`
+
 #### Scenario: The response comes from the cache
 - **GIVEN** a response that the HTTP client stored in its cache one day before `T`
 - **WHEN** the app sends the same request at `T`, and the client answers it from the cache at `T + 5` ms
@@ -808,12 +820,23 @@ response, and `name` is empty.
 - **WHEN** the app sends a request to `https://user:secret@api.example.com/items?page=2`
 - **THEN** the item has `name: "https://api.example.com/items?page=2"`
 
+#### Scenario: A user name without a password is removed
+- **WHEN** the app sends a request to `https://TOKEN@api.example.com/items`
+- **THEN** the item has `name: "https://api.example.com/items"`
+- **AND** no queued replay record holds `TOKEN`
+
 #### Scenario: A redirect is followed
 - **GIVEN** a hook that reports when the response body is complete
 - **AND** `https://api.example.com/old` answers with a 302 redirect to `https://api.example.com/new`, which answers with status 200
 - **WHEN** the app requests `https://api.example.com/old` at `T` and the HTTP client follows the redirect
 - **AND** the 302 takes 50 ms, and the final response is complete 70 ms after it
 - **THEN** the SDK records one item with `name: "https://api.example.com/old"`, `responseStatus: 200`, `timestamp: T` and `duration: 120`
+
+#### Scenario: A redirect does not add a credential to the recording
+- **GIVEN** `https://user:secret@api.example.com/a` answers with a 302 redirect to `https://cdn.example.com/b?sig=abc123`
+- **WHEN** the app requests `https://user:secret@api.example.com/a` and the HTTP client follows the redirect
+- **THEN** the item has `name: "https://api.example.com/a"`
+- **AND** no queued replay record holds `secret` or `abc123`
 
 ### Requirement: Own ingestion requests
 

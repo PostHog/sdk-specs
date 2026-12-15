@@ -359,7 +359,7 @@ until the next config load or the next recording start.
 
 #### Scenario: A gate closes while a request runs
 - **GIVEN** a request that starts while all three gates are open
-- **WHEN** a remote config reload sets the remote value to off, or session replay stops, before the request completes
+- **WHEN** a remote config reload sets the remote value to off, or session replay stops, and that gate is still closed when the request completes
 - **THEN** the SDK does not record that request
 
 #### Scenario: A request starts while the user is opted out

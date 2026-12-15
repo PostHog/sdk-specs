@@ -850,7 +850,7 @@ reads the session when it buffers the record) and sends the request with the pen
 (`:1101-1122`). posthog-ios `origin/main` `bbdafdaad` uses the start
 (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:52-63`) and drops the record when that
 session is no longer the current one (`PostHog/Replay/PostHogReplayIntegration.swift:994-1000`,
-`:2523-2525`). `reset()` always starts a new session (`PostHog/PostHogSDK.swift:1114`,
+`:2523-2525`). In a native app, `reset()` always starts a new session (`PostHog/PostHogSDK.swift:1114`,
 `PostHog/PostHogSessionManager.swift:52-54`, `:179-183`), so this check drops the requests that were
 running, also those of the manual wrappers. `optOut()` stops the hook (`PostHogSDK.swift:3907`), and the stop
 removes the stored samples (`URLSessionInterceptor.swift:164-168`).
@@ -873,6 +873,13 @@ recorded in the new session when `optIn()` starts replay before it completes.
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers record a request that was
 running at `optOut()` in the case that "Capture gates" describes, where the session stays the same after
 `optIn()`.
+
+Known divergence, posthog-react-native on ios (posthog-js `a2666eb79`, posthog-ios `bbdafdaad`): the
+JavaScript layer owns the session, so the native `reset()` starts no new one
+(`PostHog/PostHogSessionManager.swift:78-81`, `:179-180`). The native SDK gets the new id at the next
+session read in JavaScript (`packages/react-native/src/posthog-rn.ts:3362-3376`), normally with the next
+event. A request that was running at `reset()` is recorded in the old session when it completes after
+replay is active again and before that read. It is not recorded in the new session.
 
 #### Scenario: Batched records keep their own timestamps
 - **GIVEN** an SDK that puts several replay records in one `$snapshot` event

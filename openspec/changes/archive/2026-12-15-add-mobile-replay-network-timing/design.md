@@ -108,7 +108,8 @@ All of these were decided on 2026-12-15.
     request either, because the call ended that recording. This is decided for this spec, not taken from
     posthog-js, and the difference in decision 17 applies here too. posthog-ios meets the rule in its
     `URLSession` hook. Its manual wrappers meet it for `reset()`, but miss one case for `optOut()`
-    (V21). posthog-android does not meet it (V22).
+    (V21). Under React Native, ios misses one case for `reset()` (V24). posthog-android does not meet
+    the rule (V22).
 
 ## Requirement, reference and test map
 
@@ -131,7 +132,7 @@ Path shorthands:
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
 | Recorded URL: user name and password | diverges (V23), `Interceptor:44-63` | diverges (V23), `OkHttp:70` | **None**, decided here |
 | Own ingestion requests | `NetPlugin:96-111`, `:187-195` | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
-| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114`, `optOut()` `:3907` | `ReplayIntegration:1101-1140`; `reset()` and `optOut()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()` or `optOut()` |
+| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907` | `ReplayIntegration:1101-1140`; `reset()` and `optOut()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()` or `optOut()` |
 
 ## Duration end for each SDK
 
@@ -172,6 +173,7 @@ Needs a follow-up in the SDK:
 | V21 | ios | The manual wrappers do not read the opt-out state (`URLSessionExtension.swift:21-50`, `:247-251`). Normally the record is dropped, because `optIn()` starts a new session (`PostHogSDK.swift:3840-3842`). When the app did not want replay at the opt-out, the session stays the same. If the app then calls `startSessionRecording()` before the request completes (`:4078-4080`), the wrapper records it. The same holds for a request that was running at `optOut()`. Follow-up: read the opt-out state when the wrapper starts, and drop the record when `optOut()` was called since | Capture gates, Delivery and session |
 | V22 | android | Reads the session when it buffers the record (`ReplayIntegration:1126-1140`), and the event gets the distinct id that is current then (`:1225-1234`). The fallback path does the same (`posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:20-33`). A request of user A that completes after `reset()` is recorded under user B, once the next flags response turns the remote value on again (V13). A request that was running at `optOut()` is recorded after `optIn()`. Follow-up: read at the start a counter that `reset()` and `optOut()` raise, and drop the record when it changed. A fix of V13 without this one makes the case more frequent | Delivery and session |
 | V23 | ios, android | Record the URL with its user name and password (`Interceptor:44-63`, the ios manual wrappers at `URLSessionExtension.swift:257`, `OkHttp:70`) | Recorded URL |
+| V24 | react-native, on ios | The JavaScript layer owns the session, so the native `reset()` starts no new one (`PostHog/PostHogSessionManager.swift:78-81`, `:179-180`). The native SDK gets the new id at the next session read in JavaScript (`packages/react-native/src/posthog-rn.ts:3362-3376` at posthog-js `a2666eb79`), normally with the next event. `reset()` also stops replay until the next flags response (`PostHog/PostHogRemoteConfig.swift:1434-1458`). A request that was running at `reset()` and completes after that response but before that read is recorded in the old session, never in the new one. Found by reading the code, not by a test. Follow-up: send the new session id to the native SDK in `reset()` | Delivery and session |
 
 V9 and V11 are accepted, so they are in the next list.
 

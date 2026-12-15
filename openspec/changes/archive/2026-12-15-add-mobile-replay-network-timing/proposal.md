@@ -85,8 +85,8 @@ No requirement changes, so there is no delta for these. All three got hand edits
   V14, V16, V20, V22 and V23).
 - **posthog-flutter:** the pending stack matches, with three exceptions. On Android it inherits the remote
   value rule from posthog-android. On both platforms its hooks do not notice an opt-out at the start of a
-  request, or a `reset()` or an `optOut()` while it runs. When only one body size is known, they send that
-  size alone.
+  request, or a `reset()`, an `optOut()` or a `close()` while it runs. When only one body size is known,
+  they send that size alone.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. Its items have no `duration`, because React Native sends its requests on ios without a
   completion handler (V11). It reads the cached remote value once, when it sets up the native SDK (V12). A

@@ -251,8 +251,8 @@ change cites. It adds only the getter and changes no capture behavior. As read o
 - One `$snapshot` for each request, through the native SDK. Session at completion.
 - Gates checked once, at completion. The remote value comes from the native SDK, so Flutter on Android
   inherits V1 to V3 and V13 until posthog-android changes. The hooks do not read the opt-out state at the
-  start, and do not notice a `reset()` or an `optOut()` while a request runs. So they do not meet decisions
-  17 and 18 yet.
+  start, and do not notice a `reset()`, an `optOut()` or a `close()` while a request runs. So they do not
+  meet decisions 17 and 18 yet.
 - Failed requests recorded with no `responseStatus`.
 - `transferSize` only when greater than 0. When only one body size is known, the hooks send that size alone.
   So they do not meet the "Transfer size" rule yet.

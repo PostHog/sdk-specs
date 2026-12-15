@@ -366,7 +366,8 @@ SDK is not required to wrap the response body to see its end. Each SDK SHALL doc
 two it uses for each HTTP client that it supports, because the same request shows a shorter duration
 when the end is the headers.
 
-For a request that fails, the end is the time of the failure.
+When the hook sees a request fail, the end is the time of the failure, also when the response headers
+arrived before it (see "Requests without a response").
 
 An SDK that cannot see the end of a request SHALL omit `duration`. It SHALL NOT send `0` in its place.
 It MAY record such a request late, or not at all. An error or exception that reaches the hook is a
@@ -440,6 +441,11 @@ end the SDK cannot see can be missing (see "Request start and duration").
 A response with an error status, such as 404 or 500, is a response. It SHALL be recorded with that
 status.
 
+A request can also fail after the response headers arrived, for example when the connection drops during the
+body. When the hook sees such a failure, the SDK SHALL keep the received `responseStatus`, SHALL use the
+time of the failure as the end, and SHALL omit `transferSize`. An SDK that ends at the headers does not see
+this failure, so this rule asks nothing of it.
+
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:77-98` records a task that completes
 with an error, `:109-113` leaves the status out when there is no HTTP response).
@@ -450,6 +456,11 @@ covers the omitted field.
 Known divergence, posthog-android `origin/main` `3954b17f7`: an exception from the HTTP call leaves
 the interceptor before the capture step, so a failed request is not recorded
 (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:41-49`).
+
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: when a request fails after the response headers
+arrived, the `URLSession` hook keeps the status, but it sends the announced size as `transferSize`
+(`URLSessionInterceptor.swift:109-126`). The manual wrappers pass no response to the record
+(`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:40-47`), so their item has no `responseStatus`.
 
 Allowed, posthog-ios `origin/main` `bbdafdaad`: it cannot see the end of a task that has no completion
 handler. It records such a task, failed or not, only when another task is created or completes after
@@ -472,6 +483,12 @@ it (`URLSessionInterceptor.swift:69`, `:96`, `:150-162`). If no other task follo
 - **WHEN** the server answers a request with status 500
 - **THEN** the SDK records the item with `responseStatus: 500`
 
+#### Scenario: The connection drops during the response body
+- **GIVEN** a hook that reports when the response body is complete, and session replay that records
+- **WHEN** the server answers with status 200 and `Content-Length: 1000000`, and the connection drops after 10,000 bytes, 300 ms after the request started
+- **THEN** the SDK records one item with `responseStatus: 200` and `duration: 300`
+- **AND** the item has no `transferSize` field
+
 ### Requirement: Transfer size
 
 `transferSize` SHALL be the sum, in bytes, of the request and response body sizes that the HTTP client
@@ -479,8 +496,8 @@ reports. A body that does not exist counts as 0. The SDK SHALL omit `transferSiz
 body is unknown, or when the sum is not greater than 0. The only exception is the `0` of a cache hit, as
 described next.
 
-When a request fails before any response arrives, the size of its response is unknown. So its item has no
-`transferSize`, also when the request had a body.
+When the hook sees a request fail, the size of its response is unknown, also when the response headers
+announced one. So its item has no `transferSize`, also when the request had a body.
 
 `transferSize: 0` is reserved for a cache hit. An SDK MAY send `0`, in place of the sum, when its HTTP
 client reports that the response body came from its cache. It SHALL NOT send `0` for any other response.
@@ -514,10 +531,11 @@ a 2,048-byte response gives 2047. A response that OkHttp decompresses has an unk
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: it also sends a sum when one size is unknown.
 `expectedContentLength` is -1 when the length is unknown, and the interceptor adds it
 (`URLSessionInterceptor.swift:122-126`; the manual wrappers do the same at
-`URLSessionExtension.swift:263-266`). A 100-byte request body with a response of unknown length gives 99.
-A failed request with a 100-byte body gives 100, because a missing response counts as 0. The request size
-comes only from `httpBody`, so a body that the app sends as a stream or through an upload task counts as
-0.
+`URLSessionExtension.swift:263-266`). A 100-byte request body with a response of unknown length gives 99. A
+failed request with a 100-byte body gives 100, because a missing response counts as 0. When a request fails
+after the headers, the interceptor adds the announced length, although the body did not arrive. The request
+size comes only from `httpBody`, so a body that the app sends as a stream or through an upload task counts
+as 0.
 
 #### Scenario: A response with a known size
 - **GIVEN** a request with no body

@@ -72,9 +72,10 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
   start (before the connection setup, after a redirect and on a cache hit), the user name and password in
   a URL, and its own uploads when the app gives it a client with the interceptor (V1 to V8, V13, V14, V16,
   V20, V22 and V23).
-- **posthog-flutter:** the pending stack matches, with two exceptions. On Android it inherits the remote
+- **posthog-flutter:** the pending stack matches, with three exceptions. On Android it inherits the remote
   value rule from posthog-android. On both platforms its hooks do not notice an opt-out at the start of a
-  request, or a `reset()` or an `optOut()` while it runs.
+  request, or a `reset()` or an `optOut()` while it runs. When only one body size is known, they send that
+  size alone.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. It reads the cached remote value once, at replay start (V12).
 - **posthog-js:** not affected. The browser shape stays as it is.

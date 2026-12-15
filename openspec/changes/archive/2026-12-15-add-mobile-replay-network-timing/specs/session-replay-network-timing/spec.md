@@ -114,8 +114,7 @@ completion, and `:140-143` when it records the stored sample;
 load; the default is at `PostHog/Replay/PostHogSessionReplayConfig.swift:66-70`). Its hook is not
 installed while the user is opted out (`PostHog/PostHogSDK.swift:397-401`, `:3907`), and a stop removes the
 stored samples (`PostHogSessionReplayNetworkPlugin.swift:51-61`, `URLSessionInterceptor.swift:164-168`).
-posthog-android
-`origin/main` `3954b17f7`
+posthog-android `origin/main` `3954b17f7`
 (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:62-69` checks the three gates once,
 at completion; the default is at `:20-25`). The posthog-js rule is at
 `packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:765-788`

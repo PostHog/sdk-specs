@@ -66,10 +66,10 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
    complete response, or at the headers when the hook cannot see the body. Omit the duration when the end
    is not visible.
 6. **Build the item.** Use the original URL without its user name and password, the final status and the
-   size. Omit each field that has no value. A failed request has no status.
-7. **Send it.** Drop a request that was running when `reset()` or `optOut()` was called. Put each other
-   item in an `rrweb/network@1` plugin event in a mobile `$snapshot`, alone or with other replay records,
-   in the session of the request.
+   size. Omit each field that has no value. A request that gets no response has no status and no size.
+7. **Send it.** Drop a request that was running when `reset()` or `optOut()` was called. Put every item
+   that is left in an `rrweb/network@1` plugin event in a mobile `$snapshot`, alone or with other replay
+   records, in the session of the request.
 
 ## State & lifecycle
 
@@ -85,7 +85,8 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
 
 ### State written
 
-- the start time and the URL of each request that is running, in memory only
+- what the SDK must remember about each request that is running, such as its start time, its URL and the
+  opt-out state at its start, in memory only
 - `$snapshot` events, in the replay queue
 
 This capability keeps nothing on disk for itself. `remote-config` owns the cached config.
@@ -105,7 +106,7 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
 
 ## Error handling
 
-- A request that fails with no response is recorded without `responseStatus`.
+- A request that fails with no response is recorded without `responseStatus` and `transferSize`.
 - A response with an error status is recorded with that status.
 - A malformed `capturePerformance` value is off.
 - An unknown size of either body, or an unknown end, leaves its field out. No stand-in value is sent.
@@ -251,8 +252,7 @@ completion, and `:140-143` when it records the stored sample;
 load; the default is at `PostHog/Replay/PostHogSessionReplayConfig.swift:66-70`). Its hook is not
 installed while the user is opted out (`PostHog/PostHogSDK.swift:397-401`, `:3907`), and a stop removes the
 stored samples (`PostHogSessionReplayNetworkPlugin.swift:51-61`, `URLSessionInterceptor.swift:164-168`).
-posthog-android
-`origin/main` `3954b17f7`
+posthog-android `origin/main` `3954b17f7`
 (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:62-69` checks the three gates once,
 at completion; the default is at `:20-25`). The posthog-js rule is at
 `packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:765-788`

@@ -212,7 +212,9 @@ They are described here and are not a reference for any requirement. As read on 
   inherits V1 to V3 and V13 until posthog-android changes. The hooks do not read the opt-out state at the
   start, and do not notice a `reset()` or an `optOut()` while a request runs. So they do not meet decisions
   17 and 18 yet.
-- Failed requests recorded with no `responseStatus`. `transferSize` only when greater than 0.
+- Failed requests recorded with no `responseStatus`.
+- `transferSize` only when greater than 0. When only one body size is known, the hooks send that size alone.
+  So they do not meet the "Transfer size" rule yet.
 - User name and password removed from the URL.
 - Event timestamp: the end on Android, the start on iOS.
 - No own-upload filter. SDK uploads leave from the native layer, so the Dart hooks do not see them.
@@ -240,7 +242,7 @@ requests, so they would not be sent.
 
 ## Risks / Trade-offs
 
-- **Few tests back this contract.** Five of the nine requirements have no test for their main rule in
+- **Few tests back this contract.** Six of the nine requirements have no test for their main rule in
   either native SDK. The line references show what the code does, not that a test protects it.
 - **posthog-android needs a behavior change.** A project with network timing on loses the requests of the
   first launch before the config arrives. That is the accepted cost of decision 2. A project with it off
@@ -255,4 +257,4 @@ requests, so they would not be sent.
 
 ## Open Questions
 
-None. The last four were answered on 2026-12-15 (decisions 10 to 13).
+None. The last ones were answered on 2026-12-15 (decisions 10 to 18).

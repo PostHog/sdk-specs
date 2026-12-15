@@ -67,9 +67,9 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
    is not visible.
 6. **Build the item.** Use the original URL without its user name and password, the final status and the
    size. Omit each field that has no value. A request that gets no response has no status and no size.
-7. **Send it.** Drop a request that was running when `reset()` or `optOut()` was called. Put every item
-   that is left in an `rrweb/network@1` plugin event in a mobile `$snapshot`, alone or with other replay
-   records, in the session of the request.
+7. **Send it.** Drop a request that started before a call to `reset()`, `optOut()` or `close()` and that is
+   not recorded yet. Put every item that is left in an `rrweb/network@1` plugin event in a mobile
+   `$snapshot`, alone or with other replay records, in the session of the request.
 
 ## State & lifecycle
 
@@ -79,7 +79,7 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
 - `capturePerformance` from the loaded remote config, which can come from the disk cache
 - whether session replay is active
 - whether the user is opted out when a request starts
-- whether `reset()` or `optOut()` was called after a request started
+- whether `reset()`, `optOut()` or `close()` was called after a request started
 - the current session id
 - the configured PostHog host and snapshot endpoint, for the filter of own uploads
 
@@ -100,7 +100,8 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
 - When session replay stops, capture stops with it.
 - A request that starts while the user is opted out is not recorded, also not when the user opts in before
   it completes.
-- A request that is running when `reset()` or `optOut()` is called is not recorded.
+- A request that started before a call to `reset()`, `optOut()` or `close()`, and that is not recorded yet,
+  is never recorded.
 - When the session changes on its own while a request runs, "Delivery and session" decides where the item
   goes.
 
@@ -117,8 +118,8 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
   `timestamp` gives the start order.
 - The gates use the values that are current when they are checked, so two requests that overlap can have
   different results.
-- `reset()` and `optOut()` can run while requests are running. The SDK drops all of those requests, in
-  whatever order they complete.
+- `reset()`, `optOut()` and `close()` can be called while requests are running, or before the SDK records a
+  completed request. The SDK drops all of those requests, in whatever order they complete.
 
 ## Interactions
 
@@ -130,10 +131,12 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
   recorded URL of a mobile network item (see "Recorded URL").
 - **session-manager** — supplies the session id, and can change it while a request runs.
 - **opt-in** — can start replay while a request runs. A request that started while the user was opted out,
-  or that was running at `optOut()`, stays out of the recording (see "Capture gates" and "Delivery and
-  session").
-- **reset** — keeps the remote value, because it is project-scoped config. The requests that are running
-  are not recorded (see "Delivery and session").
+  or that was not recorded yet at `optOut()`, stays out of the recording (see "Capture gates" and "Delivery
+  and session").
+- **reset** — keeps the remote value, because it is project-scoped config. The requests that are not
+  recorded yet are dropped (see "Delivery and session").
+- **shutdown** — `close()` drops the requests that are not recorded yet too, because the next `setup()` can
+  use another project (see "Delivery and session").
 - **tracing-headers** — can use the same HTTP hook, but it is a separate capability with its own option.
 
 ## Requirements
@@ -832,43 +835,53 @@ own while a request runs, for example at the maximum session length (see `sessio
 - An SDK that uses the start SHALL NOT record the request in the new session. It records the request in
   the old session, or drops it.
 
-The SDK SHALL NOT record a request that was running when `reset()` or `optOut()` was called. The request
-goes into neither the old session nor the new one, also when the user opts in again before it completes.
-Otherwise a request of one user can appear in the recording of the next user. The session at completion
-does not show this, so the SDK needs to know at completion that one of these calls came after the start.
+The SDK SHALL NOT record a request that started before a call to `reset()`, `optOut()` or `close()` (see
+`shutdown`) and that it has not recorded yet. This includes a request that completed before the call but is
+recorded late (see "Capture gates" and "Request start and duration"). The request goes into neither the old
+session nor a new one, also when the user opts in again, or the app calls `setup()` again, before it
+completes.
+
+Otherwise a request of one user can appear in the recording of the next user. After `close()`, the next
+`setup()` can use another project, so a request of one project can appear in the recording of another. The
+session at completion does not show this. So the SDK needs to know, when it records a request, that one of
+these calls came after the start.
 
 This rule too is decided for this spec, not taken from posthog-js. The posthog-js difference in "Capture
-gates" applies here as well.
+gates" applies to `reset()` and `optOut()` as well.
 
 The SDK MAY send one `$snapshot` event for each request, or put several requests, or requests and
 other replay records, in one `$snapshot` event. In both cases each item SHALL keep its own
 `timestamp`.
 
 Reference: posthog-android `origin/main` `3954b17f7` uses the completion
-(`posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1126-1140`
-reads the session when it buffers the record) and sends the request with the pending touches
-(`:1101-1122`). posthog-ios `origin/main` `bbdafdaad` uses the start
-(`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:52-63`) and drops the record when that
-session is no longer the current one (`PostHog/Replay/PostHogReplayIntegration.swift:994-1000`,
-`:2523-2525`). In a native app, `reset()` always starts a new session (`PostHog/PostHogSDK.swift:1114`,
-`PostHog/PostHogSessionManager.swift:52-54`, `:179-183`), so this check drops the requests that were
-running, also those of the manual wrappers. `optOut()` stops the hook (`PostHogSDK.swift:3907`), and the stop
-removes the stored samples (`URLSessionInterceptor.swift:164-168`).
+(`posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1126-1140` reads the
+session when it buffers the record) and sends the request with the pending touches (`:1101-1122`).
+posthog-ios `origin/main` `bbdafdaad` uses the start
+(`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:52-63`) and drops the record when that session
+is no longer the current one (`PostHog/Replay/PostHogReplayIntegration.swift:994-1000`, `:2523-2525`). In a
+native app, `reset()` always starts a new session (`PostHog/PostHogSDK.swift:1114`,
+`PostHog/PostHogSessionManager.swift:52-54`, `:179-183`), so this check drops the requests that were running
+and those that are recorded late, also those of the manual wrappers. `optOut()` stops the hook
+(`PostHogSDK.swift:3907`), and the stop removes the stored samples (`URLSessionInterceptor.swift:164-168`).
+`close()` stops the hook in the same way (`PostHogSDK.swift:3997`). In a native app it also ends the session
+(`:3991`), so the check drops the requests of the manual wrappers.
 
 Covering test: posthog-android
 `posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1664-1675`
 and posthog-ios `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (sent in one event with
 the pending touches; the ios test uses a manual wrapper). None for a request that spans a session change,
-`reset()` or `optOut()`.
+`reset()`, `optOut()` or `close()`.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: it reads the session when it buffers the
-record (`PostHogReplayIntegration.kt:1126-1140`), and the event gets the distinct id that is current then
+Known divergence, posthog-android `origin/main` `3954b17f7`: it reads the session when it buffers the record
+(`PostHogReplayIntegration.kt:1126-1140`), and the event gets the distinct id that is current then
 (`:1225-1234`). The fallback path does the same
 (`posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:20-33`). Nothing shows that the request
-started before a `reset()` or an `optOut()`. So a request of user A that completes after `reset()` is
-recorded under user B, in the session of user B. This happens once the next flags response turns the
-remote value on again (see "Remote network timing value"). A request that was running at `optOut()` is
-recorded in the new session when `optIn()` starts replay before it completes.
+started before a `reset()`, an `optOut()` or a `close()`. So a request of user A that completes after
+`reset()` is recorded under user B, in the session of user B. This happens once the next flags response
+turns the remote value on again (see "Remote network timing value"). A request that was running at
+`optOut()` is recorded in the new session when `optIn()` starts replay before it completes. `close()` does
+not mark the requests that are running either (`posthog/src/main/java/com/posthog/PostHog.kt:800-844`). So a
+request that runs across `close()` and a `setup()` with another project is recorded in that other project.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers record a request that was
 running at `optOut()` in the case that "Capture gates" describes, where the session stays the same after
@@ -888,7 +901,7 @@ replay is active again and before that read. It is not recorded in the new sessi
 
 #### Scenario: The session changes while a request runs
 - **GIVEN** a request that starts in session A
-- **WHEN** session B replaces session A before the request completes, with no call to `reset()` or `optOut()`
+- **WHEN** session B replaces session A before the request completes, with no call to `reset()`, `optOut()` or `close()`
 - **AND** session B records
 - **THEN** an SDK that uses the completion records the request in session B
 - **AND** an SDK that uses the start does not record the request in session B
@@ -907,3 +920,15 @@ replay is active again and before that read. It is not recorded in the new sessi
 - **AND** the request completes
 - **THEN** no recording has an item for that request
 
+#### Scenario: `close()` and `setup()` are called while a request runs
+- **GIVEN** the local option and the remote value are on, and session replay records for project A
+- **AND** a request is running
+- **WHEN** `close()` is called, `setup()` is called with the project token of project B, and session replay records again
+- **AND** the request completes
+- **THEN** no recording has an item for that request, neither in project A nor in project B
+
+#### Scenario: `reset()` is called before a completed request is recorded
+- **GIVEN** an SDK that can record a request late, and session replay that records user A
+- **AND** a request of user A that completes while capture is paused
+- **WHEN** `reset()` is called, user B is identified, and capture resumes
+- **THEN** no recording has an item for that request, neither that of user A nor that of user B

@@ -67,7 +67,7 @@ All of these were decided on 2026-12-15.
    installs on its own client does not see SDK uploads, unless the app gives that client to the SDK (V16).
 8. **Start or end are both allowed for the event timestamp and the session.** The two native SDKs
    differ, and the item's own `timestamp` is always the start, so the player can place the request. For the
-   session, this covers a change that does not come from `reset()` or `optOut()` (decision 18).
+   session, this covers a change that does not come from `reset()`, `optOut()` or `close()` (decision 18).
 9. **One request per event or a batch are both allowed.** Both native SDKs put one request in an event,
    and send it with the touches that are waiting.
 10. **The ios manual wrappers stay outside the gates.** `postHogData`, `postHogUpload` and
@@ -102,14 +102,16 @@ All of these were decided on 2026-12-15.
     of the other gates at the start stays optional. posthog-ios meets the rule in its `URLSession` hook,
     because the hook is not installed while the user is opted out. posthog-android does not meet it
     (V20), and the posthog-ios manual wrappers miss one case (V21).
-18. **A request that is running at `reset()` or `optOut()` is not recorded, in any session.** After
-    `reset()` the next session can belong to another user, and that user's recording must not show the
-    requests of the first one. After `optOut()` the consent is gone. The old session does not get the
-    request either, because the call ended that recording. This is decided for this spec, not taken from
-    posthog-js, and the difference in decision 17 applies here too. posthog-ios meets the rule in its
-    `URLSession` hook. Its manual wrappers meet it for `reset()`, but miss one case for `optOut()`
-    (V21). Under React Native, ios misses one case for `reset()` (V24). posthog-android does not meet
-    the rule (V22).
+18. **A request that started before `reset()`, `optOut()` or `close()` and is not recorded yet is never
+    recorded, in any session.** After `reset()` the next session can belong to another user, and that user's
+    recording must not show the requests of the first one. After `optOut()` the consent is gone. After
+    `close()` the next `setup()` can use another project, and that project must not get the requests of the
+    first one. The old session does not get the request either, because the call ended that recording. The
+    rule also covers a request that completed before the call but is recorded late. This is decided for this
+    spec, not taken from posthog-js. The difference in decision 17 applies to `reset()` and `optOut()` too.
+    posthog-ios meets the rule in its `URLSession` hook, for `close()` because it stops the hook. Its manual
+    wrappers meet it for `reset()` and `close()`, but miss one case for `optOut()` (V21). Under React
+    Native, ios misses one case for `reset()` (V24). posthog-android does not meet the rule (V22).
 
 ## Requirement, reference and test map
 
@@ -132,7 +134,7 @@ Path shorthands:
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
 | Recorded URL: user name and password | diverges (V23), `Interceptor:44-63` | diverges (V23), `OkHttp:70` | **None**, decided here |
 | Own ingestion requests | `NetPlugin:96-111`, `:187-195` | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
-| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907` | `ReplayIntegration:1101-1140`; `reset()` and `optOut()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()` or `optOut()` |
+| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907`, `close()` `:3991`, `:3997` | `ReplayIntegration:1101-1140`; `reset()`, `optOut()` and `close()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()`, `optOut()` or `close()` |
 
 ## Duration end for each SDK
 
@@ -171,7 +173,7 @@ Needs a follow-up in the SDK:
 | V19 | ios | Reads `capturePerformance` and `network_timing` with `as? Bool` (`NetPlugin:83`, `:87-88`), which also accepts the JSON number `1`. So `1` counts as on. The server sends booleans, so no project sees this yet | Remote network timing value |
 | V20 | android | Checks the gates only after the response (`OkHttp:62-69`) and does not read the opt-out state before the request (`OkHttp:41-49`). A request that starts while the user is opted out is recorded when `optIn()` starts replay before it completes. Follow-up: read the opt-out state before `chain.proceed` | Capture gates |
 | V21 | ios | The manual wrappers do not read the opt-out state (`URLSessionExtension.swift:21-50`, `:247-251`). Normally the record is dropped, because `optIn()` starts a new session (`PostHogSDK.swift:3840-3842`). When the app did not want replay at the opt-out, the session stays the same. If the app then calls `startSessionRecording()` before the request completes (`:4078-4080`), the wrapper records it. The same holds for a request that was running at `optOut()`. Follow-up: read the opt-out state when the wrapper starts, and drop the record when `optOut()` was called since | Capture gates, Delivery and session |
-| V22 | android | Reads the session when it buffers the record (`ReplayIntegration:1126-1140`), and the event gets the distinct id that is current then (`:1225-1234`). The fallback path does the same (`posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:20-33`). A request of user A that completes after `reset()` is recorded under user B, once the next flags response turns the remote value on again (V13). A request that was running at `optOut()` is recorded after `optIn()`. Follow-up: read at the start a counter that `reset()` and `optOut()` raise, and drop the record when it changed. A fix of V13 without this one makes the case more frequent | Delivery and session |
+| V22 | android | Reads the session when it buffers the record (`ReplayIntegration:1126-1140`), and the event gets the distinct id that is current then (`:1225-1234`). The fallback path does the same (`posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:20-33`). A request of user A that completes after `reset()` is recorded under user B, once the next flags response turns the remote value on again (V13). A request that was running at `optOut()` is recorded after `optIn()`. `close()` does not mark the running requests (`posthog/src/main/java/com/posthog/PostHog.kt:800-844`), so a request that runs across `close()` and a `setup()` with another project is recorded in that project. Follow-up: read at the start a counter that `reset()`, `optOut()` and `close()` raise, and drop the record when it changed. A fix of V13 without this one makes the case more frequent | Delivery and session |
 | V23 | ios, android | Record the URL with its user name and password (`Interceptor:44-63`, the ios manual wrappers at `URLSessionExtension.swift:257`, `OkHttp:70`) | Recorded URL |
 | V24 | react-native, on ios | The JavaScript layer owns the session, so the native `reset()` starts no new one (`PostHog/PostHogSessionManager.swift:78-81`, `:179-180`). The native SDK gets the new id at the next session read in JavaScript (`packages/react-native/src/posthog-rn.ts:3362-3376` at posthog-js `a2666eb79`), normally with the next event. `reset()` also stops replay until the next flags response (`PostHog/PostHogRemoteConfig.swift:1434-1458`). A request that was running at `reset()` and completes after that response but before that read is recorded in the old session, never in the new one. Found by reading the code, not by a test. Follow-up: send the new session id to the native SDK in `reset()` | Delivery and session |
 
@@ -201,8 +203,8 @@ Allowed by the spec, listed so nobody reports them as bugs:
   follows ios here, because a mobile app can call another host with the same path.
 - ios uses the session at the request start, android the one at completion. On ios a request that
   spans a session change is dropped, because the record's session is no longer the current one
-  (`PostHogReplayIntegration.swift:994-1000`, `:2523-2525`). Both are allowed, except after `reset()` or
-  `optOut()` (V22).
+  (`PostHogReplayIntegration.swift:994-1000`, `:2523-2525`). Both are allowed, except after `reset()`,
+  `optOut()` or `close()` (V22).
 
 ## Pending Flutter implementation
 

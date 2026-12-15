@@ -507,6 +507,8 @@ A failed exchange reaches the exchange callback and the logs in every case.
 
 The SDK SHALL report each failed exchange as an error with a code, a terminal flag, a message, the HTTP status when there was a response, and details.
 
+An exchange that the SDK cancels because the client is shutting down, such as when a shutdown deadline passes while the exchange is in flight, is not a failed exchange. The SDK SHALL NOT report it as an exchange error, log it, pass it to the exchange callback, or set a retry time for it. An exchange that runs out of the SDK's own exchange timeout is a failed exchange, as "One exchange at a time" requires.
+
 The code SHALL be the `error_code` field of the error body when present, and otherwise its OAuth `error` field. PostHog sends `error_code` values such as `workload_no_matching_policy`, `workload_policy_request_pending`, `workload_issuer_not_allowed`, `workload_audience_mismatch` and `workload_token_invalid`. The SDK SHALL NOT map or rename a server code, and SHALL accept codes it does not know. The SDK SHALL use its own codes only when there is no server code:
 
 | Code | When |
@@ -601,7 +603,7 @@ The SDK SHALL log a terminal failure and a `subject_token_unavailable` failure a
 
 ### Requirement: Exchange callback
 
-When `onExchange` is set, the SDK SHALL call it after each exchange attempt with one of:
+When `onExchange` is set, the SDK SHALL call it after each exchange attempt, except one it cancels because the client is shutting down (see "Exchange errors"), with one of:
 
 - an exchanged result, with the new token's expiry
 - a failed result, with the error (see "Exchange errors") and the retry time (see "Exchange retry timing")

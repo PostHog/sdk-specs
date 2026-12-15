@@ -296,10 +296,11 @@ the local option (`packages/react-native/src/posthog-rn.ts:4777-4793`). If the c
 capture stays off until a later start, even when the new remote config turns it on.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: when a gate is closed at completion, the
-interceptor returns before it removes the stored sample (`URLSessionInterceptor.swift:78-80`). If the
-plugin was not stopped, as when the app turned the local option off, the sample stays. After the gates
-open again, the next request that starts or completes makes the SDK record the old one, without `duration`
-(`:150-162`).
+interceptor returns before it removes the stored sample (`URLSessionInterceptor.swift:78-80`). If the plugin
+was not stopped, as when the app turned the local option off, the sample stays. After the gates open again,
+the next request that starts or completes makes the SDK record the old one, without `duration` (`:150-162`).
+This late path checks the gates when it records (`:140-143`), not when the request ended. So a request that
+ended while a gate was closed is recorded after the gate opens, also when the hook does not see its end.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the plugin's gate does not read the remote value.
 The SDK applies that value when it starts or stops the plugin. A remote config load looks only at the

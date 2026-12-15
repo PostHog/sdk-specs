@@ -68,6 +68,8 @@ All of these were decided on 2026-12-15.
    included, so it must filter or it records its own traffic without end. posthog-js always filters for
    the same reason. So the rule is a SHALL NOT for uploads that go through the hook. A hook that the app
    installs on its own client does not see SDK uploads, unless the app gives that client to the SDK (V16).
+   The host test compares scheme, host name and port, as posthog-ios does, so a local app server on another
+   port of `localhost` is not the PostHog host.
 8. **Start or end are both allowed for the event timestamp and the session.** The two native SDKs differ,
    and the item's own `timestamp` is always the start, so the player can place the request. For the session,
    this covers a change that does not come from `reset()`, `optOut()` or `close()` (decision 18). When the

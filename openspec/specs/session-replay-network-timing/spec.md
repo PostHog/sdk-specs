@@ -914,9 +914,11 @@ the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-
 ### Requirement: Own ingestion requests
 
 A filter for the SDK's own PostHog ingestion requests SHALL match the configured PostHog host and the
-ingestion paths together. The ingestion paths are the snapshot endpoint, `/batch`, `/e/` and `/i/`, after
-any path prefix of the configured host. The SDK SHALL still record a request to another host with the same
-path, and a request to any other path on the PostHog host.
+ingestion paths together. A request is on the PostHog host when its scheme, host name and port are equal to
+those of the configured host. The comparison ignores the letter case of the host name. A missing port means
+the default port of the scheme. The ingestion paths are the snapshot endpoint, `/batch`, `/e/` and `/i/`,
+after any path prefix of the configured host. The SDK SHALL still record a request to another host with the
+same path, and a request to any other path on the PostHog host.
 
 A request matches a listed path when its own path, after the host's path prefix, equals the listed path or
 continues it at a `/`. So `/i/v1/analytics/events` matches `/i/`, and `/batches` does not match `/batch`. A
@@ -934,11 +936,13 @@ through the hook, and the SDK needs the filter.
 
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:96-111` matches the API host and
-the snapshot endpoint, `/batch`, `/e/` and `/i/`; `:134-171` removes the host's path prefix and compares the
-paths; `:187-195` applies it to each request). posthog-js `origin/main` `a2666eb79` has a filter for the
-same reason, and it is always on (`packages/browser-common/src/replay/network-config.ts:160-184`). Its paths
-are `/s/`, `/e/`, `/i/` and `/api/conversations/v1/widget/`, which carries a signed identity, and it has no
-`/batch` (`:159-160`). It matches these paths without the host, so it is not the reference for the host
+the snapshot endpoint, `/batch`, `/e/` and `/i/`; `:113-132` compares the scheme, the host name and the
+port; `:134-171` removes the host's path prefix and compares the paths; `:187-195` applies it to each
+request). posthog-js `origin/main` `a2666eb79` has a filter for the same reason, and it is always on
+(`packages/browser-common/src/replay/network-config.ts:160-184`). Its paths are `/s/`, `/e/`, `/i/` and
+`/api/conversations/v1/widget/`, which carries a signed identity, and it has no `/batch` (`:159-160`). No
+mobile SDK calls the conversations endpoint, so it is not in the list. A mobile SDK that adds it must add
+the path here first. posthog-js matches its paths without the host, so it is not the reference for the host
 check. Only when the app sets `rewriteRequestPath`, it also matches the rewritten endpoints, by protocol,
 host and path (`packages/browser/src/utils/request-router.ts:142-151`, called at
 `network-config.ts:168-170`). posthog-android `origin/main` `3954b17f7` has no filter: the app adds the
@@ -994,6 +998,11 @@ nothing filters them. posthog-android needs a follow-up.
 #### Scenario: An app request with the same path is recorded
 - **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `https://us.i.posthog.com`
 - **WHEN** the app sends a request to `https://api.example.com/batch`
+- **THEN** the SDK records it
+
+#### Scenario: An app request to another port is recorded
+- **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `http://localhost:8000`
+- **WHEN** the app sends a request to `http://localhost:3000/batch`
 - **THEN** the SDK records it
 
 #### Scenario: An app request outside the path prefix of the host is recorded

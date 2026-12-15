@@ -779,13 +779,15 @@ through the hook, and the SDK needs the filter.
 
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:96-111` matches the API host and
-the snapshot endpoint, `/batch`, `/e/` and `/i/`; `:134-171` removes the host's path prefix and compares
-the paths; `:187-195` applies it to each request). posthog-js `origin/main` `a2666eb79` has a filter for
-the same reason, and it is always on (`packages/browser-common/src/replay/network-config.ts:160-184`). Its
-paths are `/s/`, `/e/`, `/i/` and `/api/conversations/v1/widget/`, which carries a signed identity, and it
-has no `/batch` (`:159-160`). It matches the path without the host, so it is not the reference for the
-host check. posthog-android `origin/main` `3954b17f7` has no filter: the app adds the interceptor to its
-own client (`docs/getting-started.md:53-67`).
+the snapshot endpoint, `/batch`, `/e/` and `/i/`; `:134-171` removes the host's path prefix and compares the
+paths; `:187-195` applies it to each request). posthog-js `origin/main` `a2666eb79` has a filter for the
+same reason, and it is always on (`packages/browser-common/src/replay/network-config.ts:160-184`). Its paths
+are `/s/`, `/e/`, `/i/` and `/api/conversations/v1/widget/`, which carries a signed identity, and it has no
+`/batch` (`:159-160`). It matches these paths without the host, so it is not the reference for the host
+check. Only when the app sets `rewriteRequestPath`, it also matches the rewritten endpoints, by protocol,
+host and path (`packages/browser/src/utils/request-router.ts:142-151`, called at
+`network-config.ts:168-170`). posthog-android `origin/main` `3954b17f7` has no filter: the app adds the
+interceptor to its own client (`docs/getting-started.md:53-67`).
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:147-237`. posthog-js
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:204-213`.

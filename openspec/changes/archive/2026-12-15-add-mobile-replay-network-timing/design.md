@@ -202,7 +202,9 @@ Allowed by the spec, listed so nobody reports them as bugs:
 - posthog-js checks the remote value for truth, not for a boolean
   (`lazy-loaded-session-recorder.ts:171-176`, `:782-783` at `a2666eb79`), so `network_timing: "false"`
   counts as on there. Browser SDKs are out of scope. The spec keeps the strict rule for mobile.
-- posthog-js matches its own uploads by path, without the host (`network-config.ts:172-182`). The spec
+- posthog-js matches its listed upload paths without the host (`network-config.ts:172-182`). Only when the
+  app sets `rewriteRequestPath`, it also matches the rewritten endpoints, by protocol, host and path
+  (`packages/browser/src/utils/request-router.ts:142-151`, called at `network-config.ts:168-170`). The spec
   follows ios here, because a mobile app can call another host with the same path. When the host has a path
   prefix and the request path does not start with it, posthog-js compares the whole path (`:175-182`), as
   ios does (V25).

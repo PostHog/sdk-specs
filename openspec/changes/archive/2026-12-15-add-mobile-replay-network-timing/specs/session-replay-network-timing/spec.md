@@ -316,9 +316,12 @@ a remote value). For the cached value, posthog-android
 no `capturePerformance`, `:1750-1787` in the same file, and for one that carries it, `:1955-1986`. For
 `reset()`, posthog-ios `PostHogTests/PostHogRemoteConfigTest.swift:1148-1164`.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: it records before the first remote config loads
-(`PostHogOkHttpInterceptor.kt:33-39`, `PostHogRemoteConfig.kt:177-178`, pinned by
-`PostHogRemoteConfigTest.kt:1729-1745`), it reads `capturePerformance: true` as off
+Known divergence, posthog-android `origin/main` `3954b17f7`: when a replay config is cached and no
+`capturePerformance` value is, it records before a remote config loads (`PostHogOkHttpInterceptor.kt:33-39`,
+`PostHogRemoteConfig.kt:177-178`). Without a cached replay config, replay is not active before a config
+loads (`PostHogRemoteConfig.kt:145`, `:1270-1292`,
+`posthog/src/main/java/com/posthog/PostHog.kt:3477-3482`). The test `PostHogRemoteConfigTest.kt:1729-1745`
+covers only the default value. posthog-android also reads `capturePerformance: true` as off
 (`PostHogRemoteConfig.kt:771-774`), and it keeps the previous value when the remote config holds `null` or
 another type there (`:785-787`). A missing key is off, as this requirement asks, because the field defaults
 to `false` (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfigResponse.kt:18`). It does not
@@ -410,8 +413,9 @@ boolean (`lazy-loaded-session-recorder.ts:171-176`, `:782-783`). So a value of a
 - **WHEN** a request starts and completes before a newer remote config arrives
 - **THEN** the SDK does not record that request
 
-#### Scenario: No remote config is loaded
-- **GIVEN** a first launch with no cached remote config
+#### Scenario: No network timing value is loaded
+- **GIVEN** a cached session replay config and no cached `capturePerformance` value
+- **AND** the local option is on and session replay is active
 - **WHEN** a request completes before the remote config arrives
 - **THEN** the SDK does not record that request
 - **AND** the SDK does not record it later, when the config arrives with network timing on

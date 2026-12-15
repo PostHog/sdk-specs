@@ -88,6 +88,9 @@ All of these were decided on 2026-12-15.
     slow connection is a main reason to look at the timing. OkHttp's `sentRequestAtMillis` is later, so
     posthog-android needs a change (V14). An OkHttp interceptor runs after the wait in OkHttp's own queue,
     so the spec does not require that wait.
+16. **`reset()` keeps the remote value.** `capturePerformance` is project config, like the replay masking in
+    `session-replay-privacy`. posthog-ios and posthog-js keep it. posthog-android turns it off until the next
+    flags response (V13).
 
 ## Requirement, reference and test map
 
@@ -103,7 +106,7 @@ Path shorthands:
 | --- | --- | --- | --- |
 | Network timing wire format | `PostHog/Replay/NetworkSample.swift:28-46`, `NetPlugin:197-207`, `PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` | `OkHttp:88-102`, `ReplayIntegration:1225-1234` | ios `NetworkSampleTest.swift:29-52`, `:74-91`; android plugin name only, `PostHogOkHttpInterceptorTest.kt:185-214` |
 | Capture gates | `NetPlugin:182-185`, `Interceptor:39-42`, `:78-80`, `:140-143` | `OkHttp:62-69` | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" |
-| Remote network timing value | `NetPlugin:76-94` | diverges, `RemoteConfig:766-789` | ios `PostHogSessionReplayPluginTest.swift:60-145`; js `lazy-sessionrecording.test.ts:822-854` |
+| Remote network timing value | `NetPlugin:76-94` | diverges, `RemoteConfig:766-789` | ios `PostHogSessionReplayPluginTest.swift:60-145`, `PostHogRemoteConfigTest.swift:1148-1164` (`reset()`); js `lazy-sessionrecording.test.ts:822-854` |
 | Request start and duration | `Interceptor:52-63`, `:117-120` | start diverges, `OkHttp:73-74`, `:93-94` | **None** |
 | Requests without a response | `Interceptor:77-98`, `:109-113` | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
 | Transfer size | `Interceptor:122-126` | `OkHttp:75-86` | **None** |
@@ -140,7 +143,7 @@ Needs a follow-up in the SDK:
 | V8 | ios, android | Adds an unknown length as -1 and sends the sum. Both: a 100-byte request body with a response of unknown length gives 99 (`Interceptor:122-126`, `OkHttp:75-86`; the ios manual wrappers at `URLSessionExtension.swift:263-266`). android: a request body of unknown length with a 2,048-byte response gives 2047. ios: a failed request with a 100-byte body gives 100, and a body sent as a stream or through an upload task counts as 0, because only `httpBody` is read | Transfer size |
 | V10 | ios | The manual wrappers that take a URL or resume data do not pass on the request (`URLSessionExtension.swift:72-74`, `:208-214`, `:225-231`), so `name` comes from the response (`:257`). After a redirect it is the final URL, which can be a signed URL with a credential in its query string. When the request fails, `name` is empty | Recorded URL |
 | V12 | react-native | Combines its local option with the cached remote value once, when replay starts, and passes the result to the native SDK as the local option (`packages/react-native/src/posthog-rn.ts:4777-4793` at posthog-js `a2666eb79`). If the cached value was off, capture stays off until a later start, even when the new remote config turns it on | Capture gates |
-| V13 | android | `reset()` turns the value off in memory until the next flags response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`) | Remote network timing value |
+| V13 | android | `reset()` turns the value off in memory (`RemoteConfig:2068`) until the next flags response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`). It records nothing in between | Remote network timing value |
 | V14 | android | Takes the start from OkHttp's `sentRequestAtMillis` (`OkHttp:73`). OkHttp sets it in its last interceptor, after the connection setup (`CallServerInterceptor.kt:35`, `RealCall.kt:176-186` at OkHttp 4.12.1). The start is late, and the duration is too short by the setup time | Request start and duration |
 | V15 | ios | When requests overlap, `finishAll()` can record a completed task before its completion handler runs (`Interceptor:69`, `:96`, `:150-162`). The handler then finds no stored sample (`:90-92`), so the item has no `duration` although the end is visible. Follow-up: `finishAll()` skips a task that has a wrapped completion handler | Request start and duration |
 | V16 | android | Has no filter for its own uploads. Its interceptor sits on a client that the app owns, so it normally does not see them. But an app can set the internal option `PostHogConfig.httpClient` (`@PostHogInternal`, `posthog/src/main/java/com/posthog/PostHogConfig.kt:406-407`) to a client with the interceptor. The SDK then uploads through the hook (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:86-87`), and it records its own uploads | Own ingestion requests |

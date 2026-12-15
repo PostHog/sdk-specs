@@ -19,7 +19,7 @@ on Android. Flutter inherits the remote config difference, because each platform
   each request, at least at completion.
 - **New requirement: Remote network timing value.** A boolean is used as is, an object uses
   `network_timing`, and a missing value or a config that is not loaded means off. A cached value, on or
-  off, applies after a relaunch.
+  off, applies after a relaunch, and `reset()` keeps it.
 - **New requirement: Request start and duration.** The start is when the app hands the request to the HTTP
   client, or when the hook first sees it, before the connection setup. The end is the complete response
   where the SDK's hook reports it, otherwise the response headers. A cache hit has its own times.
@@ -33,6 +33,9 @@ on Android. Flutter inherits the remote config difference, because each platform
   SHALL NOT record them.
 - **New requirement: Delivery and session.** One request per event or a batch are both fine. The
   session is the one at the request start or at its completion.
+- **Hand edit at archive** (no requirement changes there): `openspec/specs/reset/spec.md` (two places) and
+  `openspec/specs/remote-config/spec.md` (three places). Where they say that `reset()` clears the remote
+  config, they now name network timing as an exception, next to replay masking.
 
 Out of scope: request and response headers and bodies, masking callbacks, tracing headers, which HTTP
 clients each SDK supports, browser network capture, and an API that the app calls by hand with its own
@@ -47,7 +50,10 @@ values (`RecordNetworkRequest` in posthog-unity).
 
 ### Modified Capabilities
 
-_None._
+No requirement changes, so there is no delta for these. Both got hand edits at archive:
+
+- `reset`: the cleared caches in Behavior and in "State cleared by reset" leave out network timing.
+- `remote-config`: the same exception in Behavior, in "Lifecycle behavior" and in Interactions.
 
 ## Impact
 

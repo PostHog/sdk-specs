@@ -15,5 +15,6 @@
 - [x] 3.2 Add the sections that a delta cannot carry: Purpose, Applicability (`client`, mobile SDKs), Public signature, Behavior, State and lifecycle
 - [x] 3.3 Add the capability row to the table in `README.md`
 - [x] 3.4 Point the `capturePerformance` row in `openspec/specs/remote-config/spec.md` at the new capability
-- [x] 3.5 Archive the change under `openspec/changes/archive/YYYY-MM-DD-add-mobile-replay-network-timing/`
-- [x] 3.6 Run `openspec validate --specs --strict --no-interactive` again
+- [x] 3.5 Name network timing next to replay masking as an exception to what `reset()` clears: two places in `openspec/specs/reset/spec.md` and three in `openspec/specs/remote-config/spec.md`
+- [x] 3.6 Archive the change under `openspec/changes/archive/YYYY-MM-DD-add-mobile-replay-network-timing/`
+- [x] 3.7 Run `openspec validate --specs --strict --no-interactive` again

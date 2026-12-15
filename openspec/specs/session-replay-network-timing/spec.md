@@ -90,7 +90,8 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
 
 - On a first launch, nothing is recorded until a remote config turns the value on. On later launches the
   cached config applies at once.
-- A newer remote config can turn capture on or off while replay records.
+- A newer remote config can turn capture on or off while replay records. `reset()` does not change the
+  remote value.
 - When session replay stops, capture stops with it.
 - When the session changes while a request runs, "Delivery and session" decides where the item goes.
 
@@ -117,6 +118,7 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
 - **session-replay-privacy** — owns the rules for browser URLs, headers and bodies. This spec owns the
   recorded URL of a mobile network item (see "Recorded URL").
 - **session-manager** — supplies the session id.
+- **reset** — keeps the remote value, because it is project-scoped config.
 - **tracing-headers** — can use the same HTTP hook, but it is a separate capability with its own option.
 
 ## Requirements
@@ -326,21 +328,27 @@ an off value too: the SDK keeps it off after a relaunch.
 Only a remote config changes the value. A feature flags response that does not carry
 `capturePerformance` SHALL NOT change it.
 
+`capturePerformance` is project-scoped config, not user-scoped state. `reset()` SHALL NOT clear the cached
+value or turn it off. Requests after `reset()` use the same value until a newer remote config changes it.
+
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:76-94` reads the value;
-`PostHog/Replay/PostHogReplayIntegration.swift:424-441` applies the cached config when recording
-starts). posthog-js `origin/main` `a2666eb79`
+`PostHog/Replay/PostHogReplayIntegration.swift:424-441` applies the cached config when recording starts;
+`PostHog/PostHogRemoteConfig.swift:1468-1471` and `PostHog/PostHogStorage.swift:536` keep it across
+`reset()`). posthog-js `origin/main` `a2666eb79`
 (`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:171-176` reads a boolean
-and an object with a boolean `network_timing` the same way, and an unset value is off at `:765-788`).
-posthog-android `origin/main` `3954b17f7` restores the cached value at
+and an object with a boolean `network_timing` the same way, and an unset value is off at `:765-788`;
+`packages/browser/src/posthog-core.ts:4103-4109` and `:4141-4143` keep the replay config, which holds the
+value, across `reset()`). posthog-android `origin/main` `3954b17f7` restores the cached value at
 `posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:791-802`.
 
-Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:60-145` (no config,
-missing key, `true`, `false`, object, empty object, object without the key). posthog-js
-`packages/browser/src/__tests__/extensions/replay/lazy-sessionrecording.test.ts:822-854` (the rows
-with only a remote value). For the cached value, posthog-android
+Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:60-145` (no config, missing
+key, `true`, `false`, object, empty object, object without the key). posthog-js
+`packages/browser/src/__tests__/extensions/replay/lazy-sessionrecording.test.ts:822-854` (the rows with
+only a remote value). For the cached value, posthog-android
 `posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:1509-1524`. For a flags response
-with no `capturePerformance`, `:1750-1787` in the same file.
+with no `capturePerformance`, `:1750-1787` in the same file. For `reset()`, posthog-ios
+`PostHogTests/PostHogRemoteConfigTest.swift:1148-1164`.
 
 Known divergence, posthog-android `origin/main` `3954b17f7`: it records before the first remote config
 loads (`PostHogOkHttpInterceptor.kt:33-39`, `PostHogRemoteConfig.kt:177-178`, pinned by
@@ -349,8 +357,9 @@ loads (`PostHogOkHttpInterceptor.kt:33-39`, `PostHogRemoteConfig.kt:177-178`, pi
 or has another type there (`:785-787`). It does not keep the off value `false` for the next launch:
 `false` removes the cached value (`:761-764`), a launch restores only a cached object (`:791-800`), and
 the default is on. So when the config holds `false`, it records at every launch until the config arrives.
-After `reset()` the value is off until the next flags response restores it from the cache
-(`PostHogRemoteConfigTest.kt:1767-1783`). posthog-android needs a follow-up to match this requirement.
+`reset()` turns the value off (`:2068`) until the next flags response restores it from the cache
+(`PostHogRemoteConfigTest.kt:1767-1783`), so it records nothing in between. posthog-android needs a
+follow-up to match this requirement.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: it reads both values with `as? Bool`
 (`PostHogSessionReplayNetworkPlugin.swift:83`, `:87-88`). In Swift that cast also accepts the JSON number
@@ -398,6 +407,12 @@ boolean (`lazy-loaded-session-recorder.ts:171-176`, `:782-783`). So a value of a
 - **GIVEN** the remote config has network timing on, and the SDK records requests
 - **WHEN** a feature flags response without a `capturePerformance` key arrives
 - **THEN** the SDK still records requests
+
+#### Scenario: The value survives reset
+- **GIVEN** the remote config has network timing on, the local option is on and session replay is active
+- **WHEN** the app calls `reset()`
+- **AND** a request starts and completes before a newer remote config arrives, while session replay is active
+- **THEN** the SDK records that request
 
 #### Scenario: A cached on value applies at launch
 - **GIVEN** the last remote config held `"capturePerformance": true`

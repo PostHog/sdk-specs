@@ -32,7 +32,7 @@ In an SDK that offers workload identity, workload identity SHALL count as privil
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
 - **AND** local feature flag definitions include flag "beta-ui"
-- **AND** the mock token endpoint will refuse every exchange with error code "workload_no_matching_policy"
+- **AND** the mock token endpoint will refuse every exchange with status 400 and error code "workload_no_matching_policy"
 - **WHEN** the SDK clock advances by "2 hours"
 - **AND** the flag definition loader refreshes
 - **THEN** local feature flag definitions should still include flag "beta-ui"
@@ -218,7 +218,7 @@ Provider errors, rejected asynchronous results, malformed cache data, and provid
 
 A server SDK MAY expose a manual local-evaluation definition refresh whose completion the caller can observe: an awaited call, a returned promise or future, or a returned error. An SDK that exposes one SHALL complete it only once the refresh has finished and the definitions local evaluation reads are the ones that refresh produced. Scheduling the fetch and returning SHALL NOT count as completion. An SDK MAY keep a separate schedule-and-return refresh surface alongside it, provided the two are distinct named surfaces.
 
-A refresh surface that can report an outcome SHALL report the failure that kept the fetched definitions from being published (an unsuccessful status, a quota-limited definitions response, or a body the SDK cannot decode), and SHALL NOT report success for it. With workload identity, a refresh that sent no definitions request because it had no valid workload token and could not get one SHALL report that failure too. A refresh whose definitions request succeeded with a cached workload token SHALL report success even when a token exchange failed during it (see "A failed exchange never stops flag evaluation" in `workload-identity`). A failed refresh SHALL preserve the loaded definitions, except where this capability's existing quota or auth policy clears them. Reporting a failure SHALL NOT by itself stop the background poll loop or change its schedule.
+A refresh surface that can report an outcome SHALL report the failure that kept the fetched definitions from being published (an unsuccessful status, a quota-limited definitions response, or a body the SDK cannot decode), and SHALL NOT report success for it. With workload identity, the refresh SHALL report its outcome as "A failed exchange never stops flag evaluation" in `workload-identity` requires. A failed refresh SHALL preserve the loaded definitions, except where this capability's existing quota or auth policy clears them. Reporting a failure SHALL NOT by itself stop the background poll loop or change its schedule.
 
 A refresh that accepts a caller deadline or cancellation SHALL return control when that deadline ends or the caller cancels, and SHALL report that outcome rather than success.
 

@@ -53,7 +53,7 @@ Feature: Workload identity
       And the token exchange request form field "resource" should equal "https://eu.posthog.com/api/projects/12345"
       And the flag definitions request should go to the host "https://eu.i.posthog.com"
 
-    Scenario: The app host setting serves as the exchange host
+    Scenario: The app host setting serves as the exchange host, where supported
       Given the SDK is initialized with token "test-token", host "https://proxy.example.com", app host "https://posthog.example.com", and workload identity for project "12345" with a caller-supplied token source and no exchange host
       When the flag definition loader refreshes
       Then the token source should have been called with audience "https://posthog.example.com"
@@ -66,10 +66,15 @@ Feature: Workload identity
       And the configuration error message should not contain "user:pass"
       And the mock server should receive no requests
 
-    Scenario: An app host with credentials is rejected before PostHog Cloud mapping
+    Scenario: An app host with credentials is rejected before PostHog Cloud mapping, where supported
       When the SDK is initialized with token "test-token", app host "https://user:pass@us.posthog.com", and workload identity for project "12345" with a file token source and no exchange host
       Then the SDK should report a configuration error naming the app host
       And the configuration error message should not contain "user:pass"
+      And the mock server should receive no requests
+
+    Scenario: An http exchange host without the opt-in is rejected
+      When the SDK is initialized with token "test-token", workload identity for project "12345" with a file token source, and exchange host "http://posthog.example.com"
+      Then the SDK should report a configuration error naming the exchange host
       And the mock server should receive no requests
 
   Rule: Token sources
@@ -329,7 +334,7 @@ Feature: Workload identity
     Scenario: An awaited manual refresh reports a failed exchange when no token is valid
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
       And the SDK exposes a manual definition refresh with an observable completion
-      And the mock token endpoint will refuse every exchange with error code "workload_no_matching_policy"
+      And the mock token endpoint will refuse every exchange with status 400 and error code "workload_no_matching_policy"
       When the manual definition refresh completes
       Then the refresh should report a failure
       And the SDK should report a workload identity error with code "workload_no_matching_policy" and terminal true
@@ -350,14 +355,14 @@ Feature: Workload identity
 
     Scenario: A policy refusal is terminal and carries the server's details
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
-      And the mock token endpoint will refuse the next exchange with error code "workload_policy_request_pending" and approval URL "https://us.posthog.com/approve/example"
+      And the mock token endpoint will refuse the next exchange with status 400 and error code "workload_policy_request_pending" and approval URL "https://us.posthog.com/approve/example"
       When the flag definition loader refreshes
       Then the SDK should report a workload identity error with code "workload_policy_request_pending" and terminal true
       And the error details should include "https://us.posthog.com/approve/example"
 
     Scenario: A wrong audience names the expected audience
       Given the SDK is initialized with token "test-token", host "https://us.i.posthog.com", and workload identity for project "12345" with a file token source
-      And the mock token endpoint will refuse the next exchange with error code "workload_audience_mismatch" and a description naming audience "https://us.posthog.com"
+      And the mock token endpoint will refuse the next exchange with status 400 and error code "workload_audience_mismatch" and a description naming audience "https://us.posthog.com"
       When the flag definition loader refreshes
       Then the SDK should report a workload identity error with code "workload_audience_mismatch" and terminal true
       And the error message should contain "https://us.posthog.com"
@@ -375,7 +380,7 @@ Feature: Workload identity
 
     Scenario: A terminal error retries every 5 minutes and logs once
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
-      And the mock token endpoint will refuse every exchange with error code "workload_no_matching_policy"
+      And the mock token endpoint will refuse every exchange with status 400 and error code "workload_no_matching_policy"
       And the flag definition loader has refreshed once
       When the SDK clock advances by "4 minutes"
       And the flag definition loader refreshes
@@ -415,7 +420,7 @@ Feature: Workload identity
 
     Scenario: The callback reports success and failure
       Given the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source and an exchange callback
-      And the mock token endpoint will refuse the next exchange with error code "workload_no_matching_policy"
+      And the mock token endpoint will refuse the next exchange with status 400 and error code "workload_no_matching_policy"
       And the flag definition loader has refreshed once
       And the mock token endpoint will issue workload token "workload-token-1" expiring in 3600 seconds
       When the SDK clock advances by "5 minutes"

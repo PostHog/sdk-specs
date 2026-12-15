@@ -65,7 +65,8 @@ All of these were decided on 2026-12-15.
    the same reason. So the rule is a SHALL NOT for uploads that go through the hook. A hook that the app
    installs on its own client does not see SDK uploads, unless the app gives that client to the SDK (V16).
 8. **Start or end are both allowed for the event timestamp and the session.** The two native SDKs
-   differ, and the item's own `timestamp` is always the start, so the player can place the request.
+   differ, and the item's own `timestamp` is always the start, so the player can place the request. For the
+   session, this covers a change that does not come from `reset()` or `optOut()` (decision 18).
 9. **One request per event or a batch are both allowed.** Both native SDKs put one request in an event,
    and send it with the touches that are waiting.
 10. **The ios manual wrappers stay outside the gates.** `postHogData`, `postHogUpload` and
@@ -75,8 +76,8 @@ All of these were decided on 2026-12-15.
     a task without a completion handler (V11). An SDK whose hook sees the error, such as an OkHttp
     interceptor, does not get this exception.
 12. **The extra android differences stay divergences.** Redirect times (V5), cache-hit times (V6), the size
-    after a rejected cached copy (second part of V7) and `reset()` (V13) are for a later posthog-android
-    follow-up. The spec keeps the rule and is not loosened for them.
+    after a rejected cached copy (second part of V7) and the remote value after `reset()` (V13) are for a
+    later posthog-android follow-up. The spec keeps the rule and is not loosened for them.
 13. **A pause in the background is optional.** posthog-ios has one and posthog-android does not.
 14. **A manual call with the app's own values is out of scope.** posthog-unity has no hook and no wrapper.
     The app calls `RecordNetworkRequest` after each request and passes the URL, the status, the duration
@@ -100,6 +101,13 @@ All of these were decided on 2026-12-15.
     of the other gates at the start stays optional. posthog-ios meets the rule in its `URLSession` hook,
     because the hook is not installed while the user is opted out. posthog-android does not meet it
     (V20), and the posthog-ios manual wrappers miss one case (V21).
+18. **A request that is running at `reset()` or `optOut()` is not recorded, in any session.** After
+    `reset()` the next session can belong to another user, and that user's recording must not show the
+    requests of the first one. After `optOut()` the consent is gone. The old session does not get the
+    request either, because the call ended that recording. This is decided for this spec, not taken from
+    posthog-js, and the difference in decision 17 applies here too. posthog-ios meets the rule in its
+    `URLSession` hook. Its manual wrappers meet it for `reset()`, but miss one case for `optOut()`
+    (V21). posthog-android does not meet it (V22).
 
 ## Requirement, reference and test map
 
@@ -122,7 +130,7 @@ Path shorthands:
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
 | Recorded URL: credentials | not done | not done | **None**, decided here |
 | Own ingestion requests | `NetPlugin:96-111`, `:187-195` | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
-| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000` | `ReplayIntegration:1101-1140` | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change |
+| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114`, `optOut()` `:3907` | `ReplayIntegration:1101-1140`; `reset()` and `optOut()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()` or `optOut()` |
 
 ## Duration end for each SDK
 
@@ -160,7 +168,8 @@ Needs a follow-up in the SDK:
 | V18 | ios | A remote config load does not stop an installed plugin whose type the local options no longer allow (`PostHogReplayIntegration.swift:2577-2592`, `PostHogSessionReplayConfig.swift:161-163`), and the plugin's gate does not read the remote value (`NetPlugin:182-185`). Local option off, then remote value off, then local option on: the SDK records while the remote value is off, until the next config load or until recording restarts | Capture gates |
 | V19 | ios | Reads `capturePerformance` and `network_timing` with `as? Bool` (`NetPlugin:83`, `:87-88`), which also accepts the JSON number `1`. So `1` counts as on. The server sends booleans, so no project sees this yet | Remote network timing value |
 | V20 | android | Checks the gates only after the response (`OkHttp:62-69`) and does not read the opt-out state before the request (`OkHttp:41-49`). A request that starts while the user is opted out is recorded when `optIn()` starts replay before it completes. Follow-up: read the opt-out state before `chain.proceed` | Capture gates |
-| V21 | ios | The manual wrappers do not read the opt-out state (`URLSessionExtension.swift:21-50`, `:247-251`). Normally the record is dropped, because `optIn()` starts a new session (`PostHogSDK.swift:3840-3842`). When the app did not want replay at the opt-out, the session stays the same. If the app then calls `startSessionRecording()` before the request completes (`:4078-4080`), the wrapper records it. Follow-up: read the opt-out state when the wrapper starts | Capture gates |
+| V21 | ios | The manual wrappers do not read the opt-out state (`URLSessionExtension.swift:21-50`, `:247-251`). Normally the record is dropped, because `optIn()` starts a new session (`PostHogSDK.swift:3840-3842`). When the app did not want replay at the opt-out, the session stays the same. If the app then calls `startSessionRecording()` before the request completes (`:4078-4080`), the wrapper records it. The same holds for a request that was running at `optOut()`. Follow-up: read the opt-out state when the wrapper starts, and drop the record when `optOut()` was called since | Capture gates, Delivery and session |
+| V22 | android | Reads the session when it buffers the record (`ReplayIntegration:1126-1140`), and the event gets the distinct id that is current then (`:1225-1234`). The fallback path does the same (`posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:20-33`). A request of user A that completes after `reset()` is recorded under user B, once the next flags response turns the remote value on again (V13). A request that was running at `optOut()` is recorded after `optIn()`. Follow-up: read at the start a counter that `reset()` and `optOut()` raise, and drop the record when it changed. A fix of V13 without this one makes the case more frequent | Delivery and session |
 
 V9 and V11 are accepted, so they are in the next list.
 
@@ -188,7 +197,8 @@ Allowed by the spec, listed so nobody reports them as bugs:
   follows ios here, because a mobile app can call another host with the same path.
 - ios uses the session at the request start, android the one at completion. On ios a request that
   spans a session change is dropped, because the record's session is no longer the current one
-  (`PostHogReplayIntegration.swift:994-1000`, `:2523-2525`).
+  (`PostHogReplayIntegration.swift:994-1000`, `:2523-2525`). Both are allowed, except after `reset()` or
+  `optOut()` (V22).
 
 ## Pending Flutter implementation
 
@@ -198,7 +208,8 @@ They are described here and are not a reference for any requirement. As read on 
 - One `$snapshot` for each request, through the native SDK. Session at completion.
 - Gates checked once, at completion. The remote value comes from the native SDK, so Flutter on Android
   inherits V1 to V3 and V13 until posthog-android changes. The hooks do not read the opt-out state at the
-  start, so they do not meet decision 17 yet.
+  start, and do not notice a `reset()` or an `optOut()` while a request runs. So they do not meet decisions
+  17 and 18 yet.
 - Failed requests recorded with no `responseStatus`. `transferSize` only when greater than 0.
 - User name and password removed from the URL.
 - Event timestamp: the end on Android, the start on iOS.

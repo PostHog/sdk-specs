@@ -33,7 +33,8 @@ on Android. Flutter inherits the remote config difference, because each platform
 - **New requirement: Own ingestion requests.** An SDK whose uploads go through the client that it hooks
   SHALL NOT record them.
 - **New requirement: Delivery and session.** One request per event or a batch are both fine. The
-  session is the one at the request start or at its completion.
+  session is the one at the request start or at its completion. A request that was running at `reset()` or
+  `optOut()` is not recorded.
 - **Hand edit at archive** (no requirement changes there): `openspec/specs/reset/spec.md` (two places) and
   `openspec/specs/remote-config/spec.md` (three places). Where they say that `reset()` clears the remote
   config, they now name network timing as an exception, next to replay masking.
@@ -67,12 +68,12 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
   is recorded late or not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, after a relaunch with `false`,
   boolean `true`, missing key, after `reset()`), requests that started while the user was opted out,
-  failed requests, `transferSize`, the request start (before the connection setup, after a redirect and on
-  a cache hit), and its own uploads when the app gives it a client with the interceptor (V1 to V8, V13,
-  V14, V16 and V20).
+  requests that were running at `reset()` or `optOut()`, failed requests, `transferSize`, the request
+  start (before the connection setup, after a redirect and on a cache hit), and its own uploads when the
+  app gives it a client with the interceptor (V1 to V8, V13, V14, V16, V20 and V22).
 - **posthog-flutter:** the pending stack matches, with two exceptions. On Android it inherits the remote
-  value rule from posthog-android. On both platforms its hooks do not read the opt-out state when a
-  request starts.
+  value rule from posthog-android. On both platforms its hooks do not notice an opt-out at the start of a
+  request, or a `reset()` or an `optOut()` while it runs.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. It reads the cached remote value once, at replay start (V12).
 - **posthog-js:** not affected. The browser shape stays as it is.

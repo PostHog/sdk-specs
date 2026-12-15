@@ -663,9 +663,11 @@ response, and `name` is empty.
 - **THEN** the item has `name: "https://api.example.com/items?page=2"`
 
 #### Scenario: A redirect is followed
-- **GIVEN** `https://api.example.com/old` answers with a 302 redirect to `https://api.example.com/new`, which answers with status 200
-- **WHEN** the app requests `https://api.example.com/old` and the HTTP client follows the redirect
-- **THEN** the SDK records one item with `name: "https://api.example.com/old"` and `responseStatus: 200`
+- **GIVEN** a hook that reports when the response body is complete
+- **AND** `https://api.example.com/old` answers with a 302 redirect to `https://api.example.com/new`, which answers with status 200
+- **WHEN** the app requests `https://api.example.com/old` at `T` and the HTTP client follows the redirect
+- **AND** the 302 takes 50 ms, and the final response is complete 70 ms after it
+- **THEN** the SDK records one item with `name: "https://api.example.com/old"`, `responseStatus: 200`, `timestamp: T` and `duration: 120`
 
 ### Requirement: Own ingestion requests
 

@@ -144,8 +144,9 @@ A field with no value SHALL be omitted, not sent as `null`.
 The rrweb event's own `timestamp` MAY be the request start or the request end. The item's
 `timestamp` is always the request start.
 
-This capability covers timing only. It SHALL NOT add request or response headers or bodies to the
-item. Another capability can add fields to an item that this capability already records.
+This capability covers timing only. It SHALL NOT add request or response headers or bodies to the item.
+Another capability can add fields to an item that this capability already records, change the item, or
+drop it.
 
 Reference: posthog-android `origin/main` `3954b17f7`
 (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:88-102` builds the item, the payload
@@ -551,10 +552,12 @@ comes only from `httpBody`, so a body that the app sends as a stream or through 
 
 ### Requirement: Recorded URL
 
-`name` SHALL be the URL of the request that the app sent, with its query string and fragment.
+By default, `name` SHALL be the URL of the request that the app sent, with its query string and fragment.
 
-The SDK SHOULD remove the user name and password (`user:password@`) from the URL before it records
-the item. The rest of the URL SHALL stay the same.
+The SDK SHOULD remove the user name and password (`user:password@`) from the URL before it records the
+item. By default the SDK SHALL keep the rest of the URL as the app sent it. An SDK MAY redact query values
+or a fragment that can hold credentials, and MAY let the app rewrite the URL or drop the item before it is
+queued (see `session-replay-privacy`).
 
 When the HTTP client follows redirects for the app, the SDK SHALL record one item for the app's
 request, with the original URL and the status of the final response.
@@ -575,6 +578,9 @@ posthog-unity, which is out of scope, removes it in its manual API, together wit
 fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-151` at `origin/main`
 `c6b7a6ab6`).
 
+posthog-js lets the app rewrite or drop an item with `maskCapturedNetworkRequestFn`
+(`packages/browser-common/src/replay/network-config.ts:312-368` at `origin/main` `a2666eb79`).
+
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers that take a URL or resume
 data do not pass on the request (`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:72-74`,
 `:208-214`, `:225-231`), so `name` comes from the response (`:257`). After a redirect it is the final URL,
@@ -584,6 +590,12 @@ response, and `name` is empty.
 #### Scenario: The query string is kept
 - **WHEN** the app sends a request to `https://api.example.com/items?page=2#top`
 - **THEN** the item has `name: "https://api.example.com/items?page=2#top"`
+
+#### Scenario: The app rewrites the URL
+- **GIVEN** an SDK that lets the app rewrite the URL, and an app that removes `token` from the query string
+- **WHEN** the app sends a request to `https://api.example.com/items?page=2&token=abc123`
+- **THEN** the queued item has `name: "https://api.example.com/items?page=2"`
+- **AND** no queued replay record holds `abc123`
 
 #### Scenario: The user name and password are removed
 - **GIVEN** an SDK that follows the SHOULD above

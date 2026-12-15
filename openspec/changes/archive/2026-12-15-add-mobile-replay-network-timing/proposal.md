@@ -25,8 +25,9 @@ on Android. Flutter inherits the remote config difference, because each platform
 - **New requirement: Requests without a response.** Recorded, with `responseStatus` omitted.
 - **New requirement: Transfer size.** The sum of the two body sizes. Omitted when either size is unknown,
   or when the sum is not greater than 0. Only a response body from the cache can be `0`.
-- **New requirement: Recorded URL.** The original URL with query and fragment, and the final status
-  after a redirect. The SDK SHOULD remove the user name and password.
+- **New requirement: Recorded URL.** The original URL with query and fragment by default, and the final
+  status after a redirect. The SDK SHOULD remove the user name and password. It can redact query values,
+  or let the app rewrite the URL or drop the item.
 - **New requirement: Own ingestion requests.** An SDK that hooks the client it uploads with SHOULD
   skip its own uploads.
 - **New requirement: Delivery and session.** One request per event or a batch are both fine. The

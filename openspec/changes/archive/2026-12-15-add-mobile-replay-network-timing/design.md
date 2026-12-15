@@ -210,9 +210,10 @@ requests, so they would not be sent.
 - **posthog-android needs a behavior change.** A project with network timing on loses the requests of
   the first launch before the config arrives. That is the accepted cost of decision 2.
 - **Durations are not comparable across SDKs.** Decision 3 accepts this and asks for documentation.
-- **The query string is recorded as is.** It can hold tokens. This matches posthog-ios, posthog-android
-  and posthog-js. Only the manual API of posthog-unity removes it. Masking belongs to the headers and
-  bodies work.
+- **The query string is recorded by default.** It can hold tokens. This matches posthog-ios,
+  posthog-android and posthog-js. Only the manual API of posthog-unity removes it. An SDK can redact it,
+  or let the app rewrite the URL or drop the item, as posthog-js does with `maskCapturedNetworkRequestFn`
+  (`network-config.ts:312-368`). The mobile API for that belongs to the headers and bodies work.
 - **No acceptance feature is drafted.** The scenarios need a harness that can drive an HTTP client
   inside the SDK under test.
 

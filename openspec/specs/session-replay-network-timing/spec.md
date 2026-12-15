@@ -376,10 +376,12 @@ until the next config load or the next recording start.
 
 #### Scenario: A gate closes and opens again before a late record
 - **GIVEN** an SDK that cannot see the end of a request
-- **AND** a request that starts while all three gates are open
-- **WHEN** the app turns the local option off and then on again, and the request completes
+- **AND** a first request that starts while all three gates are open
+- **WHEN** the app turns the local option off and then on again, and the first request completes
+- **AND** a second request, whose end the hook sees, starts and completes
 - **AND** the SDK then makes its late records
-- **THEN** the SDK does not record the request
+- **THEN** the SDK does not record the first request
+- **AND** the SDK records the second request
 
 #### Scenario: A request starts while the user is opted out
 - **GIVEN** the local option and the remote value are on, and the user is opted out
@@ -876,8 +878,10 @@ the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-
 #### Scenario: A request with another scheme is not recorded
 - **GIVEN** network timing capture is on and session replay is active
 - **WHEN** the app sends a request to `data:text/plain;base64,c2VjcmV0` through the hooked client, and it completes
-- **THEN** the SDK records no item for it
+- **AND** the app then sends a request to `https://api.example.com/users` through the same client, and it completes
+- **THEN** the SDK records no item for the `data:` request
 - **AND** no queued replay record holds `c2VjcmV0`
+- **AND** the SDK records one item for the `https` request
 
 #### Scenario: The query string is kept
 - **WHEN** the app sends a request to `https://api.example.com/items?page=2#top`
@@ -1133,37 +1137,42 @@ a follow-up.
 
 #### Scenario: `reset()` is called while a request runs
 - **GIVEN** the local option and the remote value are on, and session replay records user A
-- **AND** a request is running
+- **AND** a first request is running
 - **WHEN** `reset()` is called, user B is identified, and session replay records user B
-- **AND** the request completes
-- **THEN** no recording has an item for that request, neither that of user A nor that of user B
+- **AND** a second request starts and completes, and then the first request completes
+- **THEN** no recording has an item for the first request, neither that of user A nor that of user B
+- **AND** the recording of user B has an item for the second request
 
 #### Scenario: `optOut()` and `optIn()` are called while a request runs
 - **GIVEN** the local option and the remote value are on, and session replay records
-- **AND** a request is running
+- **AND** a first request is running
 - **WHEN** `optOut()` and then `optIn()` are called, and session replay records again
-- **AND** the request completes
-- **THEN** no recording has an item for that request
+- **AND** a second request starts and completes, and then the first request completes
+- **THEN** no recording has an item for the first request
+- **AND** the SDK records the second request, in the new session when `optIn()` started one
 
 #### Scenario: `close()` and `setup()` are called while a request runs
 - **GIVEN** the local option and the remote value are on, and session replay records for project A
-- **AND** a request is running
-- **WHEN** `close()` is called, `setup()` is called with the project token of project B, and session replay records again
-- **AND** the request completes
-- **THEN** no recording has an item for that request, neither in project A nor in project B
+- **AND** a first request is running
+- **WHEN** `close()` is called, `setup()` is called with the project token of project B and the local option on, the remote value of project B is on, and session replay records again
+- **AND** a second request starts and completes, and then the first request completes
+- **THEN** no recording has an item for the first request, neither in project A nor in project B
+- **AND** the new recording in project B has an item for the second request
 
 #### Scenario: A request waits in a batch when `reset()` is called
 - **GIVEN** an SDK that puts several replay records in one `$snapshot` event, and session replay that records user A
 - **AND** no hold on the replay buffer
-- **AND** a `$snapshot` event of user A that the SDK captured and that is still in the queue
-- **AND** a request of user A that completed and waits in a batch
+- **AND** a `$snapshot` event with a first request of user A, that the SDK captured and that is still in the queue
+- **AND** a second request of user A that completed and waits in a batch
 - **WHEN** `reset()` is called before the SDK captures an event with that batch
 - **AND** user B is identified, and session replay records user B
-- **THEN** no `$snapshot` event has an item for that request, neither in the session of user A nor in that of user B
-- **AND** the event that was in the queue before the call is delivered
+- **THEN** no `$snapshot` event has an item for the second request, neither in the session of user A nor in that of user B
+- **AND** the event with the first request is delivered, in the session of user A
 
 #### Scenario: `reset()` is called before a completed request is recorded
 - **GIVEN** an SDK that can record a request late, and session replay that records user A
-- **AND** a request of user A that completes while capture is paused
-- **WHEN** `reset()` is called, user B is identified, and capture resumes
-- **THEN** no recording has an item for that request, neither that of user A nor that of user B
+- **AND** a first request, of user A, that completes while capture is paused
+- **WHEN** `reset()` is called, user B is identified, capture resumes, and session replay records user B
+- **AND** a second request starts and completes
+- **THEN** no recording has an item for the first request, neither that of user A nor that of user B
+- **AND** the recording of user B has an item for the second request

@@ -624,7 +624,8 @@ request to any other path on the PostHog host.
 
 A request matches a listed path when its own path, after the host's path prefix, equals the listed path or
 continues it at a `/`. So `/i/v1/analytics/events` matches `/i/`, and `/batches` does not match `/batch`.
-A missing `/` at the end makes no difference: `/e` matches `/e/`.
+A missing `/` at the end makes no difference: `/e` matches `/e/`. When the host has a path prefix, a path
+that does not start with it matches no listed path.
 
 When the SDK's own requests go through the HTTP client that it hooks, the SDK SHALL NOT record its own
 PostHog ingestion requests. Without the filter, each recorded upload makes a new `$snapshot`, which makes
@@ -647,6 +648,12 @@ own client (`docs/getting-started.md:53-67`).
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:147-237`. posthog-js
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:204-213`.
+
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: when the configured host has a path prefix and the
+request path does not start with it, the filter compares the whole path
+(`PostHogSessionReplayNetworkPlugin.swift:134-141`, `:103-110`). So with the host
+`https://proxy.example.com/ph`, it also drops an app request to `/batch`, `/e/`, `/i/` or the snapshot
+endpoint outside `/ph`. posthog-ios needs a follow-up.
 
 Known divergence, posthog-android `origin/main` `3954b17f7`: an app can set the internal option
 `PostHogConfig.httpClient` to a client that has the interceptor
@@ -684,6 +691,11 @@ nothing filters them. posthog-android needs a follow-up.
 #### Scenario: An app request with the same path is recorded
 - **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `https://us.i.posthog.com`
 - **WHEN** the app sends a request to `https://api.example.com/batch`
+- **THEN** the SDK records it
+
+#### Scenario: An app request outside the path prefix of the host is recorded
+- **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `https://proxy.example.com/ph`
+- **WHEN** the app sends a request to `https://proxy.example.com/batch`
 - **THEN** the SDK records it
 
 #### Scenario: Another path on the PostHog host is recorded

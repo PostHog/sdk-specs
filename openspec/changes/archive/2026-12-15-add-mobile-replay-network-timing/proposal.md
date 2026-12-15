@@ -59,13 +59,14 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
 
 ## Impact
 
-- **posthog-ios:** matches on the main path for requests that do not overlap. When requests overlap, an
-  item can lose its `duration` (V15 in `design.md`). Not yet: the user name and password in a URL (V23),
-  the URL that the manual wrappers record (V10), the size when one body size is unknown or the request
-  fails (V8), two cases where the app turns the local option off and on again (V17, V18), a remote value
-  sent as the number `1` (V19), and one opt-in case in the manual wrappers (V21). Two differences are
-  accepted: the manual wrappers skip the local option and the remote value (V9), and a task without a
-  completion handler is recorded late or not at all (V11).
+- **posthog-ios:** matches on the main path for requests that do not overlap. When requests overlap, an item
+  can lose its `duration` (V15 in `design.md`). Not yet: the user name and password in a URL (V23), the URL
+  that the manual wrappers record (V10), the size when one body size is unknown or the request fails (V8),
+  two cases where the app turns the local option off and on again (V17, V18), a remote value sent as the
+  number `1` (V19), one opt-in case in the manual wrappers (V21), and app requests to an ingestion path
+  outside the path prefix of the PostHog host (V25). Two differences are accepted: the manual wrappers skip
+  the local option and the remote value (V9), and a task without a completion handler is recorded late or
+  not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, after a relaunch with `false`,
   boolean `true`, missing key, after `reset()`), requests that started while the user was opted out,
   requests that were running at `reset()`, `optOut()` or `close()`, failed requests, `transferSize`, the

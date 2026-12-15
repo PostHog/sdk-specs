@@ -178,6 +178,7 @@ Needs a follow-up in the SDK:
 | V22 | android | Reads the session when it buffers the record (`ReplayIntegration:1126-1140`), and the event gets the distinct id that is current then (`:1225-1234`). The fallback path does the same (`posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:20-33`). A request of user A that completes after `reset()` is recorded under user B, once the next flags response turns the remote value on again (V13). A request that was running at `optOut()` is recorded after `optIn()`. `close()` does not mark the running requests (`posthog/src/main/java/com/posthog/PostHog.kt:800-844`), so a request that runs across `close()` and a `setup()` with another project is recorded in that project. Follow-up: read at the start a counter that `reset()`, `optOut()` and `close()` raise, and drop the record when it changed. A fix of V13 without this one makes the case more frequent | Delivery and session |
 | V23 | ios, android | Record the URL with its user name and password (`Interceptor:44-63`, the ios manual wrappers at `URLSessionExtension.swift:257`, `OkHttp:70`) | Recorded URL |
 | V24 | react-native, on ios | The JavaScript layer owns the session, so the native `reset()` starts no new one (`PostHog/PostHogSessionManager.swift:78-81`, `:179-180`). The native SDK gets the new id at the next session read in JavaScript (`packages/react-native/src/posthog-rn.ts:3362-3376` at posthog-js `a2666eb79`), normally with the next event. `reset()` also stops replay until the next flags response (`PostHog/PostHogRemoteConfig.swift:1434-1458`). A request that was running at `reset()` and completes after that response but before that read is recorded in the old session, never in the new one. Found by reading the code, not by a test. Follow-up: send the new session id to the native SDK in `reset()` | Delivery and session |
+| V25 | ios | When the PostHog host has a path prefix and the request path does not start with it, the own-upload filter compares the whole path (`NetPlugin:134-141`, `:103-110`). With the host `https://proxy.example.com/ph`, an app request to `https://proxy.example.com/batch` is not recorded. The same holds for `/e/`, `/i/` and the snapshot endpoint. Follow-up: when the host has a prefix, match only a path that starts with it | Own ingestion requests |
 
 V9 and V11 are accepted, so they are in the next list.
 
@@ -202,7 +203,9 @@ Allowed by the spec, listed so nobody reports them as bugs:
   (`lazy-loaded-session-recorder.ts:171-176`, `:782-783` at `a2666eb79`), so `network_timing: "false"`
   counts as on there. Browser SDKs are out of scope. The spec keeps the strict rule for mobile.
 - posthog-js matches its own uploads by path, without the host (`network-config.ts:172-182`). The spec
-  follows ios here, because a mobile app can call another host with the same path.
+  follows ios here, because a mobile app can call another host with the same path. When the host has a path
+  prefix and the request path does not start with it, posthog-js compares the whole path (`:175-182`), as
+  ios does (V25).
 - ios uses the session at the request start, android the one at completion. On ios a request that
   spans a session change is dropped, because the record's session is no longer the current one
   (`PostHogReplayIntegration.swift:994-1000`, `:2523-2525`). Both are allowed, except after `reset()`,

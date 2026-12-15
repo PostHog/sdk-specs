@@ -455,9 +455,11 @@ posthog-unity, which is out of scope, removes it in its manual API, together wit
 fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-151` at `origin/main`
 `c6b7a6ab6`).
 
-Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers that take a URL record the
-final URL after a redirect, and an empty `name` when the request fails
-(`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:257`).
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers that take a URL or resume
+data do not pass on the request (`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:72-74`,
+`:208-214`, `:225-231`), so `name` comes from the response (`:257`). After a redirect it is the final URL,
+which can be a signed URL with a credential in its query string. When the request fails there is no
+response, and `name` is empty.
 
 #### Scenario: The query string is kept
 - **WHEN** the app sends a request to `https://api.example.com/items?page=2#top`

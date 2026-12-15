@@ -492,10 +492,14 @@ response, and `name` is empty.
 
 ### Requirement: Own ingestion requests
 
-A filter for the SDK's own PostHog ingestion requests SHALL match the configured PostHog host and
-the ingestion paths together. The ingestion paths are the snapshot endpoint, `/batch`, `/e/` and
-`/i/`, after any path prefix of the configured host. The SDK SHALL still record a request to another
-host with the same path, and a request to another path on the PostHog host.
+A filter for the SDK's own PostHog ingestion requests SHALL match the configured PostHog host and the
+ingestion paths together. The ingestion paths are the snapshot endpoint, `/batch`, `/e/` and `/i/`, after
+any path prefix of the configured host. The SDK SHALL still record a request to another host with the same
+path, and a request to another path on the PostHog host.
+
+A request matches a listed path when its own path, after the host's path prefix, equals the listed path or
+continues it at a `/`. So `/i/v1/analytics/events` matches `/i/`, and `/batches` does not match `/batch`.
+A missing `/` at the end makes no difference: `/e` matches `/e/`.
 
 When the SDK's own requests go through the HTTP client that it hooks, the SDK SHALL NOT record its own
 PostHog ingestion requests. Without the filter, each recorded upload makes a new `$snapshot`, which makes
@@ -507,9 +511,10 @@ native layer. When the app can also give the hooked client to the SDK for its up
 through the hook, and the SDK needs the filter.
 
 Reference: posthog-ios `origin/main` `bbdafdaad`
-(`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:96-111` matches the API host
-and the snapshot endpoint, `/batch`, `/e/` and `/i/`; `:187-195` applies it to each request).
-posthog-js `origin/main` `a2666eb79` has the same filter for the same reason, and it is always on
+(`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:96-111` matches the API host and
+the snapshot endpoint, `/batch`, `/e/` and `/i/`; `:134-171` removes the host's path prefix and compares
+the paths; `:187-195` applies it to each request). posthog-js `origin/main` `a2666eb79` has the same
+filter for the same reason, and it is always on
 (`packages/browser-common/src/replay/network-config.ts:160-184`). It matches the path without the host, so
 it is not the reference for the host check. posthog-android `origin/main` `3954b17f7` has no filter: the
 app adds the interceptor to its own client (`docs/getting-started.md:53-67`).
@@ -533,6 +538,16 @@ nothing filters them. posthog-android needs a follow-up.
 - **WHEN** the SDK uploads one `$snapshot` event, and the app sends no request and shows no change after it
 - **THEN** the SDK queues no `rrweb/network@1` event for that upload
 - **AND** the SDK makes no other upload because of it
+
+#### Scenario: A path below an ingestion path is an own upload
+- **GIVEN** an SDK whose own uploads go through the hook, with the PostHog host `https://us.i.posthog.com`
+- **WHEN** the SDK sends a `POST` request to `https://us.i.posthog.com/i/v1/analytics/events`
+- **THEN** the SDK does not record it
+
+#### Scenario: A longer path name does not match
+- **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `https://us.i.posthog.com`
+- **WHEN** the app sends a request to `https://us.i.posthog.com/batches`
+- **THEN** the SDK records it
 
 #### Scenario: An app request with the same path is recorded
 - **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `https://us.i.posthog.com`

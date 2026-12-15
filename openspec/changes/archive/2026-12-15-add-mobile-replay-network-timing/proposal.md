@@ -19,8 +19,9 @@ on Android. Flutter inherits the remote config difference, because each platform
   each request, at least at completion.
 - **New requirement: Remote network timing value.** A boolean is used as is, an object uses
   `network_timing`, and a missing value or a config that is not loaded means off.
-- **New requirement: Request start and duration.** The start is the request start. The end is the
-  complete response where the SDK's hook reports it, otherwise the response headers.
+- **New requirement: Request start and duration.** The start is when the app hands the request to the HTTP
+  client, or when the hook first sees it, before the connection setup. The end is the complete response
+  where the SDK's hook reports it, otherwise the response headers.
 - **New requirement: Requests without a response.** Recorded, with `responseStatus` omitted.
 - **New requirement: Transfer size.** Omitted unless greater than 0. Only a response body from the
   cache can be `0`.
@@ -53,8 +54,8 @@ _None._
   differences are accepted: the manual wrappers skip the gates (V9), and a task without a completion
   handler is recorded late or not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, boolean `true`, missing
-  key, after `reset()`), failed requests, `transferSize`, and the request start after a redirect or on a
-  cache hit (V1 to V8 and V13).
+  key, after `reset()`), failed requests, `transferSize`, and the request start: before the connection
+  setup, after a redirect and on a cache hit (V1 to V8, V13 and V14).
 - **posthog-flutter:** the pending stack matches, except that on Android it inherits the remote value
   rule from posthog-android.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows

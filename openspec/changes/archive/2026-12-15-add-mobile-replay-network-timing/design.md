@@ -76,6 +76,10 @@ All of these were decided on 2026-12-15.
     `com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:64-105`). The SDK does not see the
     request, so it cannot follow rules about its start, its end or its size. The posthog-ios wrappers stay
     in scope, because the SDK sends and measures the request itself.
+15. **The start is before the connection setup.** posthog-ios takes it when the task is created, and a
+    slow connection is a main reason to look at the timing. OkHttp's `sentRequestAtMillis` is later, so
+    posthog-android needs a change (V14). An OkHttp interceptor runs after the wait in OkHttp's own queue,
+    so the spec does not require that wait.
 
 ## Requirement, reference and test map
 
@@ -92,7 +96,7 @@ Path shorthands:
 | Network timing wire format | `PostHog/Replay/NetworkSample.swift:28-46`, `NetPlugin:197-207`, `PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` | `OkHttp:88-102`, `ReplayIntegration:1225-1234` | ios `NetworkSampleTest.swift:29-52`, `:74-91`; android plugin name only, `PostHogOkHttpInterceptorTest.kt:185-214` |
 | Capture gates | `NetPlugin:182-185`, `Interceptor:39-46`, `:78`, `:140-143` | `OkHttp:62-69` | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" |
 | Remote network timing value | `NetPlugin:76-94` | diverges, `RemoteConfig:766-789` | ios `PostHogSessionReplayPluginTest.swift:60-145`; js `lazy-sessionrecording.test.ts:822-854` |
-| Request start and duration | `Interceptor:52-63`, `:117-120` | `OkHttp:73-74`, `:93-94` | **None** |
+| Request start and duration | `Interceptor:52-63`, `:117-120` | start diverges, `OkHttp:73-74`, `:93-94` | **None** |
 | Requests without a response | `Interceptor:77-98`, `:109-113` | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
 | Transfer size | `Interceptor:122-126` | `OkHttp:75-86` | **None** |
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
@@ -129,6 +133,7 @@ Needs a follow-up in the SDK:
 | V10 | ios | The manual wrappers that take a URL record the final URL after a redirect, and an empty `name` when the request fails (`URLSessionExtension.swift:257`) | Recorded URL |
 | V12 | react-native | Combines its local option with the cached remote value once, when replay starts, and passes the result to the native SDK as the local option (`packages/react-native/src/posthog-rn.ts:4777-4793` at posthog-js `a2666eb79`). If the cached value was off, capture stays off until a later start, even when the new remote config turns it on | Capture gates |
 | V13 | android | `reset()` turns the value off in memory until the next flags response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`) | Remote network timing value |
+| V14 | android | Takes the start from OkHttp's `sentRequestAtMillis` (`OkHttp:73`). OkHttp sets it in its last interceptor, after the connection setup (`CallServerInterceptor.kt:35`, `RealCall.kt:176-186` at OkHttp 4.12.1). The start is late, and the duration is too short by the setup time | Request start and duration |
 
 V9 and V11 are accepted, so they are in the next list.
 

@@ -61,8 +61,9 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
    Anything else is off, and so is the time before any remote config is loaded.
 4. **Skip the SDK's own uploads.** When the SDK's own requests go through the hook, filter them by host
    and path.
-5. **Measure.** Take the start of the app's request, and the end at the complete response, or at the
-   headers when the hook cannot see the body. Omit the duration when the end is not visible.
+5. **Measure.** Take the start of the app's request, before the connection setup. Take the end at the
+   complete response, or at the headers when the hook cannot see the body. Omit the duration when the end
+   is not visible.
 6. **Build the item.** Use the original URL, the final status and the size. Omit each field that has no
    value. A failed request has no status.
 7. **Send it.** Put the item in an `rrweb/network@1` plugin event in a mobile `$snapshot`, alone or with
@@ -347,6 +348,10 @@ follow-up to match this requirement.
 The item's `timestamp` SHALL be the time when the request started. `duration` SHALL be the time from
 that start to the request end, in milliseconds.
 
+The start SHALL be the time when the app hands the request to the HTTP client, or the time when the SDK's
+hook first sees it. It SHALL be before the client sets up a connection, so the connection setup is part of
+`duration`. The wait in the client's queue is part of it too, unless the hook runs only after that wait.
+
 The request end SHALL be the time when the response is complete, with its body, where the SDK's hook
 into the HTTP client reports it. Otherwise it SHALL be the time when the response headers arrive. The
 SDK is not required to wrap the response body to see its end. Each SDK SHALL document which of the
@@ -371,15 +376,22 @@ the complete response too (`packages/browser-common/src/replay/network-plugin.ts
 Covering test: none. posthog-ios `PostHogTests/NetworkSampleTest.swift:29-52` covers only how a given
 start and duration are written.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: it takes both times from the OkHttp
-response (`PostHogOkHttpInterceptor.kt:73-74`). After a redirect they belong to the last hop, not to
-the app's request. On a cache hit that needs no network they belong to the earlier request that
-filled the cache, so the item can have a time before the recording started.
+Known divergence, posthog-android `origin/main` `3954b17f7`: it takes both times from the OkHttp response
+(`PostHogOkHttpInterceptor.kt:73-74`). The start is `sentRequestAtMillis`, which OkHttp sets after the
+connection setup (`CallServerInterceptor.kt:35` at OkHttp 4.12.1), so it is late and the duration is too
+short. After a redirect both times belong to the last hop, not to the app's request. On a cache hit that
+needs no network they belong to the earlier request that filled the cache, so the item can have a time
+before the recording started.
 
 #### Scenario: The hook reports the complete response
 - **GIVEN** a hook that reports when the response body is complete
 - **WHEN** a request starts at `T`, the headers arrive at `T + 100` ms and the body is complete at `T + 400` ms
 - **THEN** the item has `timestamp: T` and `duration: 400`
+
+#### Scenario: The connection setup is part of the duration
+- **GIVEN** a request that the app sends at `T`
+- **WHEN** the HTTP client waits 80 ms for the connection, and the request ends 120 ms after that
+- **THEN** the item has `timestamp: T` and `duration: 200`
 
 #### Scenario: The hook reports only the headers
 - **GIVEN** a hook that reports only when the response headers arrive

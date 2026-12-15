@@ -111,8 +111,8 @@ plugin). No test in either SDK asserts that a request is not recorded while a ga
 
 Exception, posthog-ios manual wrappers: the `URLSession` helpers that the app calls by name
 (`postHogData`, `postHogDownload`) check only gate 3
-(`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:247-251`). This is a known difference, not
-changed here.
+(`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:247-251`). This exception is accepted as it
+is, and it covers only these helpers.
 
 #### Scenario: All gates are open
 - **GIVEN** the local option is on, the remote value is on and session replay is active
@@ -237,6 +237,8 @@ when the end is the headers.
 For a request that fails, the end is the time of the failure.
 
 An SDK that cannot see the end of a request SHALL omit `duration`. It SHALL NOT send `0` in its place.
+It MAY record such a request late, or not at all. An error or exception that reaches the hook is a
+visible end.
 
 Reference: posthog-ios `origin/main` `bbdafdaad` ends at the complete response
 (`PostHog/Replay/Plugins/Network/URLSessionSwizzler.swift:374-384` wraps the completion handler,
@@ -274,7 +276,8 @@ filled the cache, so the item can have a time before the recording started.
 
 The SDK SHALL record a request that fails before any response arrives, for example on a timeout, a
 lost connection, a DNS failure or a cancel, with `responseStatus` omitted. It SHALL NOT send `0`, a
-negative number or a made-up status in its place.
+negative number or a made-up status in its place. A request whose end the SDK cannot see is the only
+exception (see "Request start and duration").
 
 A response with an error status, such as 404 or 500, is a response. It SHALL be recorded with that
 status.
@@ -290,13 +293,13 @@ Known divergence, posthog-android `origin/main` `3954b17f7`: an exception from t
 the interceptor before the capture step, so a failed request is not recorded
 (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:41-49`).
 
-Known divergence, posthog-ios `origin/main` `bbdafdaad`: a task that has no completion handler, failed
-or not, is recorded only when another task is created or completes after it
-(`URLSessionInterceptor.swift:69`, `:96`, `:150-162`). If no other task follows, it is not recorded.
+Allowed, posthog-ios `origin/main` `bbdafdaad`: it cannot see the end of a task that has no completion
+handler. It records such a task, failed or not, only when another task is created or completes after
+it (`URLSessionInterceptor.swift:69`, `:96`, `:150-162`). If no other task follows, it is not recorded.
 
 #### Scenario: The connection fails
 - **GIVEN** network timing capture is on and session replay is active
-- **WHEN** the app sends a request to a host that cannot be reached, and the request fails
+- **WHEN** the app sends a request to a host that cannot be reached, and the SDK's hook sees it fail
 - **THEN** the SDK records one item with the request's `name`, `method` and `timestamp`
 - **AND** the item has no `responseStatus` field
 

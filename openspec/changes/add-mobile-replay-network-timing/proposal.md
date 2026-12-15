@@ -47,9 +47,10 @@ _None._
 
 ## Impact
 
-- **posthog-ios:** matches on the main path. Not yet: the manual `URLSession` wrappers, tasks without a
-  completion handler, the size of a response with unknown length, and the SHOULD on URL credentials
-  (V8 to V11 in `design.md`).
+- **posthog-ios:** matches on the main path. Not yet: the URL that the manual wrappers record, the size of
+  a response with unknown length (V8 and V10 in `design.md`), and the SHOULD on URL credentials. Two
+  differences are accepted: the manual wrappers skip the gates (V9), and a task without a completion
+  handler is recorded late or not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, boolean `true`, missing
   key, after `reset()`), failed requests, `transferSize`, and the request start after a redirect or on a
   cache hit (V1 to V8 and V13).

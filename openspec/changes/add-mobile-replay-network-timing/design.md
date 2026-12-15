@@ -35,7 +35,7 @@ All of these were decided on 2026-12-15.
 
 1. **Gates combine with AND.** posthog-js lets an explicit client value win over the remote value
    (`lazy-loaded-session-recorder.ts:765-788`). Both native SDKs need local and remote on. The spec
-   keeps the mobile rule, so a project can always turn capture off remotely.
+   keeps the mobile rule, so a project can turn capture off remotely. Decision 10 is the exception.
 2. **Missing or not loaded means off.** posthog-ios and posthog-js do this. posthog-android does not.
    The restrictive reading wins, because an app that the project turned off must not record for the
    first seconds of each new install. A config from the disk cache counts as loaded on both native
@@ -57,6 +57,15 @@ All of these were decided on 2026-12-15.
    differ, and the item's own `timestamp` is always the start, so the player can place the request.
 9. **One request per event or a batch are both allowed.** Both native SDKs put one request in an event,
    and send it with the touches that are waiting.
+10. **The ios manual wrappers stay outside the gates.** `postHogData` and `postHogDownload` keep checking
+    only that replay is active (V9). Turning network timing off in the project does not stop them.
+11. **A request whose end is not visible can be late or missing.** This accepts what posthog-ios does for
+    a task without a completion handler (V11). An SDK whose hook sees the error, such as an OkHttp
+    interceptor, does not get this exception.
+12. **The extra android differences stay divergences.** Redirect times (V5), cache-hit times (V6), the size
+    after a rejected cached copy (second part of V7) and `reset()` (V13) are for a later posthog-android
+    follow-up. The spec keeps the rule and is not loosened for them.
+13. **A pause in the background is optional.** posthog-ios has one and posthog-android does not.
 
 ## Requirement, reference and test map
 
@@ -107,14 +116,19 @@ Needs a follow-up in the SDK:
 | V6 | android | On a cache hit with no network call, start and end are those of the earlier request that filled the cache. This is the documented behavior of OkHttp's `sentRequestAtMillis` and `receivedResponseAtMillis`. The event timestamp is that end, so the record can fall before the recording | Request start and duration |
 | V7 | android | Sends `transferSize: 0` for an empty response that is not a cache hit (`OkHttp:83-86`), and for a full 200 response after the server rejected the cached copy. The check is `cacheResponse != null` (`OkHttp:79-82`), and OkHttp sets that field for every conditional request (`CacheInterceptor.kt:128-131` at OkHttp 4.12.1, the version that posthog-android builds with) | Transfer size |
 | V8 | ios, android | An unknown response length is -1 and is added to the request length, so a request with a body and a response of unknown length is one byte short (`Interceptor:123`, `OkHttp:75`) | Transfer size |
-| V9 | ios | The manual wrappers check only that replay is active: no local option, no remote value and no own-upload filter. A code comment says that the local option is skipped on purpose (`URLSessionExtension.swift:247-251`) | Capture gates |
 | V10 | ios | The manual wrappers that take a URL record the final URL after a redirect, and an empty `name` when the request fails (`URLSessionExtension.swift:257`) | Recorded URL |
-| V11 | ios | A task without a completion handler is recorded only when another task is created or completes after it, and not at all if none does (`Interceptor:69`, `:96`, `:150-162`) | Requests without a response |
 | V12 | react-native | Combines its local option with the cached remote value once, when replay starts, and passes the result to the native SDK as the local option (`packages/react-native/src/posthog-rn.ts:4777-4793` at posthog-js `a2666eb79`). If the cached value was off, capture stays off until a later start, even when the new remote config turns it on | Capture gates |
 | V13 | android | `reset()` turns the value off in memory until the next flags response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`) | Remote network timing value |
 
+V9 and V11 are accepted, so they are in the next list.
+
 Allowed by the spec, listed so nobody reports them as bugs:
 
+- V9, ios: the manual wrappers check only that replay is active: no local option, no remote value and no
+  own-upload filter. A code comment says that the local option is skipped on purpose
+  (`URLSessionExtension.swift:247-251`).
+- V11, ios: a task without a completion handler is recorded only when another task is created or
+  completes after it, and not at all if none does (`Interceptor:69`, `:96`, `:150-162`).
 - android sends `transferSize: 0` when the body came from the cache.
 - android and ios keep `user:password@` in the URL, and the posthog-js cleaning step does not remove it
   either. The removal is a SHOULD.
@@ -183,13 +197,4 @@ requests, so they would not be sent.
 
 ## Open Questions
 
-1. posthog-ios manual wrappers (V9): should they follow the gates, or stay an exception because the app
-   calls them by name? The spec records them as an exception for now.
-2. posthog-ios tasks without a completion handler have no `duration`, which the spec requires when the
-   end is not visible, and they are recorded late or never (V11). Should ios use the task metrics
-   instead?
-3. V5, V6, V13 and the second part of V7 (android: redirect times, cache-hit times, `reset()`, a
-   rejected cached copy) were not part of the 2026-12-15 decisions. The spec treats them as
-   divergences. Confirm that the Android follow-up should include them.
-4. The background pause on ios was not part of the decisions either. The spec allows it (MAY). Confirm,
-   or make it a divergence.
+None. The last four were answered on 2026-12-15 (decisions 10 to 13).

@@ -164,6 +164,9 @@ Allowed by the spec, listed so nobody reports them as bugs:
   `PostHogReplayIntegration.swift:445-446`). A request that starts then is not recorded. A request that
   completes then takes the V11 path: recorded later with no `duration`, or not at all. android has no
   such pause.
+- posthog-js checks the remote value for truth, not for a boolean
+  (`lazy-loaded-session-recorder.ts:171-176`, `:782-783` at `a2666eb79`), so `network_timing: "false"`
+  counts as on there. Browser SDKs are out of scope. The spec keeps the strict rule for mobile.
 - posthog-js matches its own uploads by path, without the host (`network-config.ts:172-182`). The spec
   follows ios here, because a mobile app can call another host with the same path.
 - ios uses the session at the request start, android the one at completion. On ios a request that

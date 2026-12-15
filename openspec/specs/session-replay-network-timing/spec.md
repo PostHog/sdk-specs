@@ -324,9 +324,9 @@ Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:76-94` reads the value;
 `PostHog/Replay/PostHogReplayIntegration.swift:424-441` applies the cached config when recording
 starts). posthog-js `origin/main` `a2666eb79`
-(`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:171-176` reads a
-boolean or an object the same way, and an unset value is off at `:765-788`). posthog-android
-`origin/main` `3954b17f7` restores the cached value at
+(`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:171-176` reads a boolean
+and an object with a boolean `network_timing` the same way, and an unset value is off at `:765-788`).
+posthog-android `origin/main` `3954b17f7` restores the cached value at
 `posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:791-802`.
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:60-145` (no config,
@@ -347,6 +347,10 @@ follow-up to match this requirement.
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: it reads both values with `as? Bool`
 (`PostHogSessionReplayNetworkPlugin.swift:83`, `:87-88`). In Swift that cast also accepts the JSON number
 `1`, so the number counts as on. The number `2` and the string `"true"` are off, as they should be.
+
+Known divergence, posthog-js `origin/main` `a2666eb79`: it checks the remote value for truth, not for a
+boolean (`lazy-loaded-session-recorder.ts:171-176`, `:782-783`). So a value of another type, such as
+`network_timing: "false"`, counts as on. This spec keeps the strict rule.
 
 #### Scenario: A boolean is used as is
 - **GIVEN** the local option is on and session replay is active

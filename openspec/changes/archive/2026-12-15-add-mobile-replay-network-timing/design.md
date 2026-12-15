@@ -49,9 +49,12 @@ All of these were decided on 2026-12-15.
    allows that end and asks each SDK to document it. The SDK is not asked to wrap the response body.
 4. **Failed requests are recorded.** They are often the reason someone opens the replay. The status is
    left out, because any number would be made up.
-5. **`transferSize: 0` means "from cache".** Both native SDKs have a comment that the UI treats `0`
-   this way. posthog-android can send it because OkHttp reports cache hits. An SDK with no cache
-   signal leaves the field out.
+5. **`transferSize: 0` is reserved for a cache hit.** Both native SDKs have a comment that the UI treats
+   `0` this way, but the replay player does not. It shows no size for `0`, and labels an item as cached
+   only when `decodedBodySize` is also greater than 0 or a response body is present (PostHog/posthog
+   `performance-event-utils.ts:372-398`, `:429`, `ItemPerformanceEvent.tsx:518-521`). The meaning stays
+   reserved, so that a later player change can use it. posthog-android can send `0` because OkHttp reports
+   cache hits. An SDK with no cache signal leaves the field out.
 6. **URL credentials SHOULD be removed.** posthog-ios, posthog-android and posthog-js do not do it. Only
    the manual API of posthog-unity does, and that API is out of scope. It is a SHOULD, so posthog-ios and
    posthog-android do not become non-conforming at once.

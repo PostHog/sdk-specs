@@ -62,10 +62,11 @@ _None._
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. It reads the cached remote value once, at replay start (V12).
 - **posthog-js:** not affected. The browser shape stays as it is.
-- **Replay player (PostHog/posthog):** no change. It already reads these fields, and it shows "No
-  response" for an item with a method and no status
+- **Replay player (PostHog/posthog):** no change is needed to show an item. It already reads these fields,
+  and it shows "No response" for an item with a method and no status
   (`frontend/src/scenes/session-recordings/apm/playerInspector/ItemPerformanceEvent.tsx:120-135` at
-  `91bf421c3`).
+  `91bf421c3`). It needs a change before it can show a mobile cache hit: today it shows no size for
+  `transferSize: 0` (decision 5 in `design.md`).
 - **Replay Vision (PostHog/posthog):** needs a follow-up. It keeps a request only when the status is 400
   or more, the status is 0, or the duration is 1000 ms or more
   (`products/replay_vision/backend/temporal/network_capture.py:55`, `:124`, `:296` at `91bf421c3`). So it

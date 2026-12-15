@@ -473,10 +473,15 @@ it (`URLSessionInterceptor.swift:69`, `:96`, `:150-162`). If no other task follo
 client reports. The SDK SHALL omit it when that size is unknown or not greater than 0, except for a
 cache hit as described next.
 
-The replay player reads `transferSize: 0` as "served from cache". An SDK MAY send `0` when its HTTP
-client reports that the response body came from its cache, and SHALL NOT send `0` for any other
-response. An SDK whose HTTP client has no cache signal never sends `0`, because an empty response would
-then show as a cache hit.
+`transferSize: 0` is reserved for a cache hit. An SDK MAY send `0` when its HTTP client reports that the
+response body came from its cache, and SHALL NOT send `0` for any other response. An SDK whose HTTP client
+has no cache signal never sends `0`.
+
+The replay player does not show a mobile cache hit yet. It shows no size for `0`. It labels an item as
+cached only when `decodedBodySize` is also greater than 0, or when the item also has a response body
+(PostHog/posthog `frontend/src/scenes/session-recordings/apm/performance-event-utils.ts:372-398`, `:429`
+and `frontend/src/scenes/session-recordings/apm/playerInspector/ItemPerformanceEvent.tsx:518-521` at
+`91bf421c3`). A timing item has neither, so the player needs a change first.
 
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:122-126` sets the size only when it is

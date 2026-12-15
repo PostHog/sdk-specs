@@ -547,7 +547,7 @@ comes only from `httpBody`, so a body that the app sends as a stream or through 
 
 By default, `name` SHALL be the URL of the request that the app sent, with its query string and fragment.
 
-The SDK SHOULD remove the user name and password (`user:password@`) from the URL before it records the
+The SDK SHALL remove the user name and the password (`user:password@`) from the URL before it records the
 item. By default the SDK SHALL keep the rest of the URL as the app sent it. An SDK MAY redact query values
 or a fragment that can hold credentials, and MAY let the app rewrite the URL or drop the item before it is
 queued (see `session-replay-privacy`).
@@ -566,16 +566,22 @@ the request that the app sent, and the status from the final response). posthog-
 
 Covering test: none for redirects, the query string or the user name and password.
 
-The removal of the user name and password is decided for this spec, not taken from a reference. No
-reference SDK does it: posthog-android and posthog-ios record the URL as is at the lines above, and the
-posthog-js cleaning step does not remove it
+The removal of the user name and the password is decided for this spec, not taken from a reference. The
+posthog-js cleaning step does not remove them
 (`packages/browser-common/src/replay/network-config.ts:309-310` at `origin/main` `a2666eb79`).
-posthog-unity, which is out of scope, removes it in its manual API, together with the query string and the
-fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-151` at `origin/main`
+posthog-unity, which is out of scope, removes them in its manual API, together with the query string and
+the fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-151` at `origin/main`
 `c6b7a6ab6`).
 
 posthog-js lets the app rewrite or drop an item with `maskCapturedNetworkRequestFn`
 (`packages/browser-common/src/replay/network-config.ts:312-368` at `origin/main` `a2666eb79`).
+
+Known divergence, posthog-android `origin/main` `3954b17f7`: it records the URL with the user name and the
+password (`PostHogOkHttpInterceptor.kt:70`).
+
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: it records the URL with the user name and the
+password (`URLSessionInterceptor.swift:44-63`; the manual wrappers do the same at
+`URLSessionExtension.swift:257`).
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers that take a URL or resume
 data do not pass on the request (`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:72-74`,
@@ -594,7 +600,6 @@ response, and `name` is empty.
 - **AND** no queued replay record holds `abc123`
 
 #### Scenario: The user name and password are removed
-- **GIVEN** an SDK that follows the SHOULD above
 - **WHEN** the app sends a request to `https://user:secret@api.example.com/items?page=2`
 - **THEN** the item has `name: "https://api.example.com/items?page=2"`
 

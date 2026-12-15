@@ -57,9 +57,10 @@ All of these were decided on 2026-12-15.
    `performance-event-utils.ts:372-398`, `:429`, `ItemPerformanceEvent.tsx:518-521`). The meaning stays
    reserved, so that a later player change can use it. posthog-android can send `0` because OkHttp reports
    cache hits. An SDK with no cache signal leaves the field out.
-6. **URL credentials SHOULD be removed.** posthog-ios, posthog-android and posthog-js do not do it. Only
-   the manual API of posthog-unity does, and that API is out of scope. It is a SHOULD, so posthog-ios and
-   posthog-android do not become non-conforming at once.
+6. **The user name and the password are removed from the URL.** They are credentials, and the player has no
+   use for them. This is decided for this spec, not taken from a reference. posthog-ios and
+   posthog-android do not do it, so both need a change (V23). posthog-js does not do it either. Only the
+   manual API of posthog-unity does, and that API is out of scope.
 7. **The own-upload filter depends on the hook.** posthog-ios hooks all of `URLSession`, its own uploads
    included, so it must filter or it records its own traffic without end. posthog-js always filters for
    the same reason. So the rule is a SHALL NOT for uploads that go through the hook. A hook that the app
@@ -128,7 +129,7 @@ Path shorthands:
 | Requests without a response | `Interceptor:77-98`, `:109-113` | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
 | Transfer size | `Interceptor:122-126` | `OkHttp:75-86` | **None** |
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
-| Recorded URL: credentials | not done | not done | **None**, decided here |
+| Recorded URL: user name and password | diverges (V23), `Interceptor:44-63` | diverges (V23), `OkHttp:70` | **None**, decided here |
 | Own ingestion requests | `NetPlugin:96-111`, `:187-195` | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
 | Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114`, `optOut()` `:3907` | `ReplayIntegration:1101-1140`; `reset()` and `optOut()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()` or `optOut()` |
 
@@ -170,6 +171,7 @@ Needs a follow-up in the SDK:
 | V20 | android | Checks the gates only after the response (`OkHttp:62-69`) and does not read the opt-out state before the request (`OkHttp:41-49`). A request that starts while the user is opted out is recorded when `optIn()` starts replay before it completes. Follow-up: read the opt-out state before `chain.proceed` | Capture gates |
 | V21 | ios | The manual wrappers do not read the opt-out state (`URLSessionExtension.swift:21-50`, `:247-251`). Normally the record is dropped, because `optIn()` starts a new session (`PostHogSDK.swift:3840-3842`). When the app did not want replay at the opt-out, the session stays the same. If the app then calls `startSessionRecording()` before the request completes (`:4078-4080`), the wrapper records it. The same holds for a request that was running at `optOut()`. Follow-up: read the opt-out state when the wrapper starts, and drop the record when `optOut()` was called since | Capture gates, Delivery and session |
 | V22 | android | Reads the session when it buffers the record (`ReplayIntegration:1126-1140`), and the event gets the distinct id that is current then (`:1225-1234`). The fallback path does the same (`posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:20-33`). A request of user A that completes after `reset()` is recorded under user B, once the next flags response turns the remote value on again (V13). A request that was running at `optOut()` is recorded after `optIn()`. Follow-up: read at the start a counter that `reset()` and `optOut()` raise, and drop the record when it changed. A fix of V13 without this one makes the case more frequent | Delivery and session |
+| V23 | ios, android | Record the URL with its user name and password (`Interceptor:44-63`, the ios manual wrappers at `URLSessionExtension.swift:257`, `OkHttp:70`) | Recorded URL |
 
 V9 and V11 are accepted, so they are in the next list.
 
@@ -181,8 +183,8 @@ Allowed by the spec, listed so nobody reports them as bugs:
 - V11, ios: a task without a completion handler is recorded only when another task is created or
   completes after it, and not at all if none does (`Interceptor:69`, `:96`, `:150-162`).
 - android sends `transferSize: 0` when the body came from the cache.
-- android and ios keep `user:password@` in the URL, and the posthog-js cleaning step does not remove it
-  either. The removal is a SHOULD.
+- posthog-js keeps `user:password@` in the URL, because its cleaning step does not remove it
+  (`network-config.ts:309-310`). Browser SDKs are out of scope.
 - android stamps the event with the end, ios with the start.
 - android checks the gates once, at completion. ios also checks at the start. Only the opt-out state is
   required at the start (V20).
@@ -229,7 +231,7 @@ rebases:
 | O2 | Local and remote | Both must be on | posthog-js rule for headers and bodies: a local `false` wins, otherwise local `true` or remote `true` (its open decision D1) |
 | O3 | When the remote value is read | Current value for each request | At replay start and on each config update |
 | O4 | `responseStatus` | Omitted when there is no response | Its wire scenario always has one |
-| O5 | URL credentials | SHOULD be removed | Not in the draft (its D11). This change covers it, so the draft can drop D11 |
+| O5 | URL credentials | The user name and the password SHALL be removed | Not in the draft (its D11). This change covers it, so the draft can drop D11 |
 | O6 | Home of the rules | New capability `session-replay-network-timing` | Extends `session-replay-privacy`, with a new capability as the alternative (its D12). The folder now exists |
 
 O2 is not a conflict in itself. Timing and headers or bodies can have different rules, but an app

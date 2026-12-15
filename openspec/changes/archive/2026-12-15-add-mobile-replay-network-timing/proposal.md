@@ -28,7 +28,7 @@ on Android. Flutter inherits the remote config difference, because each platform
 - **New requirement: Transfer size.** The sum of the two body sizes. Omitted when either size is unknown,
   or when the sum is not greater than 0. Only a response body from the cache can be `0`.
 - **New requirement: Recorded URL.** The original URL with query and fragment by default, and the final
-  status after a redirect. The SDK SHOULD remove the user name and password. It can redact query values,
+  status after a redirect. The SDK SHALL remove the user name and password. It can redact query values,
   or let the app rewrite the URL or drop the item.
 - **New requirement: Own ingestion requests.** An SDK whose uploads go through the client that it hooks
   SHALL NOT record them.
@@ -60,17 +60,18 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
 ## Impact
 
 - **posthog-ios:** matches on the main path for requests that do not overlap. When requests overlap, an
-  item can lose its `duration` (V15 in `design.md`). Not yet: the URL that the manual wrappers record
-  (V10), the size when one body size is unknown or the request fails (V8), two cases where the app turns
-  the local option off and on again (V17, V18), a remote value sent as the number `1` (V19), one opt-in
-  case in the manual wrappers (V21), and the SHOULD on URL credentials. Two differences are accepted: the
-  manual wrappers skip the local option and the remote value (V9), and a task without a completion handler
-  is recorded late or not at all (V11).
+  item can lose its `duration` (V15 in `design.md`). Not yet: the user name and password in a URL (V23),
+  the URL that the manual wrappers record (V10), the size when one body size is unknown or the request
+  fails (V8), two cases where the app turns the local option off and on again (V17, V18), a remote value
+  sent as the number `1` (V19), and one opt-in case in the manual wrappers (V21). Two differences are
+  accepted: the manual wrappers skip the local option and the remote value (V9), and a task without a
+  completion handler is recorded late or not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, after a relaunch with `false`,
   boolean `true`, missing key, after `reset()`), requests that started while the user was opted out,
   requests that were running at `reset()` or `optOut()`, failed requests, `transferSize`, the request
-  start (before the connection setup, after a redirect and on a cache hit), and its own uploads when the
-  app gives it a client with the interceptor (V1 to V8, V13, V14, V16, V20 and V22).
+  start (before the connection setup, after a redirect and on a cache hit), the user name and password in
+  a URL, and its own uploads when the app gives it a client with the interceptor (V1 to V8, V13, V14, V16,
+  V20, V22 and V23).
 - **posthog-flutter:** the pending stack matches, with two exceptions. On Android it inherits the remote
   value rule from posthog-android. On both platforms its hooks do not notice an opt-out at the start of a
   request, or a `reset()` or an `optOut()` while it runs.

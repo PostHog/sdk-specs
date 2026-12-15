@@ -17,7 +17,7 @@ on Android. Flutter inherits the remote config difference, because each platform
   plugin event and the eight item fields.
 - **New requirement: Capture gates.** Local option AND remote value AND replay active, checked for
   each request, at least at completion. A request that started while the user was opted out is never
-  recorded.
+  recorded. An SDK that records a request late drops it when a gate closed since its start.
 - **New requirement: Remote network timing value.** A boolean is used as is, an object uses
   `network_timing`, and a missing value or a config that is not loaded means off. A cached value, on or off,
   applies after a relaunch, and `reset()` keeps it. Only the remote config endpoint changes it, not a

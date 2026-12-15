@@ -57,7 +57,7 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
    installs.
 2. **Check the gates for each request.** The local option, the remote value and active session replay
    must all be on. Check at least when the request completes. Skip a request that started while the user
-   was opted out.
+   was opted out. When the SDK records a request late, skip it if a gate closed since its start.
 3. **Read the remote value strictly.** `true`, or an object with `network_timing: true`, is on.
    Anything else is off, and so is the time before any remote config is loaded.
 4. **Skip the SDK's own uploads.** When the SDK's own requests go through the hook, filter them by host
@@ -79,6 +79,7 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
 - `capturePerformance` from the loaded remote config, which can come from the disk cache
 - whether session replay is active
 - whether the user is opted out when a request starts
+- whether a gate closed after a request started, in an SDK that records requests late
 - whether `reset()`, `optOut()` or `close()` was called after a request started
 - the current session id
 - the configured PostHog host and snapshot endpoint, for the filter of own uploads
@@ -237,6 +238,10 @@ The SDK SHALL check the gates for each request, with the values current at that 
 decide once at setup. The check SHALL happen at least when the request completes. The SDK MAY also
 check when the request starts, and then skip a request for which a gate was closed at the start.
 
+An SDK that cannot see when a request completed, and records it later, cannot check the gates at completion.
+It SHALL drop such a request when a gate was closed at any time between the start of the request and the
+moment it records the item. A pause of the capture in the background is not a closed gate.
+
 The SDK SHALL NOT record a request that started while the user was opted out, also when the user opts in
 before the request completes (see `opt-in`). The check at completion does not show this, so the SDK needs
 to know the opt-out state at the start of each request.
@@ -311,7 +316,8 @@ interceptor returns before it removes the stored sample (`URLSessionInterceptor.
 was not stopped, as when the app turned the local option off, the sample stays. After the gates open again,
 the next request that starts or completes makes the SDK record the old one, without `duration` (`:150-162`).
 This late path checks the gates when it records (`:140-143`), not when the request ended. So a request that
-ended while a gate was closed is recorded after the gate opens, also when the hook does not see its end.
+ended while a gate was closed is recorded after the gate opens. When the hook does not see its end, this
+breaks the rule for late records above.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the plugin's gate does not read the remote value.
 The SDK applies that value when it starts or stops the plugin. A remote config load looks only at the plugin
@@ -367,6 +373,13 @@ until the next config load or the next recording start.
 - **GIVEN** a request that starts while all three gates are open
 - **WHEN** a remote config reload sets the remote value to off, or session replay stops, and that gate is still closed when the request completes
 - **THEN** the SDK does not record that request
+
+#### Scenario: A gate closes and opens again before a late record
+- **GIVEN** an SDK that cannot see the end of a request
+- **AND** a request that starts while all three gates are open
+- **WHEN** the app turns the local option off and then on again, and the request completes
+- **AND** the SDK then makes its late records
+- **THEN** the SDK does not record the request
 
 #### Scenario: A request starts while the user is opted out
 - **GIVEN** the local option and the remote value are on, and the user is opted out

@@ -308,12 +308,15 @@ This late path checks the gates when it records (`:140-143`), not when the reque
 ended while a gate was closed is recorded after the gate opens, also when the hook does not see its end.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the plugin's gate does not read the remote value.
-The SDK applies that value when it starts or stops the plugin. A remote config load looks only at the
-plugin types that the local options allow (`PostHogReplayIntegration.swift:2577-2592`,
+The SDK applies that value when it starts or stops the plugin. A remote config load looks only at the plugin
+types that the local options allow (`PostHogReplayIntegration.swift:2577-2592`,
 `PostHogSessionReplayConfig.swift:161-163`). So when the app turned the local option off and a config then
 sets the remote value to off, the plugin is not stopped. When the app turns the local option on again, the
 SDK records while the remote value is off. This lasts until the next config load or until recording
-restarts.
+restarts. The opposite case exists too. The SDK installs its plugins when recording starts
+(`PostHogReplayIntegration.swift:424-437`) or when a config loads (`:2577-2597`). So when the local option
+is off at the start of a recording and the app turns it on while replay records, the SDK records no requests
+until the next config load or the next recording start.
 
 #### Scenario: All gates are open
 - **GIVEN** the local option is on, the remote value is on and session replay is active

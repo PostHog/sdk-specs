@@ -11,9 +11,9 @@
 
 ## 3. Apply and archive (same PR, before it merges)
 
-- [ ] 3.1 Sync the delta into `openspec/specs/session-replay-network-timing/spec.md`
-- [ ] 3.2 Add the sections that a delta cannot carry: Purpose, Applicability (`client`, mobile SDKs), Public signature, Behavior, State and lifecycle
-- [ ] 3.3 Add the capability row to the table in `README.md`
-- [ ] 3.4 Point the `capturePerformance` row in `openspec/specs/remote-config/spec.md` at the new capability
-- [ ] 3.5 Archive the change under `openspec/changes/archive/YYYY-MM-DD-add-mobile-replay-network-timing/`
-- [ ] 3.6 Run `openspec validate --specs --strict --no-interactive` again
+- [x] 3.1 Sync the delta into `openspec/specs/session-replay-network-timing/spec.md`
+- [x] 3.2 Add the sections that a delta cannot carry: Purpose, Applicability (`client`, mobile SDKs), Public signature, Behavior, State and lifecycle
+- [x] 3.3 Add the capability row to the table in `README.md`
+- [x] 3.4 Point the `capturePerformance` row in `openspec/specs/remote-config/spec.md` at the new capability
+- [x] 3.5 Archive the change under `openspec/changes/archive/YYYY-MM-DD-add-mobile-replay-network-timing/`
+- [x] 3.6 Run `openspec validate --specs --strict --no-interactive` again

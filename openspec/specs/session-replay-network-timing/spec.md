@@ -1,4 +1,117 @@
-## ADDED Requirements
+# Session Replay Network Timing Specification
+
+## Purpose
+
+`session-replay-network-timing` is the client-side capture of network request timing in mobile session
+replay. For each request that the app sends through a hooked HTTP client, the SDK records the URL, the
+method, the status, the start time, the duration and the size. The replay player shows them with the
+recording.
+
+It exists because the same project setting must give the same result on each mobile platform. This spec
+defines the wire format, when a request is recorded, and what each field means. It covers timing only,
+not headers or bodies. `session-replay-privacy` owns the rules for browser headers and bodies.
+
+## Applicability
+
+`client` — mobile SDKs that own session replay capture and hook into an HTTP client. Hybrid SDKs
+(`posthog-react-native`, `posthog-flutter`) are in scope where they record requests, through the
+embedded native SDK or through a hook in their managed layer. An SDK that does not record network
+requests is not required to add this capability.
+
+Browser SDKs are out of scope. posthog-js records the browser's `PerformanceResourceTiming` entries,
+which have another shape. Server SDKs are out of scope.
+
+## Public signature(s)
+
+One local option, on by default. Its place depends on the platform:
+
+```swift
+// posthog-ios: on the replay config
+config.sessionReplayConfig.captureNetworkTelemetry = true
+```
+
+```kotlin
+// posthog-android: on the interceptor that the app adds to its own OkHttpClient
+OkHttpClient.Builder()
+    .addInterceptor(PostHogOkHttpInterceptor(captureNetworkTelemetry = true))
+    .build()
+```
+
+```ts
+// posthog-react-native: on the replay config, iOS only
+sessionReplayConfig: { captureNetworkTelemetry: true }
+```
+
+The remote value is `capturePerformance` in the remote config, a boolean or an object with
+`network_timing`.
+
+## Behavior
+
+1. **Observe the request.** Hook into the HTTP client, automatically or through a hook that the app
+   installs.
+2. **Check the gates for each request.** The local option, the remote value and active session replay
+   must all be on. Check at least when the request completes.
+3. **Read the remote value strictly.** `true`, or an object with `network_timing: true`, is on.
+   Anything else is off, and so is the time before any remote config is loaded.
+4. **Skip the SDK's own uploads.** When the SDK's own requests go through the hook, filter them by host
+   and path.
+5. **Measure.** Take the start of the app's request, and the end at the complete response, or at the
+   headers when the hook cannot see the body. Omit the duration when the end is not visible.
+6. **Build the item.** Use the original URL, the final status and the size. Omit each field that has no
+   value. A failed request has no status.
+7. **Send it.** Put the item in an `rrweb/network@1` plugin event in a mobile `$snapshot`, alone or with
+   other replay records, in the session of the request.
+
+## State & lifecycle
+
+### State read
+
+- the local network timing option
+- `capturePerformance` from the loaded remote config, which can come from the disk cache
+- whether session replay is active
+- the current session id
+- the configured PostHog host and snapshot endpoint, for the filter of own uploads
+
+### State written
+
+- the start time and the URL of each request that is running, in memory only
+- `$snapshot` events, in the replay queue
+
+This capability keeps nothing on disk for itself. `remote-config` owns the cached config.
+
+### Lifecycle behavior
+
+- On a first launch, nothing is recorded until a remote config turns the value on. On later launches the
+  cached config applies at once.
+- A newer remote config can turn capture on or off while replay records.
+- When session replay stops, capture stops with it.
+- When the session changes while a request runs, "Delivery and session" decides where the item goes.
+
+## Error handling
+
+- A request that fails with no response is recorded without `responseStatus`.
+- A response with an error status is recorded with that status.
+- A malformed `capturePerformance` value is off.
+- An unknown size, or an unknown end, leaves its field out. No stand-in value is sent.
+
+## Concurrency & ordering guarantees
+
+- Requests can overlap and can complete in any order, so items can arrive out of order. The item's
+  `timestamp` gives the start order.
+- The gates use the values that are current when they are checked, so two requests that overlap can have
+  different results.
+
+## Interactions
+
+- **remote-config** — fetches and caches `capturePerformance`. This spec owns how mobile replay reads it.
+- **is-session-replay-active** — is the third gate.
+- **session-replay-ingestion-controls / session-replay-trigger-groups** — decide whether replay is
+  active. They have no separate rule for network timing.
+- **session-replay-privacy** — owns browser headers and bodies.
+- **session-manager** — supplies the session id.
+- **tracing-headers** — can use the same HTTP hook, but it is a separate capability with its own option.
+
+## Requirements
 
 ### Requirement: Network timing wire format
 
@@ -370,7 +483,7 @@ the request that the app sent, and the status from the final response). posthog-
 
 Covering test: none for redirects, the query string or the user name and password.
 
-The removal of the user name and password is decided for this change, not taken from a reference. No
+The removal of the user name and password is decided for this spec, not taken from a reference. No
 merged SDK does it: posthog-android and posthog-ios record the URL as is at the lines above, and the
 posthog-js cleaning step does not remove it
 (`packages/browser-common/src/replay/network-config.ts:309-310` at `origin/main` `a2666eb79`).
@@ -466,3 +579,4 @@ the pending touches; the ios test uses a manual wrapper). None for a request tha
 - **WHEN** session B starts before the request completes, and session B records
 - **THEN** an SDK that uses the completion records the request in session B
 - **AND** an SDK that uses the start does not record the request in session B
+

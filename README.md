@@ -119,6 +119,7 @@ capability-driven selection.
 | Session Replay Ingestion Controls | [`openspec/specs/session-replay-ingestion-controls/spec.md`](openspec/specs/session-replay-ingestion-controls/spec.md) | internal behavior | Canonical |
 | Session Replay Trigger Groups | [`openspec/specs/session-replay-trigger-groups/spec.md`](openspec/specs/session-replay-trigger-groups/spec.md) | internal behavior | Canonical |
 | Session Replay Privacy | [`openspec/specs/session-replay-privacy/spec.md`](openspec/specs/session-replay-privacy/spec.md) | internal behavior | Canonical |
+| Session Replay Network Timing | [`openspec/specs/session-replay-network-timing/spec.md`](openspec/specs/session-replay-network-timing/spec.md) | internal behavior | Canonical |
 | Surveys | [`openspec/specs/surveys/spec.md`](openspec/specs/surveys/spec.md) | internal behavior | Canonical |
 
 Each capability is one folder under `openspec/specs/<capability>/`. A new capability is a new

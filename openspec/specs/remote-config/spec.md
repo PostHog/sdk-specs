@@ -192,7 +192,7 @@ Common optional wire fields include:
 | `sessionRecording` | boolean or object | Session replay configuration |
 | `surveys` | boolean or array | Survey availability or definitions |
 | `errorTracking` | boolean or object | Error tracking configuration |
-| `capturePerformance` | boolean or object | Performance/network timing configuration |
+| `capturePerformance` | boolean or object | Performance/network timing configuration; see `session-replay-network-timing` for how mobile session replay reads it |
 | `supportedCompression` | array of strings | Advertised compression formats |
 | `quotaLimited` | array of strings | Billing resources whose quota the project has exhausted; the values the server sends today are `recordings` and `feature_flags` |
 

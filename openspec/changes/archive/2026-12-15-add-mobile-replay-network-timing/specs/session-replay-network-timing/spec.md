@@ -1,0 +1,468 @@
+## ADDED Requirements
+
+### Requirement: Network timing wire format
+
+A mobile SDK that captures network timing SHALL send each request as an rrweb plugin event inside a
+`$snapshot` event with `$snapshot_source: "mobile"`. The rrweb event SHALL have `type: 6`,
+`data.plugin: "rrweb/network@1"` and `data.payload.requests`, an array of request items.
+
+Each request item SHALL use these fields:
+
+| Field | Type | Value |
+| --- | --- | --- |
+| `name` | string | The request URL (see "Recorded URL") |
+| `method` | string | The HTTP method |
+| `responseStatus` | integer | The HTTP status code. Omitted when there is no response (see "Requests without a response") |
+| `timestamp` | integer | Request start, in epoch milliseconds (see "Request start and duration") |
+| `duration` | integer | Milliseconds from request start to request end. Omitted when the SDK cannot see the end (see "Request start and duration") |
+| `initiatorType` | string | Always `"fetch"` |
+| `entryType` | string | Always `"resource"` |
+| `transferSize` | integer | Size in bytes (see "Transfer size") |
+
+A field with no value SHALL be omitted, not sent as `null`.
+
+The rrweb event's own `timestamp` MAY be the request start or the request end. The item's
+`timestamp` is always the request start.
+
+This capability covers timing only. It SHALL NOT add request or response headers or bodies to the
+item. Another capability can add fields to an item that this capability already records.
+
+Reference: posthog-android `origin/main` `3954b17f7`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:88-102` builds the item, the payload
+and the plugin event, stamped with the request end;
+`posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1225-1234`
+builds the `$snapshot` event. `posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:10-33`
+builds it when the replay handler does not take the record). posthog-ios `origin/main` `bbdafdaad`
+(`PostHog/Replay/NetworkSample.swift:28-46` builds the item and omits empty fields;
+`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:197-207` builds the payload
+and the event, stamped with the request start;
+`PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` builds the `$snapshot` event). posthog-js
+is not the reference for this shape: it records the browser's `PerformanceResourceTiming` entry, with
+the status in `status` (`packages/browser-common/src/replay/network-plugin.ts:495-553` at
+`origin/main` `a2666eb79`).
+
+Covering test: posthog-ios `PostHogTests/NetworkSampleTest.swift:29-52` (all fields) and `:74-91`
+(empty fields omitted); `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (plugin name,
+through a manual wrapper). posthog-android
+`posthog/src/test/java/com/posthog/PostHogOkHttpInterceptorTest.kt:185-214` (plugin name) and
+`posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1369`
+(`$snapshot_source`). No posthog-android test asserts an item field. No test asserts the event
+timestamp.
+
+#### Scenario: A completed request is recorded
+- **GIVEN** network timing capture is on and session replay is active
+- **WHEN** the app sends a `GET` request to `https://api.example.com/items?page=2` at epoch time `1760000000000` ms
+- **AND** the server answers with status 200 and a 512-byte body, and the request ends 120 ms after it started
+- **THEN** the SDK captures a `$snapshot` event with `$snapshot_source` equal to `"mobile"`
+- **AND** its snapshot data holds an rrweb event with `type: 6` and `data.plugin: "rrweb/network@1"`
+- **AND** `data.payload.requests` holds one item with `name: "https://api.example.com/items?page=2"`, `method: "GET"`, `responseStatus: 200`, `timestamp: 1760000000000`, `duration: 120`, `initiatorType: "fetch"`, `entryType: "resource"` and `transferSize: 512`
+
+#### Scenario: The event timestamp can be the start or the end
+- **GIVEN** a request that starts at `T` and ends at `T + 120` ms
+- **WHEN** the SDK records it
+- **THEN** the rrweb event's `timestamp` is either `T` or `T + 120`
+- **AND** the request item's `timestamp` is `T`
+
+#### Scenario: Headers and bodies are not recorded
+- **GIVEN** network timing capture is on and no other network capture is on
+- **WHEN** the app sends a request with an `Authorization` header and a JSON body
+- **THEN** the SDK records one item with the request's `name` and `method`
+- **AND** the item holds no request or response header and no request or response body
+
+### Requirement: Capture gates
+
+The SDK SHALL record a request only when all of these are true:
+
+1. The local network timing option (for example `captureNetworkTelemetry`) is on. It SHALL default to
+   on.
+2. The remote network timing value is on (see "Remote network timing value").
+3. Session replay is active, as `is-session-replay-active` reports it.
+
+The gates combine with AND, so the more restrictive side wins: the app can turn capture off when the
+project has it on, and the project can turn it off when the app has it on. Neither side can turn it
+on alone. This differs from posthog-js, where an explicit client value wins over the remote value.
+
+Sampling, linked flags, trigger groups and other recording controls have no separate rule here. They
+reach this capability through gate 3 (see `session-replay-ingestion-controls` and
+`session-replay-trigger-groups`).
+
+The SDK SHALL check the gates for each request, with the values current at that time. It SHALL NOT
+decide once at setup. The check SHALL happen at least when the request completes. The SDK MAY also
+check when the request starts, and then skip a request for which a gate was closed at the start.
+
+An SDK MAY also pause capture while the app is in the background.
+
+The option can live on the replay config or on the network hook that the app installs.
+
+Reference: posthog-ios `origin/main` `bbdafdaad`
+(`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:182-185` is the gate;
+`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:39-46` checks it at the start, `:78` and
+`:140-143` at completion; `PostHog/Replay/PostHogReplayIntegration.swift:2574-2610` starts or stops
+the plugin on each remote config load; the default is at
+`PostHog/Replay/PostHogSessionReplayConfig.swift:66-70`). posthog-android `origin/main` `3954b17f7`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:62-69` checks the three gates once,
+at completion; the default is at `:20-25`). The posthog-js rule is at
+`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:765-788`
+(`origin/main` `a2666eb79`).
+
+Covering test: posthog-ios `PostHogTests/PostHogSessionReplayManualModeTest.swift:398-410` and
+`:451-498` (plugins start and stop with recording and with a remote config reload, through a test
+plugin). No test in either SDK asserts that a request is not recorded while a gate is closed.
+
+Exception, posthog-ios manual wrappers: the `URLSession` helpers that the app calls by name
+(`postHogData`, `postHogDownload`) check only gate 3
+(`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:247-251`). This exception is accepted as it
+is, and it covers only these helpers.
+
+#### Scenario: All gates are open
+- **GIVEN** the local option is on, the remote value is on and session replay is active
+- **AND** the app is in the foreground
+- **WHEN** a request starts and completes
+- **THEN** the SDK records it
+
+#### Scenario: The local option is off
+- **GIVEN** the local option is off, the remote value is on and session replay is active
+- **WHEN** a request completes
+- **THEN** the SDK does not record it
+
+#### Scenario: The remote value is off
+- **GIVEN** the local option is on, the remote value is off and session replay is active
+- **WHEN** a request completes
+- **THEN** the SDK does not record it
+
+#### Scenario: Session replay is not active
+- **GIVEN** the local option and the remote value are on
+- **AND** session replay is not active, because the session is sampled out, a linked flag does not match, or recording was stopped
+- **WHEN** a request completes
+- **THEN** the SDK does not record it
+
+#### Scenario: The remote value changes after setup
+- **GIVEN** the SDK was set up with the remote value on, and it records requests
+- **WHEN** a remote config reload sets the remote value to off
+- **AND** another request starts and completes after the reload
+- **THEN** the SDK does not record that request
+
+### Requirement: Remote network timing value
+
+The SDK SHALL read the remote value from `capturePerformance` in the remote config (see
+`remote-config`) as follows:
+
+| `capturePerformance` | Network timing |
+| --- | --- |
+| `true` | on |
+| `false` | off |
+| An object with `network_timing: true` | on |
+| An object with `network_timing` set to `false`, missing, or not a boolean | off |
+| Missing, `null`, or any other type | off |
+
+When no remote config is loaded, the value SHALL be off. A config that the SDK restored from its
+disk cache counts as loaded, so its value applies until a newer remote config replaces it.
+
+Only a remote config changes the value. A feature flags response that does not carry
+`capturePerformance` SHALL NOT change it.
+
+Reference: posthog-ios `origin/main` `bbdafdaad`
+(`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:76-94` reads the value;
+`PostHog/Replay/PostHogReplayIntegration.swift:424-441` applies the cached config when recording
+starts). posthog-js `origin/main` `a2666eb79`
+(`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:171-176` reads a
+boolean or an object the same way, and an unset value is off at `:765-788`). posthog-android
+`origin/main` `3954b17f7` restores the cached value at
+`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:791-802`.
+
+Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:60-145` (no config,
+missing key, `true`, `false`, object, empty object, object without the key). posthog-js
+`packages/browser/src/__tests__/extensions/replay/lazy-sessionrecording.test.ts:822-854` (the rows
+with only a remote value). For the cached value, posthog-android
+`posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:1509-1524`. For a flags response
+with no `capturePerformance`, `:1750-1787` in the same file.
+
+Known divergence, posthog-android `origin/main` `3954b17f7`: it records before the first remote
+config loads (`PostHogOkHttpInterceptor.kt:33-39`, `PostHogRemoteConfig.kt:177-178`, pinned by
+`PostHogRemoteConfigTest.kt:1729-1745`), it reads `capturePerformance: true` as off
+(`PostHogRemoteConfig.kt:771-774`), and it keeps the previous value when the remote config has no such
+key or has another type there (`:785-787`). After `reset()` the value is off until the next flags
+response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`). posthog-android needs a
+follow-up to match this requirement.
+
+#### Scenario: A boolean is used as is
+- **GIVEN** the local option is on and session replay is active
+- **WHEN** the remote config holds `"capturePerformance": true`
+- **THEN** the SDK records requests
+- **WHEN** a later remote config holds `"capturePerformance": false`
+- **THEN** the SDK does not record requests
+
+#### Scenario: An object uses network_timing
+- **GIVEN** the local option is on and session replay is active
+- **WHEN** the remote config holds `"capturePerformance": {"network_timing": true, "web_vitals": false}`
+- **THEN** the SDK records requests
+
+#### Scenario: An object without network_timing is off
+- **GIVEN** the local option is on and session replay is active
+- **WHEN** the remote config holds `"capturePerformance": {"web_vitals": true}`
+- **THEN** the SDK does not record requests
+
+#### Scenario: A missing key is off
+- **GIVEN** the previous remote config had network timing on
+- **WHEN** a newer remote config has no `capturePerformance` key
+- **THEN** the SDK does not record requests
+
+#### Scenario: A value of another type is off
+- **GIVEN** the local option is on and session replay is active
+- **WHEN** the remote config holds `"capturePerformance": {"network_timing": "true"}`
+- **THEN** the SDK does not record requests
+
+#### Scenario: A flags response does not change the value
+- **GIVEN** the remote config has network timing on, and the SDK records requests
+- **WHEN** a feature flags response without a `capturePerformance` key arrives
+- **THEN** the SDK still records requests
+
+#### Scenario: No remote config is loaded
+- **GIVEN** a first launch with no cached remote config
+- **WHEN** a request completes before the remote config arrives
+- **THEN** the SDK does not record that request
+- **AND** the SDK does not record it later, when the config arrives with network timing on
+
+### Requirement: Request start and duration
+
+The item's `timestamp` SHALL be the time when the request started. `duration` SHALL be the time from
+that start to the request end, in milliseconds.
+
+The request end SHALL be the time when the response is complete, with its body, where the SDK's hook
+into the HTTP client reports it. Otherwise it SHALL be the time when the response headers arrive. The
+SDK is not required to wrap the response body to see its end. Each SDK SHALL document which of the
+two it uses for each HTTP client that it supports, because the same request shows a shorter duration
+when the end is the headers.
+
+For a request that fails, the end is the time of the failure.
+
+An SDK that cannot see the end of a request SHALL omit `duration`. It SHALL NOT send `0` in its place.
+It MAY record such a request late, or not at all. An error or exception that reaches the hook is a
+visible end.
+
+Reference: posthog-ios `origin/main` `bbdafdaad` ends at the complete response
+(`PostHog/Replay/Plugins/Network/URLSessionSwizzler.swift:374-384` wraps the completion handler,
+`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:52-63` takes the start and `:117-120`
+computes the duration). It omits `duration` for a task that has no completion handler (`:150-162`).
+posthog-android `origin/main` `3954b17f7` ends at the response headers
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:73-74`, `:93-94`). posthog-js ends at
+the complete response too (`packages/browser-common/src/replay/network-plugin.ts:522` at
+`origin/main` `a2666eb79`).
+
+Covering test: none. posthog-ios `PostHogTests/NetworkSampleTest.swift:29-52` covers only how a given
+start and duration are written.
+
+Known divergence, posthog-android `origin/main` `3954b17f7`: it takes both times from the OkHttp
+response (`PostHogOkHttpInterceptor.kt:73-74`). After a redirect they belong to the last hop, not to
+the app's request. On a cache hit that needs no network they belong to the earlier request that
+filled the cache, so the item can have a time before the recording started.
+
+#### Scenario: The hook reports the complete response
+- **GIVEN** a hook that reports when the response body is complete
+- **WHEN** a request starts at `T`, the headers arrive at `T + 100` ms and the body is complete at `T + 400` ms
+- **THEN** the item has `timestamp: T` and `duration: 400`
+
+#### Scenario: The hook reports only the headers
+- **GIVEN** a hook that reports only when the response headers arrive
+- **WHEN** a request starts at `T`, the headers arrive at `T + 100` ms and the body is complete at `T + 400` ms
+- **THEN** the item has `timestamp: T` and `duration: 100`
+
+#### Scenario: The end is not visible
+- **GIVEN** a request whose end the SDK cannot see
+- **WHEN** the SDK records the request
+- **THEN** the item has no `duration` field
+
+### Requirement: Requests without a response
+
+The SDK SHALL record a request that fails before any response arrives, for example on a timeout, a
+lost connection, a DNS failure or a cancel, with `responseStatus` omitted. It SHALL NOT send `0`, a
+negative number or a made-up status in its place. A request whose end the SDK cannot see is the only
+exception (see "Request start and duration").
+
+A response with an error status, such as 404 or 500, is a response. It SHALL be recorded with that
+status.
+
+Reference: posthog-ios `origin/main` `bbdafdaad`
+(`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:77-98` records a task that completes
+with an error, `:109-113` leaves the status out when there is no HTTP response).
+
+Covering test: none for a failed request. posthog-ios `PostHogTests/NetworkSampleTest.swift:74-91`
+covers the omitted field.
+
+Known divergence, posthog-android `origin/main` `3954b17f7`: an exception from the HTTP call leaves
+the interceptor before the capture step, so a failed request is not recorded
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:41-49`).
+
+Allowed, posthog-ios `origin/main` `bbdafdaad`: it cannot see the end of a task that has no completion
+handler. It records such a task, failed or not, only when another task is created or completes after
+it (`URLSessionInterceptor.swift:69`, `:96`, `:150-162`). If no other task follows, it is not recorded.
+
+#### Scenario: The connection fails
+- **GIVEN** network timing capture is on and session replay is active
+- **WHEN** the app sends a request to a host that cannot be reached, and the SDK's hook sees it fail
+- **THEN** the SDK records one item with the request's `name`, `method` and `timestamp`
+- **AND** the item has no `responseStatus` field
+
+#### Scenario: The server answers with an error status
+- **GIVEN** network timing capture is on and session replay is active
+- **WHEN** the server answers a request with status 500
+- **THEN** the SDK records the item with `responseStatus: 500`
+
+### Requirement: Transfer size
+
+`transferSize` SHALL be the sum, in bytes, of the request and response body sizes that the HTTP
+client reports. The SDK SHALL omit it when that size is unknown or not greater than 0, except for a
+cache hit as described next.
+
+The replay player reads `transferSize: 0` as "served from cache". An SDK MAY send `0` when its HTTP
+client reports that the response body came from its cache, and SHALL NOT send `0` for any other
+response. An SDK whose HTTP client has no cache signal never sends `0`, because an empty response would
+then show as a cache hit.
+
+Reference: posthog-ios `origin/main` `bbdafdaad`
+(`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:122-126` sets the size only when it is
+greater than 0). posthog-android `origin/main` `3954b17f7`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:75-86` sends `0` on a cache hit).
+
+Covering test: none for this rule. posthog-ios `PostHogTests/NetworkSampleTest.swift:93-106` shows
+that the sample type itself keeps a `0`, so only the interceptor applies the rule.
+
+Known divergence, posthog-android `origin/main` `3954b17f7`: it also sends `0` for a response that is
+empty and did not come from the cache (`:83-86`), and for a response that the server sent in full after
+it rejected the cached copy. OkHttp sets `cacheResponse` in that case too, and the interceptor checks
+only that field (`:79-82`).
+
+#### Scenario: A response with a known size
+- **GIVEN** a request with no body
+- **WHEN** the response reports a 2,048-byte body
+- **THEN** the item has `transferSize: 2048`
+
+#### Scenario: A request with a body
+- **GIVEN** a request with a 100-byte body
+- **WHEN** the response reports a 2,048-byte body
+- **THEN** the item has `transferSize: 2148`
+
+#### Scenario: An empty response
+- **GIVEN** a request with no body
+- **WHEN** the server answers with status 204 and no body, and the response did not come from a cache
+- **THEN** the item has no `transferSize` field
+
+#### Scenario: The server replaces the cached copy
+- **GIVEN** an SDK that sends `0` for cache hits, and a cached copy that the HTTP client must check with the server
+- **WHEN** the server answers that check with status 200 and a new 2,048-byte body
+- **THEN** the item has `transferSize: 2048`
+
+### Requirement: Recorded URL
+
+`name` SHALL be the URL of the request that the app sent, with its query string and fragment.
+
+The SDK SHOULD remove the user name and password (`user:password@`) from the URL before it records
+the item. The rest of the URL SHALL stay the same.
+
+When the HTTP client follows redirects for the app, the SDK SHALL record one item for the app's
+request, with the original URL and the status of the final response.
+
+Reference: posthog-android `origin/main` `3954b17f7`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:42-46` and `:70-72` read the URL from
+the request that the app sent, and the status from the final response). posthog-ios `origin/main`
+`bbdafdaad` (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:44-63` reads the URL from
+`originalRequest`, `:109-113` the status from the task's final response).
+
+Covering test: none for redirects, the query string or the user name and password.
+
+The removal of the user name and password is decided for this spec, not taken from a reference. No
+merged SDK does it: posthog-android and posthog-ios record the URL as is at the lines above, and the
+posthog-js cleaning step does not remove it
+(`packages/browser-common/src/replay/network-config.ts:309-310` at `origin/main` `a2666eb79`).
+
+#### Scenario: The query string is kept
+- **WHEN** the app sends a request to `https://api.example.com/items?page=2#top`
+- **THEN** the item has `name: "https://api.example.com/items?page=2#top"`
+
+#### Scenario: The user name and password are removed
+- **GIVEN** an SDK that follows the SHOULD above
+- **WHEN** the app sends a request to `https://user:secret@api.example.com/items?page=2`
+- **THEN** the item has `name: "https://api.example.com/items?page=2"`
+
+#### Scenario: A redirect is followed
+- **GIVEN** `https://api.example.com/old` answers with a 302 redirect to `https://api.example.com/new`, which answers with status 200
+- **WHEN** the app requests `https://api.example.com/old` and the HTTP client follows the redirect
+- **THEN** the SDK records one item with `name: "https://api.example.com/old"` and `responseStatus: 200`
+
+### Requirement: Own ingestion requests
+
+A filter for the SDK's own PostHog ingestion requests SHALL match the configured PostHog host and
+the ingestion paths together. The ingestion paths are the snapshot endpoint, `/batch`, `/e/` and
+`/i/`, after any path prefix of the configured host. The SDK SHALL still record a request to another
+host with the same path, and a request to another path on the PostHog host.
+
+When the SDK's own requests go through the HTTP client that it hooks, the SDK SHOULD NOT record its
+own PostHog ingestion requests. Without the filter, each recorded upload makes a new `$snapshot`,
+which makes a new upload.
+
+An SDK whose own requests do not go through the hook is not required to filter. Two examples are a
+hook that the app installs on its own HTTP client, and a managed-layer hook in an SDK that uploads
+from its native layer.
+
+Reference: posthog-ios `origin/main` `bbdafdaad`
+(`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:96-111` matches the API host
+and the snapshot endpoint, `/batch`, `/e/` and `/i/`; `:187-195` applies it to each request).
+posthog-js `origin/main` `a2666eb79` has the same filter for the same reason
+(`packages/browser-common/src/replay/network-config.ts:160-184`), but it matches the path without the
+host, so it is not the reference for the host check. posthog-android `origin/main` `3954b17f7` has no
+filter: the app adds the interceptor to its own client (`docs/getting-started.md:53-67`).
+
+Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:147-237`. posthog-js
+`packages/browser/src/__tests__/extensions/replay/config.test.ts:204-213`.
+
+#### Scenario: The SDK's own upload goes through the hook
+- **GIVEN** an SDK that hooks the HTTP client that it also uses for its own uploads
+- **WHEN** the SDK uploads a `$snapshot` event to the configured PostHog host
+- **THEN** the SDK does not record that upload
+
+#### Scenario: An app request with the same path is recorded
+- **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `https://us.i.posthog.com`
+- **WHEN** the app sends a request to `https://api.example.com/batch`
+- **THEN** the SDK records it
+
+#### Scenario: Another path on the PostHog host is recorded
+- **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `https://us.i.posthog.com`
+- **WHEN** the app sends a request to `https://us.i.posthog.com/flags`
+- **THEN** the SDK records it
+
+### Requirement: Delivery and session
+
+The SDK SHALL attribute a request to the session that was current when the request started, or to the
+session that was current when it completed. When the session changes while a request runs:
+
+- An SDK that uses the completion records the request in the new session.
+- An SDK that uses the start SHALL NOT record the request in the new session. It records the request in
+  the old session, or drops it.
+
+The SDK MAY send one `$snapshot` event for each request, or put several requests, or requests and
+other replay records, in one `$snapshot` event. In both cases each item SHALL keep its own
+`timestamp`.
+
+Reference: posthog-android `origin/main` `3954b17f7` uses the completion
+(`posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1126-1140`
+reads the session when it buffers the record) and sends the request with the pending touches
+(`:1101-1122`). posthog-ios `origin/main` `bbdafdaad` uses the start
+(`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:52-63`) and drops the record when that
+session is no longer the current one (`PostHog/Replay/PostHogReplayIntegration.swift:994-1000`,
+`:2523-2525`).
+
+Covering test: posthog-android
+`posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1664-1675`
+and posthog-ios `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (sent in one event with
+the pending touches; the ios test uses a manual wrapper). None for a request that spans a session change.
+
+#### Scenario: Batched records keep their own timestamps
+- **GIVEN** an SDK that puts several replay records in one `$snapshot` event
+- **WHEN** one event holds a request that started at `T` and a request that started at `T + 50` ms
+- **THEN** the items have the timestamps `T` and `T + 50`
+
+#### Scenario: The session changes while a request runs
+- **GIVEN** a request that starts in session A
+- **WHEN** session B starts before the request completes, and session B records
+- **THEN** an SDK that uses the completion records the request in session B
+- **AND** an SDK that uses the start does not record the request in session B

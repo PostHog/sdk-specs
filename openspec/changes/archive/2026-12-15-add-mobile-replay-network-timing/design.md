@@ -59,8 +59,9 @@ All of these were decided on 2026-12-15.
    the manual API of posthog-unity does, and that API is out of scope. It is a SHOULD, so posthog-ios and
    posthog-android do not become non-conforming at once.
 7. **The own-upload filter depends on the hook.** posthog-ios hooks all of `URLSession`, its own uploads
-   included, so it must filter or it records its own traffic without end. A hook that the app installs
-   on its own client does not see SDK uploads.
+   included, so it must filter or it records its own traffic without end. posthog-js always filters for
+   the same reason. So the rule is a SHALL NOT for uploads that go through the hook. A hook that the app
+   installs on its own client does not see SDK uploads, unless the app gives that client to the SDK (V16).
 8. **Start or end are both allowed for the event timestamp and the session.** The two native SDKs
    differ, and the item's own `timestamp` is always the start, so the player can place the request.
 9. **One request per event or a batch are both allowed.** Both native SDKs put one request in an event,
@@ -105,7 +106,7 @@ Path shorthands:
 | Transfer size | `Interceptor:122-126` | `OkHttp:75-86` | **None** |
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
 | Recorded URL: credentials | not done | not done | **None**, decided here |
-| Own ingestion requests | `NetPlugin:96-111`, `:187-195` | no filter, not required | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
+| Own ingestion requests | `NetPlugin:96-111`, `:187-195` | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
 | Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000` | `ReplayIntegration:1101-1140` | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change |
 
 ## Duration end for each SDK
@@ -139,6 +140,7 @@ Needs a follow-up in the SDK:
 | V13 | android | `reset()` turns the value off in memory until the next flags response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`) | Remote network timing value |
 | V14 | android | Takes the start from OkHttp's `sentRequestAtMillis` (`OkHttp:73`). OkHttp sets it in its last interceptor, after the connection setup (`CallServerInterceptor.kt:35`, `RealCall.kt:176-186` at OkHttp 4.12.1). The start is late, and the duration is too short by the setup time | Request start and duration |
 | V15 | ios | When requests overlap, `finishAll()` can record a completed task before its completion handler runs (`Interceptor:69`, `:96`, `:150-162`). The handler then finds no stored sample (`:90-92`), so the item has no `duration` although the end is visible. Follow-up: `finishAll()` skips a task that has a wrapped completion handler | Request start and duration |
+| V16 | android | Has no filter for its own uploads. Its interceptor sits on a client that the app owns, so it normally does not see them. But an app can set the internal option `PostHogConfig.httpClient` (`@PostHogInternal`, `posthog/src/main/java/com/posthog/PostHogConfig.kt:406-407`) to a client with the interceptor. The SDK then uploads through the hook (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:86-87`), and it records its own uploads | Own ingestion requests |
 
 V9 and V11 are accepted, so they are in the next list.
 
@@ -160,11 +162,6 @@ Allowed by the spec, listed so nobody reports them as bugs:
   such pause.
 - posthog-js matches its own uploads by path, without the host (`network-config.ts:172-182`). The spec
   follows ios here, because a mobile app can call another host with the same path.
-- android has no filter for own uploads. Its interceptor sits on a client that the app owns. The
-  internal option `PostHogConfig.httpClient` (`@PostHogInternal`,
-  `posthog/src/main/java/com/posthog/PostHogConfig.kt:406-407`) can put a client with the interceptor on
-  the SDK's own uploads (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:86-87`), and then the
-  SHOULD applies.
 - ios uses the session at the request start, android the one at completion. On ios a request that
   spans a session change is dropped, because the record's session is no longer the current one
   (`PostHogReplayIntegration.swift:994-1000`, `:2523-2525`).
@@ -192,7 +189,7 @@ rebases:
 
 | # | Point | This change | The draft |
 | --- | --- | --- | --- |
-| O1 | Own ingestion requests | SHOULD NOT record, and only when SDK uploads go through the hook | SHALL NOT, for every mobile SDK |
+| O1 | Own ingestion requests | SHALL NOT record, but only when SDK uploads go through the hook | SHALL NOT, for every mobile SDK |
 | O2 | Local and remote | Both must be on | posthog-js rule for headers and bodies: a local `false` wins, otherwise local `true` or remote `true` (its open decision D1) |
 | O3 | When the remote value is read | Current value for each request | At replay start and on each config update |
 | O4 | `responseStatus` | Omitted when there is no response | Its wire scenario always has one |

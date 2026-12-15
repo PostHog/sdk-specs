@@ -497,29 +497,42 @@ the ingestion paths together. The ingestion paths are the snapshot endpoint, `/b
 `/i/`, after any path prefix of the configured host. The SDK SHALL still record a request to another
 host with the same path, and a request to another path on the PostHog host.
 
-When the SDK's own requests go through the HTTP client that it hooks, the SDK SHOULD NOT record its
-own PostHog ingestion requests. Without the filter, each recorded upload makes a new `$snapshot`,
-which makes a new upload.
+When the SDK's own requests go through the HTTP client that it hooks, the SDK SHALL NOT record its own
+PostHog ingestion requests. Without the filter, each recorded upload makes a new `$snapshot`, which makes
+a new upload.
 
-An SDK whose own requests do not go through the hook is not required to filter. Two examples are a
-hook that the app installs on its own HTTP client, and a managed-layer hook in an SDK that uploads
-from its native layer.
+An SDK whose own requests do not go through the hook is not required to filter. Two examples are a hook
+that the app installs on its own HTTP client, and a managed-layer hook in an SDK that uploads from its
+native layer. When the app can also give the hooked client to the SDK for its uploads, the uploads do go
+through the hook, and the SDK needs the filter.
 
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:96-111` matches the API host
 and the snapshot endpoint, `/batch`, `/e/` and `/i/`; `:187-195` applies it to each request).
-posthog-js `origin/main` `a2666eb79` has the same filter for the same reason
-(`packages/browser-common/src/replay/network-config.ts:160-184`), but it matches the path without the
-host, so it is not the reference for the host check. posthog-android `origin/main` `3954b17f7` has no
-filter: the app adds the interceptor to its own client (`docs/getting-started.md:53-67`).
+posthog-js `origin/main` `a2666eb79` has the same filter for the same reason, and it is always on
+(`packages/browser-common/src/replay/network-config.ts:160-184`). It matches the path without the host, so
+it is not the reference for the host check. posthog-android `origin/main` `3954b17f7` has no filter: the
+app adds the interceptor to its own client (`docs/getting-started.md:53-67`).
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:147-237`. posthog-js
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:204-213`.
+
+Known divergence, posthog-android `origin/main` `3954b17f7`: an app can set the internal option
+`PostHogConfig.httpClient` to a client that has the interceptor
+(`posthog/src/main/java/com/posthog/PostHogConfig.kt:406-407`). The SDK then sends its uploads with that
+client (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:86-87`). They go through the hook, and
+nothing filters them. posthog-android needs a follow-up.
 
 #### Scenario: The SDK's own upload goes through the hook
 - **GIVEN** an SDK that hooks the HTTP client that it also uses for its own uploads
 - **WHEN** the SDK uploads a `$snapshot` event to the configured PostHog host
 - **THEN** the SDK does not record that upload
+
+#### Scenario: An upload does not cause another upload
+- **GIVEN** an SDK whose own uploads go through the hook, with network timing capture on and session replay active
+- **WHEN** the SDK uploads one `$snapshot` event, and the app sends no request and shows no change after it
+- **THEN** the SDK queues no `rrweb/network@1` event for that upload
+- **AND** the SDK makes no other upload because of it
 
 #### Scenario: An app request with the same path is recorded
 - **GIVEN** an SDK that filters its own ingestion requests, with the PostHog host `https://us.i.posthog.com`

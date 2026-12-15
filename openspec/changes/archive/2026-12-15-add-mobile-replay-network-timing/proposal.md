@@ -28,8 +28,8 @@ on Android. Flutter inherits the remote config difference, because each platform
 - **New requirement: Recorded URL.** The original URL with query and fragment by default, and the final
   status after a redirect. The SDK SHOULD remove the user name and password. It can redact query values,
   or let the app rewrite the URL or drop the item.
-- **New requirement: Own ingestion requests.** An SDK that hooks the client it uploads with SHOULD
-  skip its own uploads.
+- **New requirement: Own ingestion requests.** An SDK whose uploads go through the client that it hooks
+  SHALL NOT record them.
 - **New requirement: Delivery and session.** One request per event or a batch are both fine. The
   session is the one at the request start or at its completion.
 
@@ -55,9 +55,10 @@ _None._
   (V10), the size when one body size is unknown or the request fails (V8), and the SHOULD on URL
   credentials. Two differences are accepted: the manual wrappers skip the gates (V9), and a task without a
   completion handler is recorded late or not at all (V11).
-- **posthog-android:** needs a follow-up for the remote value (before load, boolean `true`, missing
-  key, after `reset()`), failed requests, `transferSize`, and the request start: before the connection
-  setup, after a redirect and on a cache hit (V1 to V8, V13 and V14).
+- **posthog-android:** needs a follow-up for the remote value (before load, boolean `true`, missing key,
+  after `reset()`), failed requests, `transferSize`, the request start (before the connection setup, after
+  a redirect and on a cache hit), and its own uploads when the app gives it a client with the interceptor
+  (V1 to V8, V13, V14 and V16).
 - **posthog-flutter:** the pending stack matches, except that on Android it inherits the remote value
   rule from posthog-android.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows

@@ -447,6 +447,12 @@ boolean (`lazy-loaded-session-recorder.ts:171-176`, `:782-783`). So a value of a
 - **WHEN** the remote config holds `"capturePerformance": {"network_timing": true, "web_vitals": false}`
 - **THEN** the SDK records requests
 
+#### Scenario: An object with network_timing false is off
+- **GIVEN** the previous remote config had network timing on, and the SDK records requests
+- **WHEN** a newer remote config holds `"capturePerformance": {"network_timing": false}`
+- **AND** another request starts and completes after that config loaded
+- **THEN** the SDK does not record that request
+
 #### Scenario: An object without network_timing is off
 - **GIVEN** the local option is on and session replay is active
 - **WHEN** the remote config holds `"capturePerformance": {"web_vitals": true}`
@@ -456,6 +462,12 @@ boolean (`lazy-loaded-session-recorder.ts:171-176`, `:782-783`). So a value of a
 - **GIVEN** the previous remote config had network timing on
 - **WHEN** a newer remote config has no `capturePerformance` key
 - **THEN** the SDK does not record requests
+
+#### Scenario: A null value is off
+- **GIVEN** the previous remote config had network timing on, and the SDK records requests
+- **WHEN** a newer remote config holds `"capturePerformance": null`
+- **AND** another request starts and completes after that config loaded
+- **THEN** the SDK does not record that request
 
 #### Scenario: A value of another type is off
 - **GIVEN** the local option is on and session replay is active

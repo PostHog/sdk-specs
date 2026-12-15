@@ -126,6 +126,7 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
 ## Interactions
 
 - **remote-config** — fetches and caches `capturePerformance`. This spec owns how mobile replay reads it.
+  Only the remote config endpoint sets the value, not a feature flags response.
 - **is-session-replay-active** — is the third gate.
 - **session-replay-ingestion-controls / session-replay-trigger-groups** — decide whether replay is
   active. They have no separate rule for network timing.
@@ -384,8 +385,9 @@ When no remote config is loaded, the value SHALL be off. A config that the SDK r
 cache counts as loaded, so its value applies until a newer remote config replaces it. This SHALL hold for
 an off value too: the SDK keeps it off after a relaunch.
 
-Only a remote config changes the value. A feature flags response that does not carry
-`capturePerformance` SHALL NOT change it.
+Only the remote config endpoint changes the value. A feature flags response SHALL NOT change it, also when
+it carries `capturePerformance`. `remote-config` lets some SDKs reuse config fields from a flags response.
+Network timing does not use them.
 
 `capturePerformance` is project-scoped config, not user-scoped state. `reset()` SHALL NOT clear the cached
 value or turn it off. Requests after `reset()` use the same value until a newer remote config changes it.
@@ -399,15 +401,19 @@ Reference: posthog-ios `origin/main` `bbdafdaad`
 and an object with a boolean `network_timing` the same way, and an unset value is off at `:765-788`;
 `packages/browser/src/posthog-core.ts:4103-4109` and `:4141-4143` keep the replay config, which holds the
 value, across `reset()`). posthog-android `origin/main` `3954b17f7` restores the cached value at
-`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:791-802`.
+`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:791-802`. On a flags response,
+posthog-android applies the cached value again and ignores the key (`:1111-1113`). js-core copies only the
+replay off switch from it (posthog-js `packages/core/src/posthog-core.ts:1042-1060` at `a2666eb79`).
+posthog-ios writes the config only from the remote config endpoint
+(`PostHog/PostHogRemoteConfig.swift:264-270`).
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:60-145` (no config, missing
 key, `true`, `false`, object, empty object, object without the key). posthog-js
-`packages/browser/src/__tests__/extensions/replay/lazy-sessionrecording.test.ts:822-854` (the rows with
-only a remote value). For the cached value, posthog-android
-`posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:1509-1524`. For a flags response
-with no `capturePerformance`, `:1750-1787` in the same file. For `reset()`, posthog-ios
-`PostHogTests/PostHogRemoteConfigTest.swift:1148-1164`.
+`packages/browser/src/__tests__/extensions/replay/lazy-sessionrecording.test.ts:822-854` (the rows with only
+a remote value). For the cached value, posthog-android
+`posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:1509-1524`. For a flags response with
+no `capturePerformance`, `:1750-1787` in the same file, and for one that carries it, `:1955-1986`. For
+`reset()`, posthog-ios `PostHogTests/PostHogRemoteConfigTest.swift:1148-1164`.
 
 Known divergence, posthog-android `origin/main` `3954b17f7`: it records before the first remote config
 loads (`PostHogOkHttpInterceptor.kt:33-39`, `PostHogRemoteConfig.kt:177-178`, pinned by
@@ -465,6 +471,11 @@ boolean (`lazy-loaded-session-recorder.ts:171-176`, `:782-783`). So a value of a
 #### Scenario: A flags response does not change the value
 - **GIVEN** the remote config has network timing on, and the SDK records requests
 - **WHEN** a feature flags response without a `capturePerformance` key arrives
+- **THEN** the SDK still records requests
+
+#### Scenario: A flags response that carries the key does not change the value
+- **GIVEN** the remote config has network timing on, and the SDK records requests
+- **WHEN** a feature flags response with `"capturePerformance": false` arrives
 - **THEN** the SDK still records requests
 
 #### Scenario: The value survives reset

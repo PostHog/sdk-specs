@@ -788,6 +788,9 @@ these calls came after the start.
 This rule too is decided for this spec, not taken from posthog-js. The posthog-js difference in "Capture
 gates" applies to `reset()` and `optOut()` as well.
 
+An SDK with two hooks that can see the same request SHALL record it once. An example is a hybrid SDK whose
+managed layer and embedded native SDK both have a hook.
+
 The SDK MAY send one `$snapshot` event for each request, or put several requests, or requests and
 other replay records, in one `$snapshot` event. In both cases each item SHALL keep its own
 `timestamp`.
@@ -805,11 +808,15 @@ and those that are recorded late, also those of the manual wrappers. `optOut()` 
 `close()` stops the hook in the same way (`PostHogSDK.swift:3997`). In a native app it also ends the session
 (`:3991`), so the check drops the requests of the manual wrappers.
 
+For two hooks, posthog-flutter `origin/main` `4521cd2e6` is the reference. It turns the native ios capture
+off (`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:365-366`),
+so only a hook in its managed layer can record a request there.
+
 Covering test: posthog-android
-`posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1664-1675`
-and posthog-ios `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (sent in one event with
-the pending touches; the ios test uses a manual wrapper). None for a request that spans a session change,
-`reset()`, `optOut()` or `close()`.
+`posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1664-1675` and
+posthog-ios `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (sent in one event with the pending
+touches; the ios test uses a manual wrapper). None for a request that spans a session change, `reset()`,
+`optOut()` or `close()`, or for a request that two hooks see.
 
 Known divergence, posthog-android `origin/main` `3954b17f7`: it reads the session when it buffers the record
 (`PostHogReplayIntegration.kt:1126-1140`), and the event gets the distinct id that is current then
@@ -837,6 +844,12 @@ replay is active again and before that read. It is not recorded in the new sessi
 - **GIVEN** an SDK that puts several replay records in one `$snapshot` event
 - **WHEN** one event holds a request that started at `T` and a request that started at `T + 50` ms
 - **THEN** the items have the timestamps `T` and `T + 50`
+
+#### Scenario: Two hooks see the same request
+- **GIVEN** a hybrid SDK with a hook in its managed layer and a hook in its embedded native SDK
+- **AND** all gates are open
+- **WHEN** the app sends one request that both hooks can see
+- **THEN** the SDK records one item for that request
 
 #### Scenario: The session changes while a request runs
 - **GIVEN** a request that starts in session A

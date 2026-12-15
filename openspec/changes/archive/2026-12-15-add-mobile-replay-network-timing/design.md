@@ -14,6 +14,7 @@ References were read at these commits, after a fetch on 2026-12-15:
 | posthog-android | `origin/main` | `3954b17f7` |
 | posthog-js | `origin/main` | `a2666eb79` |
 | posthog-unity | `origin/main` | `c6b7a6ab6` |
+| posthog-flutter | `origin/main` | `4521cd2e6` |
 | PostHog/posthog | `origin/master` | `91bf421c3` |
 
 The reference tests were read, not run.
@@ -136,7 +137,7 @@ Path shorthands:
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
 | Recorded URL: user name and password | diverges (V23), `Interceptor:44-63` | diverges (V23), `OkHttp:70` | **None**, decided here |
 | Own ingestion requests | `NetPlugin:96-111`, `:187-195` | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
-| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907`, `close()` `:3991`, `:3997` | `ReplayIntegration:1101-1140`; `reset()`, `optOut()` and `close()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()`, `optOut()` or `close()` |
+| Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907`, `close()` `:3991`, `:3997` | `ReplayIntegration:1101-1140`; `reset()`, `optOut()` and `close()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()`, `optOut()` or `close()`, or for two hooks |
 
 ## Duration end for each SDK
 

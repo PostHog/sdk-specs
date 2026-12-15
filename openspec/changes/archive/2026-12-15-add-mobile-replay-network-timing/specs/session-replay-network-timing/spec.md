@@ -618,9 +618,8 @@ response, and `name` is empty.
 
 A filter for the SDK's own PostHog ingestion requests SHALL match the configured PostHog host and the
 ingestion paths together. The ingestion paths are the snapshot endpoint, `/batch`, `/e/` and `/i/`, after
-any path prefix of the configured host. An SDK MAY also skip other PostHog paths on the configured host
-that can carry credentials. The SDK SHALL still record a request to another host with the same path, and a
-request to any other path on the PostHog host.
+any path prefix of the configured host. The SDK SHALL still record a request to another host with the same
+path, and a request to any other path on the PostHog host.
 
 A request matches a listed path when its own path, after the host's path prefix, equals the listed path or
 continues it at a `/`. So `/i/v1/analytics/events` matches `/i/`, and `/batches` does not match `/batch`.

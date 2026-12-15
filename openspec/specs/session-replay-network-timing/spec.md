@@ -99,7 +99,7 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
 - A request that fails with no response is recorded without `responseStatus`.
 - A response with an error status is recorded with that status.
 - A malformed `capturePerformance` value is off.
-- An unknown size, or an unknown end, leaves its field out. No stand-in value is sent.
+- An unknown size of either body, or an unknown end, leaves its field out. No stand-in value is sent.
 
 ## Concurrency & ordering guarantees
 
@@ -469,13 +469,17 @@ it (`URLSessionInterceptor.swift:69`, `:96`, `:150-162`). If no other task follo
 
 ### Requirement: Transfer size
 
-`transferSize` SHALL be the sum, in bytes, of the request and response body sizes that the HTTP
-client reports. The SDK SHALL omit it when that size is unknown or not greater than 0, except for a
-cache hit as described next.
+`transferSize` SHALL be the sum, in bytes, of the request and response body sizes that the HTTP client
+reports. A body that does not exist counts as 0. The SDK SHALL omit `transferSize` when the size of either
+body is unknown, or when the sum is not greater than 0. The only exception is the `0` of a cache hit, as
+described next.
 
-`transferSize: 0` is reserved for a cache hit. An SDK MAY send `0` when its HTTP client reports that the
-response body came from its cache, and SHALL NOT send `0` for any other response. An SDK whose HTTP client
-has no cache signal never sends `0`.
+When a request fails before any response arrives, the size of its response is unknown. So its item has no
+`transferSize`, also when the request had a body.
+
+`transferSize: 0` is reserved for a cache hit. An SDK MAY send `0`, in place of the sum, when its HTTP
+client reports that the response body came from its cache. It SHALL NOT send `0` for any other response.
+An SDK whose HTTP client has no cache signal never sends `0`.
 
 The replay player does not show a mobile cache hit yet. It shows no size for `0`. It labels an item as
 cached only when `decodedBodySize` is also greater than 0, or when the item also has a response body
@@ -496,6 +500,20 @@ empty and did not come from the cache (`:83-86`), and for a response that the se
 it rejected the cached copy. OkHttp sets `cacheResponse` in that case too, and the interceptor checks
 only that field (`:79-82`).
 
+Known divergence, posthog-android `origin/main` `3954b17f7`: it sends a sum when one size is unknown.
+OkHttp reports an unknown length as -1, and the interceptor adds it (`PostHogOkHttpInterceptor.kt:75-86`).
+A 100-byte request body with a response of unknown length gives 99. A request body of unknown length with
+a 2,048-byte response gives 2047. A response that OkHttp decompresses has an unknown length too
+(`BridgeInterceptor.kt:90-103` at OkHttp 4.12.1), so this is common.
+
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: it also sends a sum when one size is unknown.
+`expectedContentLength` is -1 when the length is unknown, and the interceptor adds it
+(`URLSessionInterceptor.swift:122-126`; the manual wrappers do the same at
+`URLSessionExtension.swift:263-266`). A 100-byte request body with a response of unknown length gives 99.
+A failed request with a 100-byte body gives 100, because a missing response counts as 0. The request size
+comes only from `httpBody`, so a body that the app sends as a stream or through an upload task counts as
+0.
+
 #### Scenario: A response with a known size
 - **GIVEN** a request with no body
 - **WHEN** the response reports a 2,048-byte body
@@ -505,6 +523,16 @@ only that field (`:79-82`).
 - **GIVEN** a request with a 100-byte body
 - **WHEN** the response reports a 2,048-byte body
 - **THEN** the item has `transferSize: 2148`
+
+#### Scenario: The response size is unknown
+- **GIVEN** a request with a 100-byte body
+- **WHEN** the server sends a chunked response, and the HTTP client reports no length for it
+- **THEN** the item has no `transferSize` field
+
+#### Scenario: A failed request with a body
+- **GIVEN** a request with a 100-byte body
+- **WHEN** the request fails before any response arrives, and the SDK records it
+- **THEN** the item has no `transferSize` field
 
 #### Scenario: An empty response
 - **GIVEN** a request with no body

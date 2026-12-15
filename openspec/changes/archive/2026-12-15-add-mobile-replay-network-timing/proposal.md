@@ -23,8 +23,8 @@ on Android. Flutter inherits the remote config difference, because each platform
   client, or when the hook first sees it, before the connection setup. The end is the complete response
   where the SDK's hook reports it, otherwise the response headers. A cache hit has its own times.
 - **New requirement: Requests without a response.** Recorded, with `responseStatus` omitted.
-- **New requirement: Transfer size.** Omitted unless greater than 0. Only a response body from the
-  cache can be `0`.
+- **New requirement: Transfer size.** The sum of the two body sizes. Omitted when either size is unknown,
+  or when the sum is not greater than 0. Only a response body from the cache can be `0`.
 - **New requirement: Recorded URL.** The original URL with query and fragment, and the final status
   after a redirect. The SDK SHOULD remove the user name and password.
 - **New requirement: Own ingestion requests.** An SDK that hooks the client it uploads with SHOULD
@@ -50,10 +50,10 @@ _None._
 ## Impact
 
 - **posthog-ios:** matches on the main path for requests that do not overlap. When requests overlap, an
-  item can lose its `duration` (V15 in `design.md`). Not yet: the URL that the manual wrappers record, the
-  size of a response with unknown length (V8 and V10), and the SHOULD on URL credentials. Two differences
-  are accepted: the manual wrappers skip the gates (V9), and a task without a completion handler is
-  recorded late or not at all (V11).
+  item can lose its `duration` (V15 in `design.md`). Not yet: the URL that the manual wrappers record
+  (V10), the size when one body size is unknown or the request fails (V8), and the SHOULD on URL
+  credentials. Two differences are accepted: the manual wrappers skip the gates (V9), and a task without a
+  completion handler is recorded late or not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, boolean `true`, missing
   key, after `reset()`), failed requests, `transferSize`, and the request start: before the connection
   setup, after a redirect and on a cache hit (V1 to V8, V13 and V14).

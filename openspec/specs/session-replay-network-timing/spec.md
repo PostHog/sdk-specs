@@ -261,10 +261,10 @@ Exception, posthog-ios manual wrappers: the `URLSession` helpers that the app ca
 exception is accepted as it is. It covers only these helpers, and only gates 1 and 2. The opt-out rule
 above still applies to them.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: the interceptor reads no state before it
-sends the request (`PostHogOkHttpInterceptor.kt:41-49`), and it checks the gates only after the response
-(`:62-69`). So when a request starts while the user is opted out, and `optIn()` starts replay before the
-request completes, the SDK records it.
+Known divergence, posthog-android `origin/main` `3954b17f7`: the interceptor does not read the opt-out
+state before it sends the request (`PostHogOkHttpInterceptor.kt:41-49`), and it checks the gates only
+after the response (`:62-69`). So when a request starts while the user is opted out, and `optIn()` starts
+replay before the request completes, the SDK records it.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers do not read the opt-out
 state. They read the session id at the start (`URLSessionExtension.swift:28`), and the SDK drops the

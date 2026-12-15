@@ -52,9 +52,10 @@ _None._
 
 - **posthog-ios:** matches on the main path for requests that do not overlap. When requests overlap, an
   item can lose its `duration` (V15 in `design.md`). Not yet: the URL that the manual wrappers record
-  (V10), the size when one body size is unknown or the request fails (V8), and the SHOULD on URL
-  credentials. Two differences are accepted: the manual wrappers skip the gates (V9), and a task without a
-  completion handler is recorded late or not at all (V11).
+  (V10), the size when one body size is unknown or the request fails (V8), two cases where the app turns
+  the local option off and on again (V17, V18), and the SHOULD on URL credentials. Two differences are
+  accepted: the manual wrappers skip the gates (V9), and a task without a completion handler is recorded
+  late or not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, boolean `true`, missing key,
   after `reset()`), failed requests, `transferSize`, the request start (before the connection setup, after
   a redirect and on a cache hit), and its own uploads when the app gives it a client with the interceptor

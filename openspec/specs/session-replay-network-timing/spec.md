@@ -219,10 +219,11 @@ The option can live on the replay config or on the network hook that the app ins
 
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:182-185` is the gate;
-`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:39-46` checks it at the start, `:78` and
-`:140-143` at completion; `PostHog/Replay/PostHogReplayIntegration.swift:2574-2610` starts or stops
-the plugin on each remote config load; the default is at
-`PostHog/Replay/PostHogSessionReplayConfig.swift:66-70`). posthog-android `origin/main` `3954b17f7`
+`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:39-42` checks it at the start, `:78-80` at
+completion, and `:140-143` when it records the stored sample;
+`PostHog/Replay/PostHogReplayIntegration.swift:2574-2610` starts or stops the plugin on each remote config
+load; the default is at `PostHog/Replay/PostHogSessionReplayConfig.swift:66-70`). posthog-android
+`origin/main` `3954b17f7`
 (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:62-69` checks the three gates once,
 at completion; the default is at `:20-25`). The posthog-js rule is at
 `packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:765-788`
@@ -241,6 +242,20 @@ Known divergence, posthog-react-native at posthog-js `origin/main` `a2666eb79`: 
 option with the cached remote value once, when replay starts, and passes the result to the native SDK as
 the local option (`packages/react-native/src/posthog-rn.ts:4777-4793`). If the cached value was off,
 capture stays off until a later start, even when the new remote config turns it on.
+
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: when a gate is closed at completion, the
+interceptor returns before it removes the stored sample (`URLSessionInterceptor.swift:78-80`). If the
+plugin was not stopped, as when the app turned the local option off, the sample stays. After the gates
+open again, the next request that starts or completes makes the SDK record the old one, without `duration`
+(`:150-162`).
+
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: the plugin's gate does not read the remote value.
+The SDK applies that value when it starts or stops the plugin. A remote config load looks only at the
+plugin types that the local options allow (`PostHogReplayIntegration.swift:2577-2592`,
+`PostHogSessionReplayConfig.swift:161-163`). So when the app turned the local option off and a config then
+sets the remote value to off, the plugin is not stopped. When the app turns the local option on again, the
+SDK records while the remote value is off. This lasts until the next config load or until recording
+restarts.
 
 #### Scenario: All gates are open
 - **GIVEN** the local option is on, the remote value is on and session replay is active

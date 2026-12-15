@@ -100,7 +100,7 @@ Path shorthands:
 | Requirement | posthog-ios `bbdafdaad` | posthog-android `3954b17f7` | Covering test |
 | --- | --- | --- | --- |
 | Network timing wire format | `PostHog/Replay/NetworkSample.swift:28-46`, `NetPlugin:197-207`, `PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` | `OkHttp:88-102`, `ReplayIntegration:1225-1234` | ios `NetworkSampleTest.swift:29-52`, `:74-91`; android plugin name only, `PostHogOkHttpInterceptorTest.kt:185-214` |
-| Capture gates | `NetPlugin:182-185`, `Interceptor:39-46`, `:78`, `:140-143` | `OkHttp:62-69` | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" |
+| Capture gates | `NetPlugin:182-185`, `Interceptor:39-42`, `:78-80`, `:140-143` | `OkHttp:62-69` | ios plugin start and stop only, `PostHogSessionReplayManualModeTest.swift:398-410`, `:451-498`. **None** for "gate closed, nothing recorded" |
 | Remote network timing value | `NetPlugin:76-94` | diverges, `RemoteConfig:766-789` | ios `PostHogSessionReplayPluginTest.swift:60-145`; js `lazy-sessionrecording.test.ts:822-854` |
 | Request start and duration | `Interceptor:52-63`, `:117-120` | start diverges, `OkHttp:73-74`, `:93-94` | **None** |
 | Requests without a response | `Interceptor:77-98`, `:109-113` | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
@@ -142,6 +142,8 @@ Needs a follow-up in the SDK:
 | V14 | android | Takes the start from OkHttp's `sentRequestAtMillis` (`OkHttp:73`). OkHttp sets it in its last interceptor, after the connection setup (`CallServerInterceptor.kt:35`, `RealCall.kt:176-186` at OkHttp 4.12.1). The start is late, and the duration is too short by the setup time | Request start and duration |
 | V15 | ios | When requests overlap, `finishAll()` can record a completed task before its completion handler runs (`Interceptor:69`, `:96`, `:150-162`). The handler then finds no stored sample (`:90-92`), so the item has no `duration` although the end is visible. Follow-up: `finishAll()` skips a task that has a wrapped completion handler | Request start and duration |
 | V16 | android | Has no filter for its own uploads. Its interceptor sits on a client that the app owns, so it normally does not see them. But an app can set the internal option `PostHogConfig.httpClient` (`@PostHogInternal`, `posthog/src/main/java/com/posthog/PostHogConfig.kt:406-407`) to a client with the interceptor. The SDK then uploads through the hook (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:86-87`), and it records its own uploads | Own ingestion requests |
+| V17 | ios | When a gate is closed at completion and the plugin was not stopped, the stored sample stays (`Interceptor:78-80`). After the gates open again, the next request that starts or completes makes the SDK record the old one, without `duration` (`:150-162`). Follow-up: remove the sample before the gate check | Capture gates |
+| V18 | ios | A remote config load does not stop an installed plugin whose type the local options no longer allow (`PostHogReplayIntegration.swift:2577-2592`, `PostHogSessionReplayConfig.swift:161-163`), and the plugin's gate does not read the remote value (`NetPlugin:182-185`). Local option off, then remote value off, then local option on: the SDK records while the remote value is off, until the next config load or until recording restarts | Capture gates |
 
 V9 and V11 are accepted, so they are in the next list.
 

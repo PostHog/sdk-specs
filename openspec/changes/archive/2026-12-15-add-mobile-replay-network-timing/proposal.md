@@ -30,9 +30,9 @@ on Android. Flutter inherits the remote config difference, because each platform
   a redirect that the client followed does not count.
 - **New requirement: Transfer size.** The sum of the two body sizes. Omitted when either size is unknown,
   or when the sum is not greater than 0. Only a response body from the cache can be `0`.
-- **New requirement: Recorded URL.** The original URL with query and fragment by default, and the final
-  status after a redirect. The SDK SHALL remove the user name and password. It can redact query values,
-  or let the app rewrite the URL or drop the item.
+- **New requirement: Recorded URL.** Only `http` and `https` requests are recorded. The original URL with
+  query and fragment by default, and the final status after a redirect. The SDK SHALL remove the user name
+  and password. It can redact query values, or let the app rewrite the URL or drop the item.
 - **New requirement: Own ingestion requests.** An SDK whose uploads go through the client that it hooks
   SHALL NOT record them.
 - **New requirement: Delivery and session.** One request per event or a batch are both fine. The session is
@@ -67,10 +67,10 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
   that the manual wrappers record (V10), the size when one body size is unknown, the request fails or the
   method is `HEAD` (V8), the status in the manual wrappers when a request fails after the headers (V26),
   three cases where the app changes the local option while replay records (V17, V18), a remote value sent as
-  the number `1` (V19), one opt-in case in the manual wrappers (V21), and app requests to an ingestion path
-  outside the path prefix of the PostHog host (V25). Two differences are accepted: the manual wrappers skip
-  the local option and the remote value (V9), and a task without a completion handler is recorded late or
-  not at all (V11).
+  the number `1` (V19), one opt-in case in the manual wrappers (V21), app requests to an ingestion path
+  outside the path prefix of the PostHog host (V25), and requests with a scheme other than `http` and
+  `https` (V27). Two differences are accepted: the manual wrappers skip the local option and the remote
+  value (V9), and a task without a completion handler is recorded late or not at all (V11).
 - **posthog-android:** needs a follow-up for the remote value (before load, after a relaunch with `false`,
   boolean `true`, `null` or another type, after `reset()`), requests that started while the user was opted
   out, requests that were running at `reset()`, `optOut()` or `close()`, failed requests, `transferSize`,

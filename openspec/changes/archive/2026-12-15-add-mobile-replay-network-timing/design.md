@@ -121,6 +121,12 @@ All of these were decided on 2026-12-15.
     posthog-ios meets the rule in its `URLSession` hook, for `close()` because it stops the hook. Its manual
     wrappers meet it for `reset()` and `close()`, but miss one case for `optOut()` (V21). Under React
     Native, ios misses one case for `reset()` (V24). posthog-android does not meet the rule (V22).
+19. **Only `http` and `https` requests are recorded.** `URLSession` also loads `data:` and `file:` URLs. A
+    `data:` URL is the content itself, and a `file:` URL is a local path. The rule matches posthog-js when
+    it records only the timing: it then reads the browser's performance entries
+    (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `:149-178` at `a2666eb79`), and the
+    Fetch standard reports the timing only for an HTTP(S) scheme (https://fetch.spec.whatwg.org/, "fetch
+    response handover"). OkHttp accepts only these two schemes. posthog-ios records the others (V27).
 
 ## Requirement, reference and test map
 
@@ -141,6 +147,7 @@ Path shorthands:
 | Requests without a response | `Interceptor:77-98`, `:109-113`; a failure after the headers diverges (V8, V26) | diverges, `OkHttp:41-49` | **None** for a failed request; ios `NetworkSampleTest.swift:74-91` for the omitted field |
 | Transfer size | `Interceptor:122-126`; an unknown size and `HEAD` diverge (V8) | `OkHttp:75-86`; an unknown size and an empty response diverge (V7, V8) | **None** |
 | Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113` | `OkHttp:42-46`, `:70-72` | **None** |
+| Recorded URL: scheme | diverges (V27), `Interceptor:62`, `NetPlugin:99` | conforms, OkHttp accepts only `http` and `https` | **None** |
 | Recorded URL: user name and password | diverges (V23), `Interceptor:44-63` | diverges (V23), `OkHttp:70` | **None**, decided here |
 | Own ingestion requests | `NetPlugin:96-111`, `:187-195`; a path outside the host's path prefix diverges (V25) | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
 | Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907`, `close()` `:3991`, `:3997` | `ReplayIntegration:1101-1140`; `reset()`, `optOut()` and `close()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper); android `PostHogReplayIntegrationTest.kt:1664-1675`. **None** for a session change, `reset()`, `optOut()` or `close()`, or for two hooks |
@@ -187,6 +194,7 @@ Needs a follow-up in the SDK:
 | V24 | react-native, on ios | The JavaScript layer owns the session, so the native `reset()` starts no new one (`PostHog/PostHogSessionManager.swift:78-81`, `:179-180`). The native SDK gets the new id at the next session read in JavaScript (`packages/react-native/src/posthog-rn.ts:3362-3376` at posthog-js `a2666eb79`), normally with the next event. `reset()` also stops replay until the next flags response (`PostHog/PostHogRemoteConfig.swift:1434-1458`). A request that was running at `reset()` and completes after that response but before that read is recorded in the old session, never in the new one. Found by reading the code, not by a test. Follow-up: send the new session id to the native SDK in `reset()` | Delivery and session |
 | V25 | ios | When the PostHog host has a path prefix and the request path does not start with it, the own-upload filter compares the whole path (`NetPlugin:134-141`, `:103-110`). With the host `https://proxy.example.com/ph`, an app request to `https://proxy.example.com/batch` is not recorded. The same holds for `/e/`, `/i/` and the snapshot endpoint. Follow-up: when the host has a prefix, match only a path that starts with it | Own ingestion requests |
 | V26 | ios | When a request fails after the response headers arrived, the manual wrappers pass no response to the record (`URLSessionExtension.swift:40-47`). So the item has no `responseStatus`. The `URLSession` hook keeps it (`Interceptor:109-113`) | Requests without a response |
+| V27 | ios | Records a request with any scheme. The `URLSession` hook stores the URL without a check (`Interceptor:62`), and its URL filter skips only requests to the PostHog host (`NetPlugin:99`). The manual wrappers do the same (`URLSessionExtension.swift:257`). So a `data:` URL puts its content into `name`, and a `file:` URL puts a local path there. Follow-up: skip a URL that is not `http` or `https` | Recorded URL |
 
 V9 and V11 are accepted, so they are in the next list.
 

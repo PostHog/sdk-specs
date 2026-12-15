@@ -671,6 +671,9 @@ from `httpBody`, so a body that the app sends as a stream or through an upload t
 
 By default, `name` SHALL be the URL of the request that the app sent, with its query string and fragment.
 
+The SDK SHALL record only requests with an `http` or `https` URL. It SHALL NOT record a request with another
+scheme, such as `data:` or `file:`, because such a URL can hold the content itself or a local path.
+
 The SDK SHALL remove the user name and the password (`user:password@`) from the URL before it records the
 item. By default the SDK SHALL keep the rest of the URL as the app sent it. An SDK MAY redact query values
 or a fragment that can hold credentials, and MAY let the app rewrite the URL or drop the item before it is
@@ -688,7 +691,14 @@ the request that the app sent, and the status from the final response). posthog-
 `bbdafdaad` (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:44-63` reads the URL from
 `originalRequest`, `:109-113` the status from the task's final response).
 
-Covering test: none for redirects, the query string or the user name and password.
+The scheme rule matches posthog-js when it records only the timing. It then reads the browser's performance
+entries (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `:149-178` at `origin/main`
+`a2666eb79`), and the Fetch standard reports the timing of a request only when its URL has an HTTP(S) scheme
+(https://fetch.spec.whatwg.org/, "fetch response handover"). It wraps `fetch` and XHR only to record headers
+or bodies (`:1193-1211`), which this spec does not cover. posthog-android meets the rule, because OkHttp
+accepts only `http` and `https` URLs (`HttpUrl.kt:1245-1256` at OkHttp 4.12.1).
+
+Covering test: none for the scheme, redirects, the query string or the user name and password.
 
 The removal of the user name and the password is decided for this spec, not taken from a reference. The
 posthog-js cleaning step does not remove them
@@ -712,6 +722,17 @@ do not pass on the request (`PostHog/Replay/Plugins/Network/URLSessionExtension.
 `:208-214`, `:225-231`), so `name` comes from the response (`:257`). After a redirect it is the final URL,
 which can be a signed URL with a credential in its query string. When the request fails there is no
 response, and `name` is empty.
+
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: the `URLSession` hook records a request with any
+scheme. It stores the URL without a check (`URLSessionInterceptor.swift:62`), and its URL filter skips only
+requests to the PostHog host (`PostHogSessionReplayNetworkPlugin.swift:99`). The manual wrappers do not check
+the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-up.
+
+#### Scenario: A request with another scheme is not recorded
+- **GIVEN** network timing capture is on and session replay is active
+- **WHEN** the app sends a request to `data:text/plain;base64,c2VjcmV0` through the hooked client, and it completes
+- **THEN** the SDK records no item for it
+- **AND** no queued replay record holds `c2VjcmV0`
 
 #### Scenario: The query string is kept
 - **WHEN** the app sends a request to `https://api.example.com/items?page=2#top`

@@ -650,9 +650,15 @@ client (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:86-87`). They 
 nothing filters them. posthog-android needs a follow-up.
 
 #### Scenario: The SDK's own upload goes through the hook
-- **GIVEN** an SDK that hooks the HTTP client that it also uses for its own uploads
-- **WHEN** the SDK uploads a `$snapshot` event to the configured PostHog host
-- **THEN** the SDK does not record that upload
+- **GIVEN** an SDK whose own uploads go through the hook, with the PostHog host `https://us.i.posthog.com` and the snapshot endpoint `/s/`
+- **AND** network timing capture is on and session replay is active
+- **WHEN** the SDK sends a `POST` request to each of `https://us.i.posthog.com/batch`, `https://us.i.posthog.com/e/`, `https://us.i.posthog.com/i/` and `https://us.i.posthog.com/s/`
+- **THEN** the SDK records none of them
+
+#### Scenario: The PostHog host has a path prefix
+- **GIVEN** an SDK whose own uploads go through the hook, with the PostHog host `https://proxy.example.com/ph`
+- **WHEN** the SDK sends a `POST` request to `https://proxy.example.com/ph/batch`
+- **THEN** the SDK does not record it
 
 #### Scenario: An upload does not cause another upload
 - **GIVEN** an SDK whose own uploads go through the hook, with network timing capture on and session replay active

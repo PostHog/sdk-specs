@@ -84,8 +84,11 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
   size alone.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. Its items have no `duration`, because React Native sends its requests on ios without a
-  completion handler (V11). It reads the cached remote value once, when it sets up the native SDK (V12), and
-  it misses one case for a request that was running at `reset()` (V24).
+  completion handler (V11). It reads the cached remote value once, when it sets up the native SDK (V12). A
+  request that was running at `reset()`, or that completed before it and is not recorded yet, is recorded in
+  the old session when the SDK records it after replay is active again and before JavaScript reads the
+  session again (V24). `shutdown()` does not stop the native SDK, so a request that is running then is still
+  recorded (V28).
 - **posthog-js:** not affected. The browser shape stays as it is.
 - **Replay player (PostHog/posthog):** no change is needed to show an item. It already reads these fields,
   and it shows "No response" for an item with a method and no status

@@ -1089,8 +1089,16 @@ Known divergence, posthog-react-native on ios (posthog-js `a2666eb79`, posthog-i
 JavaScript layer owns the session, so the native `reset()` starts no new one
 (`PostHog/PostHogSessionManager.swift:78-81`, `:179-180`). The native SDK gets the new id at the next
 session read in JavaScript (`packages/react-native/src/posthog-rn.ts:3362-3376`), normally with the next
-event. A request that was running at `reset()` is recorded in the old session when it completes after
-replay is active again and before that read. It is not recorded in the new session.
+event. A request that was running at `reset()`, or that completed before it and is not recorded yet, is
+recorded in the old session when the SDK records it after replay is active again and before that read. It is
+not recorded in the new session.
+
+Known divergence, posthog-react-native on ios (posthog-js `a2666eb79`, posthog-ios `bbdafdaad`):
+`shutdown()` is the React Native name of `close()`, and it does not stop the native SDK. `_shutdown()` makes
+no native call (`packages/react-native/src/posthog-rn.ts:1149-1206`). The ios plugin forwards `reset()`
+(`packages/react-native-plugin/ios/PosthogReactNativePlugin.swift:628`) and the opt-out state (`:657`), but
+it has no close. So a request that was running at `shutdown()` is still recorded. posthog-react-native needs
+a follow-up.
 
 #### Scenario: Batched records keep their own timestamps
 - **GIVEN** an SDK that puts several replay records in one `$snapshot` event

@@ -401,6 +401,12 @@ boolean (`lazy-loaded-session-recorder.ts:171-176`, `:782-783`). So a value of a
 - **AND** a request starts and completes before a newer remote config arrives, while session replay is active
 - **THEN** the SDK records that request
 
+#### Scenario: The cached value survives reset and a relaunch
+- **GIVEN** the last remote config held `"capturePerformance": true`, and the local option is on
+- **WHEN** the app calls `reset()`, and the app then starts again
+- **AND** a request starts and completes before a newer remote config arrives, while session replay is active
+- **THEN** the SDK records that request
+
 #### Scenario: A cached on value applies at launch
 - **GIVEN** the last remote config held `"capturePerformance": true`
 - **AND** the local option is on and session replay is active after the app starts again

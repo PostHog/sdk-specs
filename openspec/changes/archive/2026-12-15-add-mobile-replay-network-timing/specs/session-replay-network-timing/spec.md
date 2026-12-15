@@ -223,6 +223,10 @@ key or has another type there (`:785-787`). After `reset()` the value is off unt
 response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`). posthog-android needs a
 follow-up to match this requirement.
 
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: it reads both values with `as? Bool`
+(`PostHogSessionReplayNetworkPlugin.swift:83`, `:87-88`). In Swift that cast also accepts the JSON number
+`1`, so the number counts as on. The number `2` and the string `"true"` are off, as they should be.
+
 #### Scenario: A boolean is used as is
 - **GIVEN** the local option is on and session replay is active
 - **WHEN** the remote config holds `"capturePerformance": true`

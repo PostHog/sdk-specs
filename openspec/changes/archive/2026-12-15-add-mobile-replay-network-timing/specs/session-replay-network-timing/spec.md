@@ -494,8 +494,9 @@ response, and `name` is empty.
 
 A filter for the SDK's own PostHog ingestion requests SHALL match the configured PostHog host and the
 ingestion paths together. The ingestion paths are the snapshot endpoint, `/batch`, `/e/` and `/i/`, after
-any path prefix of the configured host. The SDK SHALL still record a request to another host with the same
-path, and a request to another path on the PostHog host.
+any path prefix of the configured host. An SDK MAY also skip other PostHog paths on the configured host
+that can carry credentials. The SDK SHALL still record a request to another host with the same path, and a
+request to any other path on the PostHog host.
 
 A request matches a listed path when its own path, after the host's path prefix, equals the listed path or
 continues it at a `/`. So `/i/v1/analytics/events` matches `/i/`, and `/batches` does not match `/batch`.
@@ -513,11 +514,12 @@ through the hook, and the SDK needs the filter.
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:96-111` matches the API host and
 the snapshot endpoint, `/batch`, `/e/` and `/i/`; `:134-171` removes the host's path prefix and compares
-the paths; `:187-195` applies it to each request). posthog-js `origin/main` `a2666eb79` has the same
-filter for the same reason, and it is always on
-(`packages/browser-common/src/replay/network-config.ts:160-184`). It matches the path without the host, so
-it is not the reference for the host check. posthog-android `origin/main` `3954b17f7` has no filter: the
-app adds the interceptor to its own client (`docs/getting-started.md:53-67`).
+the paths; `:187-195` applies it to each request). posthog-js `origin/main` `a2666eb79` has a filter for
+the same reason, and it is always on (`packages/browser-common/src/replay/network-config.ts:160-184`). Its
+paths are `/s/`, `/e/`, `/i/` and `/api/conversations/v1/widget/`, which carries a signed identity, and it
+has no `/batch` (`:159-160`). It matches the path without the host, so it is not the reference for the
+host check. posthog-android `origin/main` `3954b17f7` has no filter: the app adds the interceptor to its
+own client (`docs/getting-started.md:53-67`).
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:147-237`. posthog-js
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:204-213`.

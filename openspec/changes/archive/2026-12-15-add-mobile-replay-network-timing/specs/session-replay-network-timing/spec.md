@@ -112,9 +112,9 @@ Covering test: posthog-ios `PostHogTests/PostHogSessionReplayManualModeTest.swif
 plugin). No test in either SDK asserts that a request is not recorded while a gate is closed.
 
 Exception, posthog-ios manual wrappers: the `URLSession` helpers that the app calls by name
-(`postHogData`, `postHogDownload`) check only gate 3
-(`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:247-251`). This exception is accepted as it
-is, and it covers only these helpers.
+(`postHogData`, `postHogUpload`, `postHogDownload`) check only gate 3. All of them go through one function
+(`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:21-50`) and share one guard (`:247-251`). This
+exception is accepted as it is, and it covers only these helpers.
 
 Known divergence, posthog-react-native at posthog-js `origin/main` `a2666eb79`: it combines its local
 option with the cached remote value once, when replay starts, and passes the result to the native SDK as

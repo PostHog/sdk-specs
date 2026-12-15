@@ -66,8 +66,9 @@ All of these were decided on 2026-12-15.
    differ, and the item's own `timestamp` is always the start, so the player can place the request.
 9. **One request per event or a batch are both allowed.** Both native SDKs put one request in an event,
    and send it with the touches that are waiting.
-10. **The ios manual wrappers stay outside the gates.** `postHogData` and `postHogDownload` keep checking
-    only that replay is active (V9). Turning network timing off in the project does not stop them.
+10. **The ios manual wrappers stay outside the gates.** `postHogData`, `postHogUpload` and
+    `postHogDownload` keep checking only that replay is active (V9). Turning network timing off in the
+    project does not stop them.
 11. **A request whose end is not visible can be late or missing.** This accepts what posthog-ios does for
     a task without a completion handler (V11). An SDK whose hook sees the error, such as an OkHttp
     interceptor, does not get this exception.

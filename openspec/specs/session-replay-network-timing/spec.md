@@ -269,6 +269,17 @@ capture stays off until a later start, even when the new remote config turns it 
 - **AND** another request starts and completes after the reload
 - **THEN** the SDK does not record that request
 
+#### Scenario: The remote value turns on after setup
+- **GIVEN** the SDK was set up with the remote value off, the local option is on and session replay is active
+- **WHEN** a remote config reload sets the remote value to on
+- **AND** a request starts and completes after the reload
+- **THEN** the SDK records that request
+
+#### Scenario: A gate closes while a request runs
+- **GIVEN** a request that starts while all three gates are open
+- **WHEN** a remote config reload sets the remote value to off, or session replay stops, before the request completes
+- **THEN** the SDK does not record that request
+
 ### Requirement: Remote network timing value
 
 The SDK SHALL read the remote value from `capturePerformance` in the remote config (see

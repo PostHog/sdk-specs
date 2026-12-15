@@ -66,9 +66,12 @@ All of these were decided on 2026-12-15.
    included, so it must filter or it records its own traffic without end. posthog-js always filters for
    the same reason. So the rule is a SHALL NOT for uploads that go through the hook. A hook that the app
    installs on its own client does not see SDK uploads, unless the app gives that client to the SDK (V16).
-8. **Start or end are both allowed for the event timestamp and the session.** The two native SDKs
-   differ, and the item's own `timestamp` is always the start, so the player can place the request. For the
-   session, this covers a change that does not come from `reset()`, `optOut()` or `close()` (decision 18).
+8. **Start or end are both allowed for the event timestamp and the session.** The two native SDKs differ,
+   and the item's own `timestamp` is always the start, so the player can place the request. For the session,
+   this covers a change that does not come from `reset()`, `optOut()` or `close()` (decision 18). When the
+   session changed while the request ran, an SDK that uses the session at completion should stamp the event
+   with the end. With the start, the event is earlier than its session. posthog-android already uses the end
+   (`OkHttp:102`).
 9. **One request per event or a batch are both allowed.** Both native SDKs put one request in an event,
    and send it with the touches that are waiting.
 10. **The ios manual wrappers stay outside the gates.** `postHogData`, `postHogUpload` and
@@ -234,7 +237,9 @@ change cites. It adds only the getter and changes no capture behavior. As read o
 - `transferSize` only when greater than 0. When only one body size is known, the hooks send that size alone.
   So they do not meet the "Transfer size" rule yet.
 - User name and password removed from the URL.
-- Event timestamp: the end on Android, the start on iOS.
+- Event timestamp: the end on Android, the start on iOS. With the session at completion, an event on iOS can
+  be earlier than its session when the session changed while the request ran. Decision 8 recommends the end
+  there.
 - No own-upload filter. SDK uploads leave from the native layer, so the Dart hooks do not see them.
 
 ## Overlap with the mobile headers and bodies draft

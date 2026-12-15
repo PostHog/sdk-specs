@@ -21,8 +21,10 @@ Each request item SHALL use these fields:
 
 A field with no value SHALL be omitted, not sent as `null`.
 
-The rrweb event's own `timestamp` MAY be the request start or the request end. The item's
-`timestamp` is always the request start.
+The rrweb event's own `timestamp` MAY be the request start or the request end. When the session changed
+while the request ran, an SDK that records the request in the session at completion SHOULD use the end, so
+that the event is not earlier than its session (see "Delivery and session"). The item's `timestamp` is
+always the request start.
 
 This capability covers timing only. It SHALL NOT add request or response headers or bodies to the item.
 Another capability can add fields to an item that this capability already records, change the item, or
@@ -770,7 +772,8 @@ The SDK SHALL attribute a request to the session that was current when the reque
 session that was current when it completed. The next two points are about a session that changes on its
 own while a request runs, for example at the maximum session length (see `session-manager`):
 
-- An SDK that uses the completion records the request in the new session.
+- An SDK that uses the completion records the request in the new session. It SHOULD then use the request end
+  as the event timestamp (see "Network timing wire format").
 - An SDK that uses the start SHALL NOT record the request in the new session. It records the request in
   the old session, or drops it.
 

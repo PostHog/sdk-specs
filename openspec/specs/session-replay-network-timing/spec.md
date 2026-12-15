@@ -263,6 +263,11 @@ restarts.
 - **WHEN** a request starts and completes
 - **THEN** the SDK records it
 
+#### Scenario: The app sets no local option
+- **GIVEN** the app does not set the local option, the remote value is on and session replay is active
+- **WHEN** a request starts and completes
+- **THEN** the SDK records it
+
 #### Scenario: The local option is off
 - **GIVEN** the local option is off, the remote value is on and session replay is active
 - **WHEN** a request completes
@@ -382,15 +387,28 @@ boolean (`lazy-loaded-session-recorder.ts:171-176`, `:782-783`). So a value of a
 - **WHEN** the remote config holds `"capturePerformance": {"network_timing": "true"}`
 - **THEN** the SDK does not record requests
 
+#### Scenario: A string or a number is off
+- **GIVEN** the local option is on and session replay is active
+- **WHEN** the remote config holds `"capturePerformance": "true"`
+- **THEN** the SDK does not record requests
+- **WHEN** a later remote config holds `"capturePerformance": 1`
+- **THEN** the SDK does not record requests
+
 #### Scenario: A flags response does not change the value
 - **GIVEN** the remote config has network timing on, and the SDK records requests
 - **WHEN** a feature flags response without a `capturePerformance` key arrives
 - **THEN** the SDK still records requests
 
+#### Scenario: A cached on value applies at launch
+- **GIVEN** the last remote config held `"capturePerformance": true`
+- **AND** the local option is on and session replay is active after the app starts again
+- **WHEN** a request starts and completes before a newer remote config arrives
+- **THEN** the SDK records that request
+
 #### Scenario: An off value survives a relaunch
 - **GIVEN** the last remote config held `"capturePerformance": false`
-- **WHEN** the app starts again
-- **AND** a request completes before a newer remote config arrives
+- **AND** the local option is on and session replay is active after the app starts again
+- **WHEN** a request starts and completes before a newer remote config arrives
 - **THEN** the SDK does not record that request
 
 #### Scenario: No remote config is loaded

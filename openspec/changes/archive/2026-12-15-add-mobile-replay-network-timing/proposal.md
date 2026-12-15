@@ -80,8 +80,8 @@ No requirement changes, so there is no delta for these. Both got hand edits at a
   request, or a `reset()` or an `optOut()` while it runs. When only one body size is known, they send that
   size alone.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
-  posthog-ios. It reads the cached remote value once, at replay start (V12), and it misses one case for a
-  request that was running at `reset()` (V24).
+  posthog-ios. It reads the cached remote value once, when it sets up the native SDK (V12), and it misses
+  one case for a request that was running at `reset()` (V24).
 - **posthog-js:** not affected. The browser shape stays as it is.
 - **Replay player (PostHog/posthog):** no change is needed to show an item. It already reads these fields,
   and it shows "No response" for an item with a method and no status

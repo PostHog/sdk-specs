@@ -293,10 +293,12 @@ record when that session is no longer the current one. That is enough when `optI
 the app did not, and calls `startSessionRecording()` after the opt-in, the session stays the same
 (`:4078-4080`). The wrapper then records a request that started while the user was opted out.
 
-Known divergence, posthog-react-native at posthog-js `origin/main` `a2666eb79`: it combines its local
-option with the cached remote value once, when replay starts, and passes the result to the native SDK as
-the local option (`packages/react-native/src/posthog-rn.ts:4777-4793`). If the cached value was off,
-capture stays off until a later start, even when the new remote config turns it on.
+Known divergence, posthog-react-native at posthog-js `origin/main` `a2666eb79`: it combines its local option
+with the cached remote value once, when it sets up the native SDK, and passes the result to it as the local
+option (`packages/react-native/src/posthog-rn.ts:4777-4793`, `:4963`). When replay stops and starts again,
+it does not read the value again (`:4716-4741`). If the cached value was off at that setup, capture stays
+off until the native SDK is set up again, normally at the next app launch. This holds even when a new remote
+config turns the value on.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: when a gate is closed at completion, the
 interceptor returns before it removes the stored sample (`URLSessionInterceptor.swift:78-80`). If the plugin

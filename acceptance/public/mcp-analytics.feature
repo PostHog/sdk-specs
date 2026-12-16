@@ -605,6 +605,46 @@ Feature: MCP analytics
     And the "$mcp_tool_call" event property "$mcp_protocol_version" should equal "2026-07-28"
 
   @server
+  Scenario: A request's declared capabilities are recorded as tokens
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client on protocol revision "2026-07-28" with clientInfo name "claude-code" version "2.1.0" calls tool "search_docs" with _meta {"io.modelcontextprotocol/clientCapabilities":{"sampling":{"tools":{}},"elicitation":{"form":{},"url":{}},"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html"]}},"roots":{"listChanged":true}}} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_client_capabilities" should equal JSON ["elicitation","elicitation.form","elicitation.url","extensions","extensions.io.modelcontextprotocol/ui","roots","sampling","sampling.tools"]
+
+  @server
+  Scenario: A bare elicitation declares form mode
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client on protocol revision "2026-07-28" with clientInfo name "claude-code" version "2.1.0" calls tool "search_docs" with _meta {"io.modelcontextprotocol/clientCapabilities":{"elicitation":{}}} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_client_capabilities" should equal JSON ["elicitation","elicitation.form"]
+
+  @server
+  Scenario: A URL-only elicitation does not declare form mode
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client on protocol revision "2026-07-28" with clientInfo name "claude-code" version "2.1.0" calls tool "search_docs" with _meta {"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"url":{}}}} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_client_capabilities" should equal JSON ["elicitation","elicitation.url"]
+
+  @server
+  Scenario: A client that declares nothing gets an empty array
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client on protocol revision "2026-07-28" with clientInfo name "claude-code" version "2.1.0" calls tool "search_docs" with _meta {"io.modelcontextprotocol/clientCapabilities":{}} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_client_capabilities" should equal JSON []
+
+  @server
   Scenario: Arguments are captured in the request shape with injected arguments removed
     Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
     When the MCP client calls tool "search_docs" with JSON arguments:

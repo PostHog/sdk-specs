@@ -62,7 +62,8 @@ are at `4cb4318b`.
   ([n10](#n10), [n15](#n15): the web client-level default, #153).
 - **Met on 6.0.0:** #202 and #211 (missing and failed flags; Windows/Linux via posthog-flutter#721,
   natively via the 4.0.x floors), #208 (person-properties hash), #214 (token read only from code),
-  #226 and #181 (surveys default on; native SDKs silence `survey-targeting-` reads), #232 (replay-off
+  #226 and #181 (surveys default on; native SDKs silence `survey-targeting-` reads; since 2026-12-11
+  every eligibility read must be silent, which Flutter gets from the native SDKs), #232 (replay-off
   shape), the register/capture rule that identity events drop a registered `$process_person_profile`,
   and #183 (only web captures a consent event, through posthog-js).
 - **Corrections to the 2026-11-10 audit:** [n13](#n13) and [n20](#n20) were ✅ although the
@@ -188,7 +189,7 @@ Emails ➖ (all server-only).
 | 50 | Screen | ✅ | [n27] |
 | 51 | Session Manager | ✅ | |
 | 52 | Session Replay Debug Properties | 🟡 | [n28] |
-| 53 | Session Replay Ingestion Controls | 🟡 | was ✅; the pinned native SDKs (posthog-ios 4.0.5, posthog-android 4.0.3) report the V1 linked flag but predate the report-order fix ([posthog-ios#1140](https://github.com/PostHog/posthog-ios/pull/1140), [posthog-android#1013](https://github.com/PostHog/posthog-android/pull/1013), both 4.2.3); the flag-leg report is in progress (change `report-replay-linked-flag-as-called`) |
+| 53 | Session Replay Ingestion Controls | 🟡 | was ✅; the pinned native SDKs (posthog-ios 4.0.5, posthog-android 4.0.3) report the V1 linked flag, which no SDK SHALL do since 2026-12-11 (change `stop-internal-flag-called`, reversing `report-replay-linked-flag-as-called`); Flutter picks up the native removal through a native bump |
 | 54 | Session Replay Privacy | 🟡 | [n29] |
 | 55 | Set Group Properties For Flags | ✅ | |
 | 56 | Set Person Properties | ✅ | [n30] |

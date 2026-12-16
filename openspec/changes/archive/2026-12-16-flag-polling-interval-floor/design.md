@@ -1,0 +1,21 @@
+## Context
+
+`flag-definition-loader` left the interval, its minimum, and the opt-out to each SDK. That produced a 5-minute default in Go, a 100 ms floor in Node, and an opt-out only in Node. The server already tracks polling rates per key and per source, so a shared floor and default make that data comparable and cap the worst case.
+
+## Decisions
+
+- **30 seconds by default.** This is what most SDKs already ship.
+- **5-second floor, clamped and warned rather than rejected.** A misconfigured interval should not stop the SDK from starting or evaluating flags. The warning makes the change in behavior visible.
+- **Negative values clamp to the floor**, except in SDKs that use a negative sentinel for "disabled".
+- **`0` disables.** `0` is the value every language can express. Nullable options also accept `null`/`nil`, which keeps `posthog-node`'s existing `null` opt-out working.
+- **Go exception.** In a Go config struct, a zero `time.Duration` cannot be told apart from an omitted field, and the SDK already treats it as "use the default". Reusing `0` for "disabled" would silently turn off polling for every caller who never set the field. Go therefore uses a documented negative sentinel.
+- **Opt-out becomes `SHALL`.** It was `MAY` while only Node implemented it. All server SDKs with a background poller now ship it.
+
+## Risks / Trade-offs
+
+- Callers who relied on intervals under 5 seconds now poll less often. This is intended.
+- Go callers who relied on the 5-minute default now poll every 30 seconds. They can restore the old behavior by setting the interval explicitly.
+
+## Validation
+
+`openspec validate --specs --strict`.

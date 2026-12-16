@@ -95,9 +95,7 @@ clear(): void
 - **remote-config** may influence whether local evaluation is enabled, but definition loading is a separate flow.
 - **wrapper setup / preload surfaces** can look similar while being semantically different. Flutter's `preloadFeatureFlags` and `onFeatureFlags` settings relate to ordinary feature-flag value loading/callbacks, not to a Dart-owned privileged definition-loader for local evaluation.
 - **workload-identity** supplies a short-lived workload token for definitions requests in place of a stored key, and decides when to refresh it.
-
 ## Requirements
-
 ### Requirement: Canonical flag-definition-loader behavior
 
 The SDK SHALL implement the canonical `flag-definition-loader` behavior described by this spec. Implementations MAY adapt method names, parameter casing, type syntax, and lifecycle hooks to platform idioms where this spec explicitly allows variation, but MUST preserve the observable outcomes in the scenarios below.
@@ -379,7 +377,7 @@ The definition loader SHALL preserve `filters.holdout.id` and `filters.holdout.e
 
 ### Requirement: Automatic definition polling can be disabled
 
-A server SDK that polls for local-evaluation flag definitions MAY let the caller turn the recurring refresh off while keeping local evaluation. An SDK that offers it SHALL express it as an explicit disabled setting on the polling-interval configuration option, distinct from omitting the option. Omitting the option SHALL keep the SDK's documented default interval, and an explicit numeric interval SHALL keep the SDK's existing interval validation and normalization.
+A server SDK that polls for local-evaluation flag definitions SHALL let the caller turn the recurring refresh off while keeping local evaluation. The SDK SHALL express it as an explicit disabled setting on the polling-interval configuration option, distinct from omitting the option: the value `0` disables polling, and where the option is nullable an explicit `null`, `nil` or `None` also disables it. Where the language cannot tell a zero value from an omitted option and the SDK already treats zero as "use the default" (for example a Go `time.Duration` field), the SDK SHALL keep zero as the default and SHALL instead document a negative sentinel as the disabled setting. Omitting the option SHALL keep the default interval, and an explicit positive interval SHALL follow "Definition polling interval default and minimum".
 
 When polling is disabled, the loader SHALL still perform its initial definition load, SHALL still evaluate flags locally from the loaded definitions, and SHALL NOT schedule a recurring refresh timer or task. Disabling polling SHALL NOT disable local evaluation, clear loaded definitions, or force remote evaluation for flags the definitions can resolve.
 
@@ -388,6 +386,14 @@ The loaded definitions SHALL remain unchanged until the caller refreshes them th
 A failed refresh SHALL preserve the loader's existing failure behavior without scheduling a recurring timer that the disabled setting suppressed. Existing rules for preserving prior definitions on failure, conditional requests, quota or auth errors, and backoff apply unchanged to the refresh paths where the SDK already applies them. An explicit manual refresh surface that force-reloads definitions MAY bypass existing backoff.
 
 This setting SHALL affect only definition polling. Other SDK timers, such as event-flush and request-timeout timers, SHALL be unaffected.
+
+#### Scenario: Zero disables polling
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** the flag definition polling interval is "0 seconds"
+- **AND** the SDK has finished its initial flag definition load
+- **WHEN** the SDK clock advances by "30 minutes"
+- **THEN** the flag definition loader should not request fresh definitions
+- **AND** no flag definition refresh timer should be pending
 
 #### Scenario: Omitted polling interval keeps the default
 - **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
@@ -597,4 +603,41 @@ Why: an SDK reads dates without an offset in this timezone, so a snapshot and it
 - **GIVEN** definitions with `timezone` "UTC" are loaded and a date flag was evaluated with them
 - **WHEN** otherwise identical definitions are refreshed with `timezone` "Europe/Oslo"
 - **THEN** the next local evaluation of the date flag reads dates without an offset in Europe/Oslo
+
+### Requirement: Definition polling interval default and minimum
+
+A server SDK that polls for local-evaluation flag definitions SHALL poll every 30 seconds when the caller omits the polling-interval option.
+
+The minimum polling interval SHALL be 5 seconds. When the caller configures an interval below 5 seconds that is not the disabled setting from "Automatic definition polling can be disabled", the SDK SHALL poll every 5 seconds instead and SHALL log a warning that names the configured value and the 5-second minimum. The warning SHALL be logged once, when the option is applied, not on every poll, and SHALL be visible without debug logging. A negative interval is below the minimum unless the SDK uses a negative value as its disabled setting. A configured interval of 5 seconds or more SHALL be used as given.
+
+An SDK that lets the caller compute each next poll delay (for example Go's `NextFeatureFlagsPollingTick`) SHALL apply the same 5-second minimum to each computed delay.
+
+The minimum applies to the recurring poll schedule. It SHALL NOT throttle an explicit manual refresh, and it does not change existing quota, auth or error backoff, which MAY wait longer than the configured interval.
+
+Why: PostHog tracks definition polling per key and source, and polling more often than every few seconds adds load without making flags noticeably fresher. A floor that clamps with a warning, instead of rejecting the value, keeps a misconfigured SDK starting and evaluating flags.
+
+#### Scenario: Omitted polling interval polls every 30 seconds
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** no flag definition polling interval is configured
+- **AND** the SDK has finished its initial flag definition load
+- **WHEN** the SDK clock advances by "30 seconds"
+- **THEN** the flag definition loader should request fresh definitions
+
+#### Scenario: An interval below the minimum is raised to 5 seconds with a warning
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** the flag definition polling interval is "1 second"
+- **AND** the SDK has finished its initial flag definition load
+- **THEN** the SDK should log a warning that the flag definition polling interval was raised to 5 seconds
+- **WHEN** the SDK clock advances by "4 seconds"
+- **THEN** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "1 second"
+- **THEN** the flag definition loader should request fresh definitions
+
+#### Scenario: An interval at or above the minimum is used as given
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** the flag definition polling interval is "10 seconds"
+- **AND** the SDK has finished its initial flag definition load
+- **WHEN** the SDK clock advances by "10 seconds"
+- **THEN** the flag definition loader should request fresh definitions
+- **AND** the SDK should not log a flag definition polling interval warning
 

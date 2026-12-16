@@ -11,7 +11,7 @@ The Feature Flags and Client Libraries teams agreed that every server SDK with l
 ## What Changes
 
 - Add a requirement for the default interval and the 5-second minimum, including the warning.
-- Make the polling opt-out mandatory and name its value: `0`, plus `null`/`nil` for nullable options. A language whose zero value already means "omitted" (Go) uses a documented negative sentinel instead.
+- Make the polling opt-out mandatory and name its value: `0`, plus `null`/`nil` for nullable options. A language whose zero value already means "omitted" (Go) uses a separate boolean option instead.
 
 ## Capabilities
 

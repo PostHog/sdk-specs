@@ -6,9 +6,9 @@
 
 - **30 seconds by default.** This is what most SDKs already ship.
 - **5-second floor, clamped and warned rather than rejected.** A misconfigured interval should not stop the SDK from starting or evaluating flags. The warning makes the change in behavior visible.
-- **Negative values clamp to the floor**, except in SDKs that use a negative sentinel for "disabled".
+- **Negative values clamp to the floor** in every SDK. A negative interval is a configuration mistake, and raising it keeps polling on rather than silently turning it off.
 - **`0` disables.** `0` is the value every language can express. Nullable options also accept `null`/`nil`, which keeps `posthog-node`'s existing `null` opt-out working.
-- **Go exception.** In a Go config struct, a zero `time.Duration` cannot be told apart from an omitted field, and the SDK already treats it as "use the default". Reusing `0` for "disabled" would silently turn off polling for every caller who never set the field. Go therefore uses a documented negative sentinel.
+- **Go exception.** In a Go config struct, a zero `time.Duration` cannot be told apart from an omitted field, and the SDK already treats it as "use the default". Reusing `0` for "disabled" would silently turn off polling for every caller who never set the field. Go therefore adds a boolean option, `DisableFeatureFlagsPolling`. A negative sentinel was considered and rejected, so negative values behave the same in every SDK.
 - **Opt-out becomes `SHALL`.** It was `MAY` while only Node implemented it. All server SDKs with a background poller now ship it.
 
 ## Risks / Trade-offs

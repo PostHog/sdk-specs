@@ -93,6 +93,56 @@ Feature: Flag Definition Loader
     When the flag definition loader refreshes
     Then local feature flag definitions should include flag "new-flag"
 
+  Scenario: A per-poll delay below the minimum is raised to 5 seconds
+    Given the SDK lets the caller compute each next poll delay
+    And the SDK is initialized with token "test-token", local evaluation enabled, and a delay callback that returns "1 second"
+    And the SDK has finished its initial flag definition load
+    Then the SDK should log a warning that the flag definition polling delay was raised to 5 seconds
+    When the SDK clock advances by "4 seconds"
+    Then the flag definition loader should not request fresh definitions
+    When the SDK clock advances by "1 second"
+    Then the flag definition loader should request fresh definitions
+
+  Scenario: A failed manual refresh preserves definitions without starting a timer
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And flag definition polling is explicitly disabled
+    And local feature flag definitions include flag "beta-ui"
+    And the mock server will fail the next flag definition request with status 503
+    When the flag definition loader refreshes
+    Then local feature flag definitions should still include flag "beta-ui"
+    And no flag definition refresh timer should be pending
+
+  Scenario: Disabled polling logs that definitions refresh only manually
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And flag definition polling is explicitly disabled
+    Then the SDK should log that automatic flag definition polling is disabled
+
+  Scenario: A failed initial load is retried on reads with a backoff while polling is disabled
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And flag definition polling is explicitly disabled
+    And the mock server fails every flag definition request with status 503
+    And the initial flag definition load has failed
+    When a flag is read 20 times within "1 second"
+    Then the flag definition loader should not request fresh definitions
+    When the SDK clock advances by "5 seconds" and a flag is read
+    Then the flag definition loader should request fresh definitions once
+    When the SDK clock advances by "5 seconds" and a flag is read
+    Then the flag definition loader should not request fresh definitions
+    When the SDK clock advances by "5 seconds" and a flag is read
+    Then the flag definition loader should request fresh definitions once
+
+  Scenario: A successful retry stops read-triggered loads
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And flag definition polling is explicitly disabled
+    And the initial flag definition load has failed
+    And the mock server will return flag definitions:
+      | key     | active | rollout |
+      | beta-ui | true   | 100     |
+    When the SDK clock advances by "5 seconds" and flag "beta-ui" is read
+    Then the flag "beta-ui" should evaluate locally
+    When the SDK clock advances by "30 minutes" and flag "beta-ui" is read
+    Then the flag definition loader should not request fresh definitions
+
   Scenario: Sync provider results are used where supported
     Given the SDK is initialized with token "test-token", local evaluation enabled, and a synchronous external flag definition cache provider
     And the synchronous cache provider fetch-decision operation returns false

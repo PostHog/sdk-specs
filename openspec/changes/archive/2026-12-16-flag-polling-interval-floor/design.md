@@ -11,6 +11,9 @@
 - **Go exception.** In a Go config struct, a zero `time.Duration` cannot be told apart from an omitted field, and the SDK already treats it as "use the default". Reusing `0` for "disabled" would silently turn off polling for every caller who never set the field. Go therefore adds a boolean option, `DisableFeatureFlagsPolling`. A negative sentinel was considered and rejected, so negative values behave the same in every SDK.
 - **Opt-out becomes `SHALL`.** It was `MAY` while only Node implemented it. All server SDKs with a background poller now ship it.
 
+- **Log when polling is off.** Definitions that never refresh are invisible otherwise, which matters when a flag acts as a kill switch.
+- **Retry a failed first load on reads, with a backoff.** The SDKs disagreed: some retried on every read and sent one billed request per read during an outage, others waited for a manual refresh. A backoff from 5 to 60 seconds lets local evaluation recover on its own without flooding the definitions endpoint.
+
 ## Risks / Trade-offs
 
 - Callers who relied on intervals under 5 seconds now poll less often. This is intended.

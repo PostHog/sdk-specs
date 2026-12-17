@@ -14,6 +14,9 @@
 - **Log when polling is off.** Definitions that never refresh are invisible otherwise, which matters when a flag acts as a kill switch.
 - **Retry a failed first load on reads, with a backoff.** The SDKs disagreed: some retried on every read and sent one billed request per read during an outage, others waited for a manual refresh. A backoff from 5 to 60 seconds lets local evaluation recover on its own without flooding the definitions endpoint.
 
+- **The read that starts a retry may wait for it or not.** Waiting answers that read locally as soon as PostHog recovers, but blocks reads for up to the request timeout during an outage. Retrying in the background keeps the read path free of definitions requests, at the cost of one read during recovery that is not answered locally. SDKs that never put a definitions fetch on the read path (Go, the async Rust client, Elixir) retry in the background; the others wait.
+- **Per-poll delay callbacks** warn once when a delay is raised, and the disabled setting wins over the callback.
+
 ## Risks / Trade-offs
 
 - Callers who relied on intervals under 5 seconds now poll less often. This is intended.

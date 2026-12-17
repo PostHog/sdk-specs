@@ -379,6 +379,57 @@ Feature: MCP analytics
     Then the "$mcp_tool_call" event property "$session_id" should equal "ses_6df45f0102a182bcd5e8dd5dad6c65a0"
 
   @server
+  Scenario: A single JSON-object result carries the handle as a key
+    Given an instrumented MCP server with a tool "get_record" that returns the text:
+      """application/json
+      {"id":12345678901234567890,"status":"open"}
+      """
+    When the MCP client calls tool "get_record" with JSON arguments:
+      """application/json
+      {}
+      """
+    Then the MCP client result should have exactly one text block
+    And the MCP client result's text should be a JSON object with property "status" equal to "open" and a conversation_id
+    And the MCP client result's text should contain:
+      """
+      "id":12345678901234567890
+      """
+    When the MCP client calls tool "get_record" again with the returned conversation_id
+    And pending captures are flushed
+    Then the MCP client should receive a result with exactly one text block and isError false, whose text is:
+      """application/json
+      {"id":12345678901234567890,"status":"open"}
+      """
+    And exactly 2 received events should be named "$mcp_tool_call"
+    And both "$mcp_tool_call" events should have the same "$session_id"
+
+  @server
+  Scenario: A result object with its own conversation_id keeps it and gets a separate block
+    Given an instrumented MCP server with a tool "get_ticket" that returns the text:
+      """application/json
+      {"conversation_id":"crm-42"}
+      """
+    When the MCP client calls tool "get_ticket" with JSON arguments:
+      """application/json
+      {}
+      """
+    Then the MCP client result's first text block should be:
+      """application/json
+      {"conversation_id":"crm-42"}
+      """
+    And the MCP client result should end with a conversation_id text block
+
+  @server
+  Scenario: A result that is not one JSON-object text block gets a separate block
+    Given an instrumented MCP server with a tool "list_ids" that returns the text "[1,2]"
+    When the MCP client calls tool "list_ids" with JSON arguments:
+      """application/json
+      {}
+      """
+    Then the MCP client result's first text block should be "[1,2]"
+    And the MCP client result should end with a conversation_id text block
+
+  @server
   Scenario: A client conversation id sets the session and adds no conversation_id block
     Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
     When the MCP client with User-Agent "openai-mcp/1.0.0 (ChatGPT)" calls tool "search_docs" with _meta {"openai/session":"v1/conv-example-0001"} and JSON arguments:

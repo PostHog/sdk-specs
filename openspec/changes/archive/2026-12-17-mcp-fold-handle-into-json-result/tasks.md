@@ -2,7 +2,7 @@
 
 - [x] 1.1 Modify the **Conversation anchoring** requirement as a full copied-and-edited block
 - [x] 1.2 Fold the handle into a single JSON-object text block, else append it; keep the tool's own `conversation_id`
-- [x] 1.3 Add scenarios for the fold, an object with its own `conversation_id`, and a result that is not a JSON object
+- [x] 1.3 Add scenarios for the fold, an object with its own `conversation_id`, several content blocks, and a result that is not a JSON object
 - [x] 1.4 Add the matching acceptance scenarios to `acceptance/public/mcp-analytics.feature`
 
 ## 2. Validation

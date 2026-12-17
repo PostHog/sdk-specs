@@ -21,10 +21,11 @@ block, so that fix diverges from it. This change makes the fold the canonical de
 - A scenario that does not name its tool's result uses a tool that returns one plain-text block, so the
   existing "last content block" checks of "Client conversation ids" and "Conversation anchoring" keep
   their meaning without being edited.
-- Three new scenarios, in the spec and in `acceptance/public/mcp-analytics.feature`: a single
-  JSON-object result carries the handle as a key and keeps a large integer exact; an object with its own
-  `conversation_id` keeps it and gets a separate block; a result that is not a JSON object gets a
-  separate block.
+- Four new scenarios, in the spec and in `acceptance/public/mcp-analytics.feature`: a single
+  JSON-object result carries the handle as a key, keeps a large integer exact, and records the handle
+  in `$mcp_conversation_id`; an object with its own `conversation_id` keeps it and gets a separate block;
+  a result with several blocks gets a separate block even when the first holds a JSON object; a result
+  that is not a JSON object gets a separate block.
 
 ## Capabilities
 

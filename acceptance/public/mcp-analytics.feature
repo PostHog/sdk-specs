@@ -399,6 +399,7 @@ Feature: MCP analytics
       """
     And exactly 2 received events should be named "$mcp_tool_call"
     And both "$mcp_tool_call" events should have the same "$session_id"
+    And both "$mcp_tool_call" events should have property "$mcp_conversation_id" equal to the returned conversation_id
 
   @server
   Scenario: A result object with its own conversation_id keeps it and gets a separate block
@@ -413,6 +414,23 @@ Feature: MCP analytics
     Then the MCP client result's first text block should be:
       """application/json
       {"conversation_id":"crm-42"}
+      """
+    And the MCP client result should end with a conversation_id text block
+
+  @server
+  Scenario: A result with several content blocks gets a separate block even when the first holds a JSON object
+    Given an instrumented MCP server with a tool "get_report" that returns these text blocks:
+      | text        |
+      | {"count":3} |
+      | done        |
+    When the MCP client calls tool "get_report" with JSON arguments:
+      """application/json
+      {}
+      """
+    Then the MCP client result should have exactly 3 content blocks
+    And the MCP client result's first text block should be:
+      """application/json
+      {"count":3}
       """
     And the MCP client result should end with a conversation_id text block
 

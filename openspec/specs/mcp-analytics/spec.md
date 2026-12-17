@@ -620,11 +620,19 @@ stateless HTTP client that sends no client conversation id is its own session.
 - **AND** the SDK is flushed
 - **THEN** the second result's only content block should be the text `{"id":12345678901234567890,"status":"open"}`
 - **AND** both "$mcp_tool_call" events should have the same "$session_id"
+- **AND** both should have "$mcp_conversation_id" equal to the handle
 
 #### Scenario: A result object with its own conversation_id keeps it and gets a separate block
 - **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session, and a tool "get_ticket" that returns one text block `{"conversation_id":"crm-42"}`
 - **WHEN** an MCP client calls tool "get_ticket" without a conversation_id argument
 - **THEN** the result's first content block should be the text `{"conversation_id":"crm-42"}`
+- **AND** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
+
+#### Scenario: A result with several content blocks gets a separate block even when the first holds a JSON object
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session, and a tool "get_report" that returns two text blocks, `{"count":3}` and `done`
+- **WHEN** an MCP client calls tool "get_report" without a conversation_id argument
+- **THEN** the result should have three content blocks
+- **AND** the result's first content block should be the text `{"count":3}`
 - **AND** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
 
 #### Scenario: A result that is not one JSON-object text block gets a separate block

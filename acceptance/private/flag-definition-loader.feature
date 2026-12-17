@@ -51,7 +51,8 @@ Feature: Flag Definition Loader
     Then the flag definition loader should request fresh definitions
 
   Scenario: A negative interval is raised to 5 seconds with a warning
-    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    Given the SDK's polling-interval option can hold a negative value
+    And the SDK is initialized with token "test-token" and local evaluation enabled
     And the flag definition polling interval is "-1 second"
     And the SDK has finished its initial flag definition load
     Then the SDK should log a warning that the flag definition polling interval was raised to 5 seconds

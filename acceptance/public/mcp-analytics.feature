@@ -390,10 +390,7 @@ Feature: MCP analytics
       """
     Then the MCP client result should have exactly one text block
     And the MCP client result's text should be a JSON object with property "status" equal to "open" and a conversation_id
-    And the MCP client result's text should contain:
-      """
-      "id":12345678901234567890
-      """
+    And the MCP client result's text, parsed without losing precision, should have property "id" equal to the integer 12345678901234567890
     When the MCP client calls tool "get_record" again with the returned conversation_id
     And pending captures are flushed
     Then the MCP client should receive a result with exactly one text block and isError false, whose text is:

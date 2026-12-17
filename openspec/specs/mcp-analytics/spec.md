@@ -615,7 +615,7 @@ stateless HTTP client that sends no client conversation id is its own session.
 - **WHEN** an MCP client calls tool "get_record" without a conversation_id argument
 - **THEN** the result should have exactly one content block
 - **AND** its text should be a JSON object whose "status" is "open" and whose "conversation_id" is a `<uuidv7>`
-- **AND** its text should contain `"id":12345678901234567890`
+- **AND** that object's "id", parsed without losing precision, should be the integer 12345678901234567890
 - **WHEN** the MCP client calls tool "get_record" again with that conversation_id
 - **AND** the SDK is flushed
 - **THEN** the second result's only content block should be the text `{"id":12345678901234567890,"status":"open"}`

@@ -336,7 +336,7 @@ Legacy capture: `429` was retried, several SDKs retried every `5xx`, and some sh
 #### Scenario: A size resend spends no retry and waits for no backoff (@server)
 - **GIVEN** a fresh SDK acceptance test harness
 - **AND** the mock PostHog server is reset
-- **AND** the SDK is initialized with token "phc_test_key", flush threshold 1 and capture max retries 1
+- **AND** the SDK is initialized with token "phc_test_key" and flush threshold 1 and maximum retries 1
 - **AND** the mock serves these ordered AI responses:
   | status | body                                                                                                   |
   | 200    | {"results":{"<uuid 0>":{"result":"drop","details":"ai_event_too_big","limit":5000000,"size":6000000}}} |
@@ -352,12 +352,12 @@ Legacy capture: `429` was retried, several SDKs retried every `5xx`, and some sh
 #### Scenario: A size resend rides with retry events and their wait (@server)
 - **GIVEN** a fresh SDK acceptance test harness
 - **AND** the mock PostHog server is reset
-- **AND** the SDK is initialized with token "phc_test_key", flush threshold 2 and capture max retries 1
+- **AND** the SDK is initialized with token "phc_test_key" and flush threshold 2 and maximum retries 1
 - **AND** the mock serves these ordered AI responses:
   | status | body                                                                                                                                       |
-  | 200    | {"results":{"<uuid 0>":{"result":"drop","details":"ai_event_too_big","limit":5000000,"size":6000000},"<uuid 1>":{"result":"retry"}}} |
+  | 200    | {"results":{"<uuid 0>":{"result":"drop","details":"ai_event_too_big","limit":2000000,"size":3000000},"<uuid 1>":{"result":"retry"}}} |
   | 200    | {"results":{"<uuid 0>":{"result":"ok"},"<uuid 1>":{"result":"retry"}}}                                                                 |
-- **WHEN** capture_ai is called with event "$ai_generation" and an "$ai_input" property that carries most of the bytes, serializing to 6000000 bytes
+- **WHEN** capture_ai is called with event "$ai_generation" and an "$ai_input" property that carries most of the bytes, serializing to 3000000 bytes
 - **AND** capture_ai is called with event "$ai_span"
 - **AND** pending captures are flushed
 - **THEN** exactly 2 requests should have been received on the AI batch endpoint, both carrying both uuids

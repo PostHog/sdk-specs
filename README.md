@@ -83,6 +83,7 @@ capability-driven selection.
 | Is Feature Enabled | [`openspec/specs/is-feature-enabled/spec.md`](openspec/specs/is-feature-enabled/spec.md) | public API | Canonical |
 | Is Opt Out | [`openspec/specs/is-opt-out/spec.md`](openspec/specs/is-opt-out/spec.md) | public API | Canonical |
 | Is Session Replay Active | [`openspec/specs/is-session-replay-active/spec.md`](openspec/specs/is-session-replay-active/spec.md) | public API | Canonical |
+| Mark User Activity | [`openspec/specs/mark-user-activity/spec.md`](openspec/specs/mark-user-activity/spec.md) | public API (client, optional) | Canonical |
 | On Feature Flags | [`openspec/specs/on-feature-flags/spec.md`](openspec/specs/on-feature-flags/spec.md) | public API | Canonical |
 | Opt In | [`openspec/specs/opt-in/spec.md`](openspec/specs/opt-in/spec.md) | public API | Canonical |
 | Register | [`openspec/specs/register/spec.md`](openspec/specs/register/spec.md) | public API | Canonical |

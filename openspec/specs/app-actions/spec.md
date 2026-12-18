@@ -81,7 +81,7 @@ An SDK SHALL send these properties under these names when its platform provides 
 
 A run whose body fails SHALL have the outcome `error`. A run that was cancelled SHALL have the outcome `cancelled`, SHALL NOT count as an error and SHALL NOT carry `$app_action_error_type`.
 
-`$app_action_error_type` SHALL be a stable snake_case label for an error the platform defines, following the platform's own term. For any other error it SHALL identify the error's type or code. It SHALL NOT contain the error's message.
+`$app_action_error_type` SHALL be a stable snake_case label for a known error that the platform's app actions API defines, following the platform's own term. For any other error, including a platform error the SDK doesn't map, it SHALL identify the error's type or code, such as `domain:code` for an iOS `NSError` or `error_<code>` for an unknown Android error code. It SHALL NOT contain the error's message.
 
 #### Scenario: A failed run is an error
 - **GIVEN** the SDK is initialized with token "test-token"

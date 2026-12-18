@@ -7,4 +7,6 @@ When syncing this delta, update **Natural-exit flush by SDK**:
 - Change **Rails:** `at_exit` runs the Ruby exit flush, then `shutdown` with what is left of that same 5s budget (`posthog-rails/lib/posthog/rails/railtie.rb`).
 - In **Gaps**, remove plain Ruby and Java `posthog-server`. Go stays.
 
-Ruby `at_exit` and the JVM hook also run on SIGTERM, SIGINT and a forced `exit`, where Node's `beforeExit` doesn't. No requirement changes.
+- After the list, add: Ruby `at_exit` and the JVM hook also run on SIGTERM, SIGINT, `exit` and `System.exit`, where Node's `beforeExit` doesn't; neither runs on `exit!`, `Runtime.halt` or SIGKILL.
+
+No requirement changes.

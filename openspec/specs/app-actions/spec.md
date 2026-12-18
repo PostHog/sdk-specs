@@ -57,7 +57,7 @@ Every `$app_action_invoked` event SHALL carry these properties:
 | `$app_action_is_error` | boolean | `true` only when the outcome is `error` |
 | `$app_action_duration_ms` | integer | How long the body ran, from a monotonic clock |
 
-An SDK SHALL send these properties under these names when its platform provides the value, and SHALL omit them otherwise:
+An SDK SHALL send these properties under these names when it has the value and the row's condition holds, and SHALL omit them otherwise. The platform provides most of them; the developer provides `$app_action_parameters`:
 
 | Property | Type | Meaning |
 |---|---|---|
@@ -96,7 +96,7 @@ A run whose body fails SHALL have the outcome `error`. A run that was cancelled 
 
 ### Requirement: Parameters are opt-in
 
-The SDK SHALL NOT send an app action's parameter values unless the developer passes them to the wrapper, because agents put what the user typed or said into them. Passed values SHALL be sent as `$app_action_parameters`.
+The SDK SHALL NOT send an app action's parameter values unless the developer passes them to the wrapper, because agents put what the user typed or said into them. Passed values SHALL be sent as `$app_action_parameters`. When no parameters are passed, or the passed map is empty, the SDK SHALL omit `$app_action_parameters`.
 
 #### Scenario: Parameters are left out by default
 - **GIVEN** the SDK is initialized with token "test-token"

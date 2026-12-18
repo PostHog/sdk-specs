@@ -15,6 +15,7 @@ Feature: App actions
 
   Scenario: Only the first outcome is captured
     Given the SDK is initialized with token "test-token"
+    And the platform reports the app action's outcome through a callback
     When a wrapped app action "createNote" reports "cancelled" and then "success"
     Then one event named "$app_action_invoked" should be captured
     And its "$app_action_outcome" should be "cancelled"
@@ -28,8 +29,9 @@ Feature: App actions
 
   Scenario: A failed run is an error
     Given the SDK is initialized with token "test-token"
-    When a wrapped app action "createNote" fails with an error of type "SyncError"
+    When a wrapped app action "createNote" fails with an error of type "SyncError" and message "secret note text"
     Then the "$app_action_invoked" event should include "$app_action_outcome" "error", "$app_action_is_error" true and "$app_action_error_type" "SyncError"
+    And no property of the event should contain "secret note text"
 
   Scenario: A cancelled run is not an error
     Given the SDK is initialized with token "test-token"

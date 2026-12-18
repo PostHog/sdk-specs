@@ -72,6 +72,7 @@ Some implementations also expose a sibling `resetGroupPropertiesForFlags(...)` A
 
 - The cached group-properties-for-flags overrides persist across app restarts.
 - `group(...)` may also update this cache automatically in some SDKs when group properties are supplied there.
+- `group(...)` drops a group type's overrides when it replaces that type's stored key with a different key, because the overrides describe the group being left. Other group types keep theirs, and the first `group(...)` call for a type keeps overrides set before it.
 - `reset()` clears these locally cached group-property overrides in the audited mobile/client SDKs.
 - `resetGroupPropertiesForFlags(...)` clears only this override store without resetting the whole SDK identity.
 
@@ -92,7 +93,7 @@ Some implementations also expose a sibling `resetGroupPropertiesForFlags(...)` A
 ## Interactions
 
 - **`reload-feature-flags`** — commonly triggered immediately after this API updates the local cache.
-- **`group` / internal `$groupidentify` emission** — some SDKs automatically feed supplied group properties into the same cache when ambient group membership is changed.
+- **`group` / internal `$groupidentify` emission** — some SDKs automatically feed supplied group properties into the same cache when ambient group membership is changed, and `group(...)` drops a group type's cached overrides when it replaces that type's key.
 - **`set-person-properties-for-flags`** — sibling API for local person-property overrides.
 - **`resetGroupPropertiesForFlags`** — clears this cache.
 - **`reset`** — clears this cache along with broader user-scoped client state.

@@ -96,7 +96,7 @@ Some SDKs only support clearing **all** cached group-property overrides, while o
 
 - **`set-group-properties-for-flags`** — the inverse operation; later calls can repopulate the cleared cache.
 - **`reload-feature-flags`** — commonly triggered immediately after this API updates the local cache.
-- **`group` / internal `$groupidentify` emission** — some SDKs automatically repopulate the cache when group properties are supplied there.
+- **`group` / internal `$groupidentify` emission** — some SDKs automatically repopulate the cache when group properties are supplied there, and `group(...)` performs the single-group-type clear itself when it replaces that type's key.
 - **`reset`** — clears this cache along with broader user-scoped client state.
 - **Feature-flag getters/evaluators** — subsequent flag evaluation requests stop using the cleared overrides.
 

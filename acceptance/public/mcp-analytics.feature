@@ -567,6 +567,59 @@ Feature: MCP analytics
       | cursor-vscode      | {"gen_ai.conversation.id":"conv-example-0004"} | ses_881d659a466ca5f7ff38c86ae42f638f |
 
   @server
+  Scenario Outline: Raycast ids set the session
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client with User-Agent "<user_agent>" calls tool "search_docs" with _meta <meta> and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    Then the MCP client result should not contain a conversation_id text block
+    When pending captures are flushed
+    Then the "$mcp_tool_call" event property "$session_id" should equal "ses_cc730e235aa9d258aa9b211b9fba615c"
+    And the "$mcp_tool_call" event property "$mcp_session_source" should equal "client_metadata"
+
+    Examples:
+      | user_agent          | meta                                                              |
+      | Raycast/1.0.0       | {"gen_ai.conversation.id":"5f0c24ec-5a9f-86ae-862f-a79354952bc0"} |
+      | RaycastAgents/1.0.0 | {"gen_ai.conversation.id":"5f0c24ec-5a9f-86ae-862f-a79354952bc0"} |
+      | RaycastAgents/1.0.0 | {"gen_ai.conversation.id":"5F0C24EC-5A9F-86AE-862F-A79354952BC0"} |
+
+  @server
+  Scenario Outline: A Raycast client named in _meta is recognized
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client on protocol revision "2026-07-28" with clientInfo name "<client_name>" version "1.0.0" calls tool "search_docs" with _meta <meta> and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    Then the MCP client result should not contain a conversation_id text block
+    When pending captures are flushed
+    Then the "$mcp_tool_call" event property "$session_id" should equal "ses_cc730e235aa9d258aa9b211b9fba615c"
+
+    Examples:
+      | client_name    | meta                                                              |
+      | raycast        | {"gen_ai.conversation.id":"5f0c24ec-5a9f-86ae-862f-a79354952bc0"} |
+      | Raycast Agents | {"gen_ai.conversation.id":"5f0c24ec-5a9f-86ae-862f-a79354952bc0"} |
+
+  @server
+  Scenario Outline: An invalid or foreign Raycast id gets a handle
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client with User-Agent "<user_agent>" calls tool "search_docs" with _meta <meta> and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    Then the MCP client result should end with a conversation_id text block
+    When pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_session_source" should equal "conversation"
+
+    Examples:
+      | user_agent          | meta |
+      | Raycast/1.0.0       | {"gen_ai.conversation.id":"conv-example-0004"} |
+      | Raycast/1.0.0       | {"gen_ai.conversation.id":"00000000-0000-0000-0000-000000000000"} |
+      | RaycastAgents/1.0.0 | {"gen_ai.conversation.id":""} |
+      | RaycastAgents/1.0.0 | {"gen_ai.conversation.id":42} |
+      | RaycastAgents/1.0.0 | {"vscode.conversationId":"3f1c2b7e-8d4a-4c6b-9a1e-5f2d7c8b9a0e"} |
+
+  @server
   Scenario Outline: An invalid or foreign printable id gets a handle
     Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
     When the MCP client with User-Agent "<user_agent>" calls tool "search_docs" with _meta <meta> and JSON arguments:
@@ -620,6 +673,8 @@ Feature: MCP analytics
       | Claude-User                            | should end with a conversation_id text block    |
       | claude-code/2.0.0                      | should end with a conversation_id text block    |
       | Cursor/2.0.0                           | should end with a conversation_id text block    |
+      | Raycast/1.0.0                          | should end with a conversation_id text block    |
+      | RaycastAgents/1.0.0                    | should end with a conversation_id text block    |
 
   @server
   Scenario: Only a handle-free client's listing has no conversation_id argument

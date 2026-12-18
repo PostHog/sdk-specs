@@ -38,9 +38,11 @@ flush(): void | Promise<void>
 - **Flutter:** `flush(): Future<void>`
 - **Node:** `flush(): Promise<void>`
 - **Ruby:** `flush(timeout: nil): Boolean` — accepts an optional timeout; returns `true` when
-  the queue drains within it, `false` if the timeout elapses first (sync-mode clients always
-  return `true` and ignore the timeout). Omitting `timeout` preserves the original
-  blocking-until-drained behavior.
+  the queue drains within it, `false` if the timeout elapses first. The timeout bounds sync-mode
+  clients too: with a send in flight the call returns `false` once the timeout elapses instead of
+  waiting out that request and its retries, and a timed call made from an `on_error` callback
+  returns `false` right away. Omitting `timeout` preserves the original blocking-until-drained
+  behavior.
 - **iOS:** `flush(): void`
 - **Android:** `flush(): void`
 - **Unity:** `Flush(): void`
@@ -114,6 +116,8 @@ flush(): void | Promise<void>
 ### Requirement: Canonical flush behavior
 
 The SDK SHALL implement the canonical `flush` behavior described by this spec. Implementations MAY adapt method names, parameter casing, type syntax, and lifecycle hooks to platform idioms where this spec explicitly allows variation, but MUST preserve the observable outcomes in the scenarios below.
+
+Where `flush` takes a caller-supplied timeout, that timeout SHALL bound the call in every delivery mode the SDK offers, including a synchronous or immediate-send mode. When a delivery is already in flight and the budget runs out, the SDK SHALL return and report that the queue did not drain, rather than waiting out that request and its retries. A timed `flush` called from the SDK's own error callback — which runs inside the in-flight delivery — SHALL return the same way instead of deadlocking or raising. A call made without a timeout keeps the SDK's blocking-until-drained behavior.
 
 #### Scenario: Flush immediately sends queued events (@both)
 - **GIVEN** a fresh SDK acceptance test harness

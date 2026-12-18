@@ -167,6 +167,13 @@ through the before-send hook when the host asks:
   logged. Without a working client it completes at once.
 - Where the SDK's PostHog client is itself the MCP wrapper (such as posthog-js's `PostHogMCP`), that
   client's flush and shutdown SHALL first wait for its pending MCP captures the same way.
+- Where automatic instrumentation returns no handle, the PostHog client the host passed in is the
+  host's only lever, and that client's shutdown (its `shutdown()`, `close()`, or the platform's
+  teardown equivalent) SHALL first wait for the instrumentation's pending captures the same way its
+  flush does, so a host that tears the client down right after a call still sends that call's events.
+  An SDK MAY do this by handing each capture to the client's pending-work queue as it starts;
+  instrumentation SHALL stay observer-only about it, so a client build without such a queue captures
+  exactly as it does today.
 - Flushing SHOULD be bounded by a deadline where the language makes that natural (a timeout argument,
   a context, a cancellable future). Elsewhere the platform's wait-until limit bounds it.
 
@@ -190,6 +197,14 @@ wait. In scenarios, "the SDK is flushed" means this flush.
 - **GIVEN** an SDK client that is itself the MCP wrapper
 - **WHEN** the host records a call to tool "search_docs" through it
 - **AND** the host shuts the client down right after
+- **THEN** by the time shutdown completes, exactly one event named "$mcp_tool_call" should be sent
+- **AND** its property "$mcp_tool_name" should be the string "search_docs"
+
+#### Scenario: The passed-in client's shutdown waits for a capture still in the before-send hook
+- **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs", where instrumentation returns no handle
+- **AND** a before-send hook that returns the event only after the tool result has reached the client
+- **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags"}`
+- **AND** the host shuts down the PostHog client it passed to instrumentation, as soon as the client receives the result
 - **THEN** by the time shutdown completes, exactly one event named "$mcp_tool_call" should be sent
 - **AND** its property "$mcp_tool_name" should be the string "search_docs"
 

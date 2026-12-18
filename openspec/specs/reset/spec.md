@@ -62,11 +62,11 @@ Unity awaits anonymous-context feature-flag reload before the returned task comp
    - registered / super properties
    - group memberships
    - cached person properties and group properties used for feature-flag evaluation
-   - feature-flag values / payloads / remote-config caches, except project-scoped replay masking (see session-replay-privacy)
+   - feature-flag values / payloads / remote-config caches, except project-scoped replay masking (see session-replay-privacy) and project-scoped network timing (see session-replay-network-timing)
    - person-processing / identified flags
    - survey / replay / other persisted client caches where the SDK stores them
    - opt-out state in the SDKs audited here
-5. **Preserve pending outbound events.** Reset affects future events only. Already-enqueued events remain queued for delivery and are not rewritten to the new anonymous identity.
+5. **Preserve pending outbound events.** Reset affects future events only. Already-enqueued events remain queued for delivery and are not rewritten to the new anonymous identity. A network request of session replay that is not in an event yet is dropped (see session-replay-network-timing).
 6. **Rotate session state.** Start a new session (or force the current session id to rotate) so post-reset activity is tracked in a new anonymous session.
 7. **Clear feature-flag bookkeeping and reload flags.** Feature-flag-called dedupe trackers and related caches are cleared, then feature flags are reloaded for the anonymous context.
 8. **Notify local integrations / observers if the SDK has them.** iOS explicitly notifies integrations of the context change after reset. Other SDKs update local managers implicitly via their storage / identity abstractions.
@@ -86,7 +86,7 @@ Across the audited client SDKs, `reset` clears or invalidates all persisted stat
 - session state
 - opt-out persistence
 
-Client SDKs with extra persisted modules also clear those user-scoped caches during reset (for example remote config, surveys, replay state, and feature-flag person/group-property caches on iOS / React Native / Unity), except project-scoped replay masking (see session-replay-privacy).
+Client SDKs with extra persisted modules also clear those user-scoped caches during reset (for example remote config, surveys, replay state, and feature-flag person/group-property caches on iOS / React Native / Unity), except project-scoped replay masking (see session-replay-privacy) and project-scoped network timing (see session-replay-network-timing).
 
 ### State preserved by reset
 

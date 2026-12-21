@@ -3,7 +3,7 @@ Feature: MCP analytics
   Acceptance tests for the canonical MCP analytics behavior across PostHog server SDKs.
   The SDK adapter hosts a small MCP server instrumented by the SDK and acts as its MCP client.
   Unless a scenario says otherwise, the adapter's MCP transport carries no session.
-  Scenarios tagged @mcp_input_required_capable, @mcp_unknown_tool_capable, @mcp_tools_list_capable, @mcp_task_store_capable,
+  Scenarios tagged @mcp_input_required_capable, @mcp_task_created_capable, @mcp_unknown_tool_capable, @mcp_tools_list_capable, @mcp_task_store_capable,
   or tagged @mcp_missing_capability_capable, @mcp_feedback_capable, @mcp_host_properties_capable, or @mcp_event_properties_capable cover optional behavior;
   they apply only to an SDK that declares the matching capability.
 
@@ -162,6 +162,19 @@ Feature: MCP analytics
     And pending captures are flushed
     Then no received event should be named "$mcp_tool_call"
 
+  @server @mcp_task_created_capable
+  Scenario: A task handle emits $mcp_task_created without its taskId
+    Given an instrumented MCP server with a tool "export_report" that returns a task and completes it later
+    When the MCP client calls tool "export_report" with JSON arguments:
+      """application/json
+      {"format":"csv"}
+      """
+    And pending captures are flushed
+    Then no received event should be named "$mcp_tool_call"
+    And exactly 1 received event should be named "$mcp_task_created"
+    And the "$mcp_task_created" event property "$mcp_tool_name" should equal "export_report"
+    And the "$mcp_task_created" event property "$mcp_duration_ms" should be a number
+
   @server @mcp_task_store_capable
   Scenario: A task-backed call is counted once, when the task finishes
     Given an instrumented MCP server with a tool "export_report" that returns a task and completes it later
@@ -173,6 +186,7 @@ Feature: MCP analytics
     And pending captures are flushed
     Then exactly 1 received event should be named "$mcp_tool_call"
     And the "$mcp_tool_call" event property "$mcp_is_error" should equal JSON false
+    And the "$mcp_tool_call" event property "$mcp_is_task" should equal JSON true
 
   @server
   Scenario: Tool metadata from the server's tools is attached to calls, without a prior listing

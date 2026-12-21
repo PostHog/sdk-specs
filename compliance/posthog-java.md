@@ -1,9 +1,9 @@
 # posthog-java — SDK Compliance
 
 **Repo:** [PostHog/posthog-android](https://github.com/PostHog/posthog-android) — `posthog-server/` subdirectory (the standalone `PostHog/posthog-java` repo is archived; its Java/Kotlin server SDK now lives here, package `com.posthog.server`)
-**Audited commit:** `8309f837` ([tree](https://github.com/PostHog/posthog-android/commits/main)) — audited on 2026-11-02. **Re-audited on 2026-11-23** at `9441af0bfa346a9f74ec55a3356b3dcb3c218b95` ([commit](https://github.com/PostHog/posthog-android/commit/9441af0bfa346a9f74ec55a3356b3dcb3c218b95)) — targeted scope, see [2026-11-23 re-audit](#2026-11-23-re-audit)
-**Audited against sdk-specs commit:** `be25182` (2026-11-02 rows); `54f4457` for the rows the 2026-11-23 scope names
-**Summary:** 12 ✅ · 15 🟡 · 9 ❌ · 34 ➖ · 0 ❓ (70 rows; 2026-11-02 at `8309f837` scored 12/14/9/33/0 on 68 rows)
+**Audited commit:** `802a7466` ([commit](https://github.com/PostHog/posthog-android/commit/802a74667cbbe88d5613a9578467e259146981e5)) — **re-audited on 2026-12-21**, targeted scope, see [2026-12-21 re-audit](#2026-12-21-re-audit). Earlier pointers: `9441af0b` (2026-11-23), `8309f837` (2026-11-02).
+**Audited against sdk-specs commit:** `ff1106f` (the rows the 2026-12-21 scope names); `54f4457` for the rows the 2026-11-23 scope names; `be25182` for the rest
+**Summary:** 10 ✅ · 18 🟡 · 9 ❌ · 38 ➖ · 0 ❓ (75 rows; 2026-11-23 at `9441af0b` scored 12/15/9/34/0 on 70 rows)
 
 **Previous audit:** 2026-08-10 at `8659a7b4` (59 rows, 12 ✅ · 13 🟡 · 6 ❌ · 28 ➖ · 0 ❓). That pointer
 was 12 weeks old and the last one in the matrix still short of the full contract list — posthog-java
@@ -34,6 +34,80 @@ is the same defect family posthog-android carries — violates four separate `ex
 rules at once, including the explicit "MUST NOT default unknown synthetic state to `false`". See [n29].
 
 **A note on repo layout:** The standalone `PostHog/posthog-java` GitHub repository is archived; its README redirects to `posthog-android`, at `posthog-android/tree/main/posthog-server`. This audit clones the `posthog-android` monorepo (commit above) and inspects `posthog-server/src/main/java/com/posthog/server/` alongside its declared Gradle dependency `api(project(":posthog"))` — a shared core module at `posthog/src/main/java/com/posthog/` also used by `posthog-android` (the mobile client SDK, audited separately in this matrix). `posthog-server`'s `PostHog` class extends the core's `PostHogStateless` base class rather than the richer client-only `PostHog` base class used by `posthog-android` — so most client-only ambient-identity/session/replay/consent primitives simply aren't exposed on the server class at all. Since the last audit it has grown a `PostHogUncaughtExceptionCapture` integration, an `otel/` package holding a `PostHogContextSpanProcessor`, a `PostHogFeatureFlagFilter`, and a substantially rebuilt `PostHogMemoryQueue` (+251 lines) and `FlagEvaluator` (+459 lines). **`posthog-java` and `posthog-android` no longer share an audited commit** and have not since 2026-10-19.
+
+## 2026-12-21 re-audit
+
+**Why this run:** rotation priority 1, tied with posthog-node — posthog-java was the joint-oldest
+file in the matrix at four rotation weeks, two rows short of the contract list, and a server SDK
+that three of this cycle's flag and lifecycle changes bind directly.
+`posthog-android`'s `posthog-server/` moved from `9441af0b` to `802a7466`.
+
+**Scope.** The five rows new to the file (App Actions, Identity Resolution, Session Replay Trigger
+Groups, Flag Rules V2 Local Evaluation, Workload Identity) plus the rows the `54f4457` → `ff1106f`
+spec delta touches: Setup ([#245](https://github.com/PostHog/sdk-specs/pull/245)), Flag Definition
+Loader ([#323](https://github.com/PostHog/sdk-specs/pull/323),
+[#305](https://github.com/PostHog/sdk-specs/pull/305)), Local Feature Flag Evaluator (#305,
+[#230](https://github.com/PostHog/sdk-specs/pull/230),
+[#289](https://github.com/PostHog/sdk-specs/pull/289)) and Flush
+([#309](https://github.com/PostHog/sdk-specs/pull/309)). Every other row carries forward from
+2026-11-23 at `9441af0b`. **No row moved down on code this run** — the two ✅ → 🟡 moves are both
+new spec text landing on rows that were already complete against the older text.
+
+**Two gaps the matrix has carried for months are closed on code**
+
+- **Experiment holdouts are implemented.** [n18](#n18) recorded a plain "grep for `holdout` returns
+  nothing". It now returns a real implementation: `FlagEvaluator.kt:1671-1690` checks the holdout
+  before the conditions on the flag-level bucketing identity, and
+  `:1707-1717` reports `missing_context` rather than computing a hash when a group flag's holdout
+  has no usable group key — which is exactly the carve-out the spec added for that case.
+- **The flag-level `early_exit` selector is implemented.** `FlagEvaluator.kt:1862` —
+  `ConditionMatch.OUT_OF_ROLLOUT -> if (flag.filters.earlyExit) break` — with a dedicated test
+  (`FlagEvaluatorConditionOrderTest.kt`). This closes deviation 3 of [n18](#n18), where posthog-node
+  was the reference.
+
+**Two rows move ✅ → 🟡 on new spec text**
+
+- **Setup ✅ → 🟡.** [#245](https://github.com/PostHog/sdk-specs/pull/245) widened `setup`'s
+  applicability to `both` and added **Super properties at setup**, which names `superProperties` as
+  the Java spelling. `PostHogConfig` has no such setting and no alias under another name (zero
+  matches for `superProperties` in `posthog-server/src/main`), and posthog-java exposes no runtime
+  `register()` either — Register and Unregister are ➖ on this file — so a caller has no way to put
+  a property on every event at initialization. See [n23](#n23).
+- **Flag Definition Loader ✅ → 🟡.** [#305](https://github.com/PostHog/sdk-specs/pull/305) added
+  **Definition snapshots retain the project's timezone**, which the flags service sends on the
+  legacy feed posthog-java uses as well as the version 2 one. The loader does not read it: the only
+  occurrences of "timezone" in `posthog-server/src/main` are date-format comments in
+  `FlagEvaluator.kt:997-1040`, and `PostHogFlagDefinitionCacheProvider` enumerates the fields it
+  round-trips as `flags`, `group_type_mapping` and `cohorts` with no `timezone`. See [n9](#n9).
+  The row's other new requirement is met in full — polling bounds
+  ([#323](https://github.com/PostHog/sdk-specs/pull/323)): `DEFAULT_POLL_INTERVAL_SECONDS = 30`,
+  `MIN_POLL_INTERVAL_SECONDS = 5` with a lower value raised and warned
+  (`LocalEvaluationPoller.kt:53-63`), and `0` disabling recurring polling with its own startup
+  warning while still loading once (`:43-52`).
+
+**The exit flush the spec named posthog-java for is now implemented**
+
+[#309](https://github.com/PostHog/sdk-specs/pull/309) was written with this SDK's absence in view.
+`posthog-server/src/main/java/com/posthog/server/internal/PostHogExitFlush.kt` now registers a JVM
+shutdown hook, bounds it at `EXIT_FLUSH_TIMEOUT_MS = 5_000` through a `FutureTask.get` deadline,
+runs the send on a daemon thread the JVM will not wait for past that deadline, skips the flush when
+the client is opted out, swallows every `Throwable` into a log line so the exit status is untouched,
+tolerates the JVM refusing the hook (already shutting down, or a `SecurityManager`), and removes the
+hook on `close()`. The hook is final, so tearing the queue down is the permitted branch. This is a
+real improvement to [n10](#n10), which keeps its 🟡 for the two unrelated reasons it already carried.
+
+**New rows, scored from scratch**
+
+- **Flag Rules V2 Local Evaluation 🟡** — posthog-java abstains, and abstains correctly. Its
+  definitions request is the legacy `/api/feature_flag/local_evaluation/?token=…&send_cohorts`
+  (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:761-765`) with **no `v` parameter**,
+  which is what the spec requires of an SDK that does not meet the capability's preconditions, and
+  there is no config version 2 parser or `flags_v2` reader anywhere in the module. Scored 🟡 rather
+  than ❌ because nothing it does contradicts the spec, and rather than ✅ because the capability is
+  unimplemented — the same reading [posthog-go.md#n24](posthog-go.md) and
+  [posthog-dotnet.md#n28](posthog-dotnet.md) carry. See [n31](#n31).
+- **App Actions ➖, Identity Resolution ➖, Session Replay Trigger Groups ➖, Workload Identity ➖** —
+  see the matrix rows for each justification.
 
 ## 2026-11-23 re-audit
 
@@ -100,7 +174,7 @@ scored from scratch), plus Feature Flag Called Tracker
 | 13 | Exception Steps | ➖ | spec explicitly scopes the single-user buffer to client SDKs with explicit server-exclusion language ("Server / multi-tenant... out of scope until a follow-up defines that model"); acceptance is `@client`-only; `PostHogExceptionStepsBuffer` exists only in shared core, zero references in `posthog-server` |
 | 14 | Feature Flag Cache | ✅ | [n7] |
 | 15 | Feature Flag Called Tracker | 🟡 | [n8] |
-| 16 | Flag Definition Loader | ✅ | [n9] |
+| 16 | Flag Definition Loader | 🟡 | [n9] |
 | 17 | Flush | 🟡 | [n10] |
 | 18 | Get Anonymous ID | ➖ | client-side ambient-identity getter (`Applicability: client`); no `getAnonymousId()` anywhere in `posthog-server`; acceptance is `@client`-only with no `@server` scenario |
 | 19 | Get Distinct ID | ✅ | [n11] |
@@ -136,7 +210,7 @@ scored from scratch), plus Feature Flag Called Tracker
 | 49 | Set Group Properties For Flags | ❌ | [n20] |
 | 50 | Set Person Properties | ✅ | [n22] |
 | 51 | Set Person Properties For Flags | ❌ | [n20] |
-| 52 | Setup | ✅ | [n23] |
+| 52 | Setup | 🟡 | [n23] |
 | 53 | Shutdown | 🟡 | [n24] |
 | 54 | Start Session Recording | ➖ | client-side session-replay control (`Applicability: client`); acceptance is `@client`-only |
 | 55 | Stop Session Recording | ➖ | client-side session-replay control (`Applicability: client`); acceptance is `@client`-only |
@@ -155,6 +229,11 @@ scored from scratch), plus Feature Flag Called Tracker
 | 68 | Offline Evaluations | ➖ | conditional applicability — "Server SDKs implementing offline evaluation uploads"; no experiment/upload surface in `posthog-server`. This capability also defines the shared app-API client the two rows above depend on, so all three would land together |
 | 69 | Experiment Exposure | ➖ | applicability is "every client or server SDK that reads `/flags?v=4` records… An SDK that does not read them sees config version 2 flags as legacy values and sends no direct exposure". `posthog-server` evaluates remotely through shared-core `PostHogApi.flags()`, which requests `$theHost/flags/?v=2` (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:600`), and its local evaluator carries no `config_version`, rule ID or variant key (zero matches for `config_version`, `rule_id` and `variant_key` across `posthog-server/src/main` and `posthog/src/main`), so no config version 2 record ever reaches a read. Re-scope when the JVM server SDK moves to `v=4` |
 | 70 | Get Remote Config Payload | 🟡 | [n30] |
+| 71 | App Actions | ➖ | `client` applicability, mobile platforms with App Intents (iOS) or App Functions (Android); posthog-java is the JVM **server** SDK in `posthog-server/`, with no Android or Apple surface and no capture wrapper for a system-run action. The sibling `posthog-android` module carries this contract |
+| 72 | Identity Resolution | ➖ | `backend` applicability: the spec states that "every SDK relies on this contract, and no SDK implements it", and that its scenarios are checked against ingestion rather than through the SDK harness |
+| 73 | Session Replay Trigger Groups | ➖ | `client` applicability; `posthog-server` has no replay subsystem, no trigger evaluation and no `$snapshot` path of any kind |
+| 74 | Flag Rules V2 Local Evaluation | 🟡 | [n31] |
+| 75 | Workload Identity | ➖ | conditional applicability: a server SDK that loads local-evaluation definitions **MAY** offer workload identity, and posthog-java offers none (zero matches for `workloadIdentity` in `posthog-server/src/main`; local evaluation is gated on `personalApiKey`), so the contract does not bite — the same rule this file applies to AI Datasets, AI Scorers and Offline Evaluations. Re-scope to ❌ if the spec is ever widened to require it |
 
 ## Notes
 
@@ -233,15 +312,19 @@ empty or blank id on either side still enqueues an event and records no warning,
 
 - **2026-11-23, second gap: a missing flag reports the empty string.** `openspec/specs/feature-flag-called-tracker/spec.md`, "A missing flag reports no value" ([#202](https://github.com/PostHog/sdk-specs/pull/202)), says `$feature_flag_response` SHALL be absent or JSON `null` for a flag the SDK has no record of, and **SHALL NOT be the empty string** — "`""` is not one of them" — because the empty string is the legacy rendering of an empty variant key, which reads as disabled. The shared capture path does exactly that: `captureFeatureFlagCalledEvent` sets `props["\$feature_flag_response"] = value ?: ""` (`posthog/src/main/java/com/posthog/PostHogStateless.kt:683`), and the per-flag getter path reaches it with `null` for an unknown key (`sendFeatureFlagCalled`, `:626-652`), so a missing flag and an empty-variant flag are indistinguishable in flag analytics. The snapshot path is unaffected: `recordAccess` resolves a missing flag to `false` (`posthog-server/src/main/java/com/posthog/server/PostHogFeatureFlagEvaluations.kt:248`), which the requirement's allowed variation accepts. This finding is in the shared `posthog/` module, so it applies to posthog-android as well. Backward-compatible — sending no property, or `null`, for a case that today sends `""` corrects a value that cannot be told apart from a real one downstream.
 
-### n9 — Flag Definition Loader (✅ Pass)
-- Spec Applicability `both`; acceptance file (`acceptance/private/flag-definition-loader.feature`) tagged `@server`.
-- `internal/LocalEvaluationPoller.kt` runs a genuine background `ScheduledExecutorService`-based poll loop (configurable `pollIntervalSeconds`, default 30s) that periodically refreshes flag definitions without an application call being the trigger. ETag/If-None-Match support exists on a dedicated local-evaluation endpoint. External/shared cache-provider integration (`PostHogFlagDefinitionCacheProvider.kt`) supports both async and sync contracts, with provider-failure fallback to a direct fetch. Personal-API-key gating for local evaluation is enforced. Well tested. No change from prior audit.
+### n9 — Flag Definition Loader (🟡 Partial — downgraded 2026-12-21 on new spec text)
+- **Spec requires:** `both` applicability, acceptance `@server`. Everything the previous ✅ covered — a background poll loop, ETag/conditional requests, stale definitions kept on a failed refresh, external cache-provider integration, privileged-credential gating — plus two requirements added this cycle. **Definition polling bounds** ([#323](https://github.com/PostHog/sdk-specs/pull/323)): a 30-second default, a 5-second minimum with a lower value raised to it, and `0` to disable recurring polling while still loading once. **Definition snapshots retain the project's timezone** ([#305](https://github.com/PostHog/sdk-specs/pull/305)): the loader SHALL deserialize the response's top-level `timezone` — the IANA name the flags service reads dates in, sent on the legacy feed as well as the version 2 one — retain it with the snapshot under the same replacement and preservation rules as the property matching version, and write it unchanged into any external definition cache under a top-level `timezone` field, omitting the field when the feed had none.
+- **SDK currently:** The polling-bounds requirement is met exactly. `LocalEvaluationPoller.kt` warns and returns after a single load when `pollIntervalSeconds == 0` (`:43-52`), raises anything below `MIN_POLL_INTERVAL_SECONDS = 5` to the minimum with a warning naming `0` as the way to disable it (`:53-63`), and `PostHogConfig.DEFAULT_POLL_INTERVAL_SECONDS = 30`. Everything the earlier ✅ rested on is unchanged. **The timezone requirement is unmet.** `posthog-server/src/main` contains no reader for a top-level `timezone`: the only matches for the word are date-format comments inside `FlagEvaluator.kt:997-1040`, and the cache-provider contract enumerates the fields it round-trips — "`flags`, `group_type_mapping`, `cohorts`" (`PostHogFlagDefinitionCacheProvider.kt:32`) — with no `timezone` among them. The consequence is on the evaluator rather than the loader: see [n18](#n18).
+- **Backwards compatibility:** Backward-compatible. Reading one more field off a response the SDK already parses, keeping it on the snapshot, and adding it to the cache payload are all additive; the spec explicitly makes a missing or unresolvable timezone a no-op rather than a load failure, and a cache entry written without the field stays readable.
+- **Remediation:** Deserialize `timezone` alongside the existing top-level fields, resolve it through `java.time.ZoneId.of` inside a `try`/`catch` so an unresolvable name becomes "no timezone" rather than an error, keep it on the same object as the definitions so a refresh cannot separate them, and add it to the cache-provider payload and its documented field list.
 
 ### n10 — Flush (🟡 Partial)
 - **Spec requires:** `both` applicability. No-op on empty queue with no network call; bypass batching intervals and drain immediately; on delivery failure the failed batch must remain queued for a later retry, not silently dropped.
 - **SDK currently (re-confirmed at `8659a7b`):** `PostHog.kt:49-51` (`flush()`) delegates to shared-core `PostHogStateless.flush()`, which calls `queue?.flush()` → `PostHogMemoryQueue.flush()` (`internal/PostHogMemoryQueue.kt:73-85`). Correctly a no-op when the queue has no events, and correctly bypasses the interval timer. Retryable failures (`isNetworkingError() || statusCode >= 500`) correctly re-add the taken batch back to the front of the queue. **Gap (shared with Event Batcher, n6) still present:** `flush()` sends only a single capped batch (`maxBatchSize`), not a full drain. **Gap 2 still present:** HTTP 429 is still misclassified as non-retryable (falls through to the `else`/drop branch since `429 < 500`) — re-confirmed at `PostHogMemoryQueue.kt:~213`, `batchEvents()`'s retry condition remains `e.isNetworkingError() || e.statusCode >= 500`.
 - **Backwards compatibility:** Backward-compatible — looping `flush()` until drained, and reclassifying 429 as retryable, are both internal behavior changes with no signature/contract impact.
 - **Remediation:** Same fix as n6 for the drain behavior; separately, add `statusCode == 429` to the retryable branch in `PostHogMemoryQueue.batchEvents()`.
+
+- **2026-12-21: the natural-exit half is now met; the two gaps above stand.** [#309](https://github.com/PostHog/sdk-specs/pull/309) was written with posthog-java's absence in view, and `posthog-server/src/main/java/com/posthog/server/internal/PostHogExitFlush.kt` now implements it: a JVM shutdown hook, one `EXIT_FLUSH_TIMEOUT_MS = 5_000` deadline enforced through `FutureTask.get`, the send itself on a daemon thread so an overrunning request cannot hold the JVM, an opt-out check before anything is sent, every `Throwable` caught into a log line so the exit status is untouched, a tolerated refusal when the JVM is already shutting down or a `SecurityManager` forbids hooks, and `removeExitFlushHook` on `close()`. The hook is final, which is the branch where the spec allows the client to be torn down. Re-confirmed unchanged at `802a7466`: `flush()` still sends a single capped batch rather than draining, and `batchEvents()`'s retry condition is still `e.isNetworkingError() || e.statusCode >= 500` (`PostHogMemoryQueue.kt:487`), so HTTP 429 is still treated as non-retryable and its batch is dropped.
 
 ### n11 — Get Distinct ID (✅ Pass)
 - Spec's own `## Applicability` line says `client`, but the acceptance feature `get-distinct-id.feature` is tagged `@both` at the feature level and contains an explicit `@server` scenario: "Server SDKs do not expose ambient distinct id state... Then the SDK should report that no ambient distinct id is available."
@@ -310,6 +393,8 @@ Unknown cell.
 
 - **2026-11-23, deviation 3: the flag-level `early_exit` selector is not implemented.** `openspec/specs/local-feature-flag-evaluator/spec.md` ([#230](https://github.com/PostHog/sdk-specs/pull/230)) specifies `early_exit`: when the selector is `true` and every filter in a group matched but the group's rollout excluded the bucketing identifier, condition evaluation SHALL stop — returning `false` with no later group evaluated, or staying inconclusive when an earlier group was inconclusive. `early_exit` appears nowhere in `posthog-server/src` or `posthog/src` (zero matches), so a definition that sets it is evaluated as though it were absent and a later group can match where the flags service would have stopped and returned `false`. Backward-compatible — honouring a selector already present in the definition payload corrects a local answer the service would contradict; the default stays `false`, so flags that do not set it are unaffected. posthog-node implements this (`packages/node/src/extensions/feature-flags/feature-flags.ts:683-689`) and is the reference.
 
+- **2026-12-21: two of the three deviations are closed, and the remaining one is re-grounded on rewritten spec text.** **Closed — experiment holdouts.** `FlagEvaluator.kt:1671-1690` evaluates the holdout before the conditions on the flag-level bucketing identity, and `:1707-1717` reports `missing_context` rather than hashing when a group flag's holdout has no usable group key, which is the exact carve-out `local-feature-flag-evaluator/spec.md:734` adds. **Closed — the `early_exit` selector.** `:1862` reads `flag.filters.earlyExit` and `break`s out of the condition loop on an out-of-rollout group, with `FlagEvaluatorConditionOrderTest.kt` covering the ordering. **Open, and now with a sharper spec to measure against.** `spec.md:732` was rewritten this cycle ([#289](https://github.com/PostHog/sdk-specs/pull/289) and the group-filter changes around it) and now says three things posthog-java does not do. (a) *"The evaluator SHALL NOT resolve a flag as `false` from its flag-level aggregation alone."* `FlagEvaluator.kt:1718-1722` does exactly that — a missing or empty group key logs "Can't compute group flag … without group" and `return false`, skipping the remaining conditions outright. (b) *"The evaluator SHALL check each condition against its own effective aggregation: a condition that sets `aggregation_group_type_index` uses that value (null means person), and a condition that omits it uses the flag-level aggregation."* posthog-java reads the aggregation only at the flag level — every occurrence is `flag.filters.aggregationGroupTypeIndex` (`:465`, `:1671`, `:1818`) and the per-condition field is never consulted — so a person-aggregated condition inside a group-aggregated flag is never reached, which is the case the new text calls out by name. (c) A usable group key is "a non-empty JSON string or a JSON number"; `context.groups` is read through `isNullOrEmpty()` on a string, so the number form depends on a caller this run did not trace. Backward-compatible for (b) and (c) — both correct answers that already disagree with the flags service. **Needs deprecation path** for (a), unchanged from the original note: a caller relying on the fast local `false` would start seeing remaining conditions evaluated and, where none matches and none is inconclusive, the same answer by a different route.
+
 ### n19 — Logs (❌ Fail)
 - **Spec requires:** A `captureLog`/logger API producing OTLP-shaped log records shipped via `POST {host}/i/v1/logs`, with severity mapping, batching/rate-capping. (No acceptance `.feature` file exists for this contract, and the spec itself has no explicit client-only carve-out language.)
 - **SDK currently (re-confirmed at `8659a7b`):** The capability is still entirely absent from `posthog-server`. `captureLog`/`logger` exist only on the shared core's client-facing `PostHogInterface`/`PostHog` (used by `posthog-android`); `posthog-server`'s own `PostHogInterface.kt`/`PostHog.kt` still declare no such method, re-confirmed by grep for `captureLog`/logger method definitions across all of `posthog-server/` returning zero matches. No change from prior audit.
@@ -353,8 +438,11 @@ computed delay by a factor drawn from a window around 1 changes no public surfac
 ### n22 — Set Person Properties (✅ Pass, via spec's own sanctioned alternative)
 - Spec's own `## Applicability` says `client` explicitly, and the acceptance file is `@client`-only. `posthog-server` has no dedicated `setPersonProperties()` method, but correctly expresses the same operation via `identify()`'s `userProperties`/`userPropertiesSetOnce` parameters — exactly the alternative the spec sanctions. No change from prior audit.
 
-### n23 — Setup (✅ Pass, beyond stated scope)
-- Spec's own `## Applicability` says `client`, and the acceptance file is `@client`-only — this could reasonably be scored N/A. However, `posthog-server`'s setup path genuinely implements the spec's substantive behaviors: it validates config (rejects a blank API key, never throwing), is `synchronized` against concurrent setup, no-ops with a logged warning on a double-`setup()` call, and tracks duplicate API keys across separate instances via a static `apiKeys` set. Tested. No change from prior audit.
+### n23 — Setup (🟡 Partial — downgraded 2026-12-21 on changed applicability)
+- **Spec requires:** [#245](https://github.com/PostHog/sdk-specs/pull/245) changed `setup`'s applicability from `client` to `both`, so its cross-SDK initialization requirements now reach this SDK. **Super properties at setup:** every SDK, client and server, SHALL accept an optional map of super properties on its initialization surface, named `superProperties` in Java; on a server SDK they take effect from initialization on every event through the shared capture path, with per-event caller properties winning over them. **Project token environment variable name:** where an SDK reads the token from the environment the variable SHALL be `POSTHOG_PROJECT_TOKEN`; an SDK that reads it only from code is conformant.
+- **SDK currently:** Everything the previous ✅ rested on still holds and is unchanged — `posthog-server`'s setup validates config (a blank project token is rejected without throwing), is `synchronized` against concurrent setup, no-ops with a logged warning on a second `setup()`, and tracks duplicate tokens across instances. The environment-variable requirement is satisfied by not applying: `PostHogConfig` takes `projectToken` in code and reads no environment variable. **The super-properties requirement is unmet.** `superProperties` has zero matches in `posthog-server/src/main`, and `PostHogConfig`'s settings list (`PostHogConfig.kt:44-204`) carries no init-time default-property map under any other name either. posthog-java also exposes no runtime `register()`/`unregister()` — both are ➖ on this file — so unlike posthog-node there is no existing store to seed and no workaround: a caller that wants a property on every event has to add it to each call or to a `beforeSend` hook, which is the shape the spec's wrapper clause explicitly rules out.
+- **Backwards compatibility:** Backward-compatible — a new optional `superProperties` setting on `PostHogConfig` and its `Builder`, applied before the first capture, is purely additive, and the spec fixes the absent/empty case as having no side effect.
+- **Remediation:** Add `superProperties: Map<String, Any>` to `PostHogConfig` and `PostHogConfig.Builder`, and merge it into the shared event-property layer below caller-supplied properties so `capture`'s layer order (SDK defaults < configured super properties < request context < caller properties) holds by construction. Because `posthog-server` has no `register()` store, the simplest correct place is the same stage that already applies the SDK's own defaults.
 
 ### n24 — Shutdown (🟡 Partial)
 - **Spec requires:** `both`. Flush pending events, stop workers permanently, reject/no-op future captures, be idempotent, not crash on delivery failure.
@@ -524,3 +612,11 @@ budget to each `await` shortens a worst case and changes no public surface.
 - **Gap — whitespace-only credentials are not treated as missing.** The spec counts a project token or secret key that "has only whitespace" as missing, and requires no request in both cases. Setup rejects only an empty token (`config.projectToken.isEmpty()`, `posthog/src/main/java/com/posthog/PostHogStateless.kt:67`), and the payload call checks the secret key for `null` only (`:1054`), so a client created with the token `"  "` sends `token=++` and a whitespace-only personal API key is sent as a `Bearer` value.
 - **Backwards compatibility:** Backward-compatible — a blank credential produces an unauthorized or project-less request today, so refusing it changes no working call.
 - **Remediation:** Use `isBlank()` rather than `isEmpty()`/`null` for both credentials: reject a blank project token at setup (or gate this call on it) and treat a blank personal API key the same as a missing one, with the warning the method already logs.
+
+<a id="n31"></a>
+
+### n31 — Flag Rules V2 Local Evaluation (🟡 Partial, new row)
+- **Spec requires:** `internal behavior (server)`, applicable to server SDKs that poll flag definitions and evaluate locally. A conforming implementation requests definitions with exactly one `v=2` on every definitions request, reads `flags_v2` through a closed parser, evaluates rules and predicates in order against a partial property map, routes conclusive, undecided and unsupported results through the existing fallback paths, reads dates in the project's timezone, sends the config version 2 attribution on `$feature_flag_called` and `$experiment_exposure`, and declares the harness capability `feature_flags_local_evaluation_v2` only in a release both corpus replays pass for. The capability is **opt-in**: an SDK that does not meet every one of those requirements SHALL NOT send a `v` parameter at all, because the flags service protects such an SDK by leaving config version 2 flags out of the legacy feed.
+- **SDK currently:** posthog-java does not implement it and **abstains correctly**. Its definitions request is the legacy local-evaluation route, `"$theHost/api/feature_flag/local_evaluation/?token=${config.projectToken}&send_cohorts"` (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:761-765`) — no `v` parameter, and no option that could add one. There is no config version 2 parser, no `flags_v2` reader and no `$feature_flag_config_version` anywhere in `posthog-server/src/main`. The preconditions are unmet and consistent with abstaining: Experiment Exposure is ➖ on this file, and the SDK sends no config version 2 attribution. Scored 🟡 rather than ✅ because the capability is unimplemented, and rather than ❌ because nothing it does contradicts the spec — the same reading [posthog-go.md#n24](posthog-go.md) and [posthog-dotnet.md#n28](posthog-dotnet.md) carry.
+- **Backwards compatibility:** Backward-compatible. Every part of the capability is additive — a query parameter, a parser over a new field of a response the SDK already reads, and new event properties — and nothing changes for an existing caller until the SDK opts in by sending `v=2`.
+- **Remediation:** Treat as a net-new feature, not a defect, and sequence it behind the preconditions the spec names: read `/flags?v=4` records and send `$experiment_exposure` and the config version 2 attribution first. The project timezone this capability needs is the same field [n9](#n9) asks the loader to retain, so that fix is a prerequisite rather than a separate piece of work. Until then keep sending no `v` parameter — that is the conforming state.

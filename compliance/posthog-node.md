@@ -1,9 +1,9 @@
 # posthog-node — SDK Compliance
 
 **Repo:** [PostHog/posthog-js](https://github.com/PostHog/posthog-js) (`packages/node` + `packages/core` — the standalone `posthog-node` repo is archived and its code now lives in this monorepo)
-**Audited commit:** `8c832754` ([tree](https://github.com/PostHog/posthog-js/commits/main)) — audited on 2026-11-02. **Re-audited on 2026-11-23** at `ffdb355c4534faec8e3b207a6b1efdd900f38e59` ([commit](https://github.com/PostHog/posthog-js/commit/ffdb355c4534faec8e3b207a6b1efdd900f38e59)) — targeted scope, see [2026-11-23 re-audit](#2026-11-23-re-audit)
-**Audited against sdk-specs commit:** `be25182` (2026-11-02 rows); `54f4457` for the rows the 2026-11-23 scope names
-**Summary:** 11 ✅ · 23 🟡 · 4 ❌ · 32 ➖ · 0 ❓ (70 rows; 2026-11-02 at `8c832754` scored 11/21/4/32/0 on 68 rows)
+**Audited commit:** `8d484afb` ([commit](https://github.com/PostHog/posthog-js/commit/8d484afb5778a626399c04fe80a8938bdff5b799)) — **re-audited on 2026-12-21**, targeted scope, see [2026-12-21 re-audit](#2026-12-21-re-audit). Earlier pointers: `ffdb355c` (2026-11-23), `8c832754` (2026-11-02).
+**Audited against sdk-specs commit:** `ff1106f` (the rows the 2026-12-21 scope names); `54f4457` for the rows the 2026-11-23 scope names; `be25182` for the rest
+**Summary:** 14 ✅ · 22 🟡 · 4 ❌ · 35 ➖ · 0 ❓ (75 rows; 2026-11-23 at `ffdb355c` scored 11/23/4/32/0 on 70 rows)
 
 **Previous audit:** 2026-10-12 at `4f590b36` (64 rows, 9 ✅ · 21 🟡 · 4 ❌ · 29 ➖ · 1 ❓), with a
 2026-10-19 correction that moved Traces ❌→❓.
@@ -20,6 +20,114 @@ flag-getter option naming (#109). Rows outside those sets carry forward from 202
 which replaces the Unknown note with the evaluation it was waiting for.
 
 **A note on repo layout:** The `PostHog/posthog-node` repository itself has been archived/redirected — its code was moved into the `posthog-js` monorepo and now lives at `packages/node` (Node-specific integration: the `PostHog` client class, Express/NestJS middleware, error-tracking stack-trace enrichment, feature-flag polling, the `captureAi`/`ai-capture` route, and the new `emails/` surface) and `packages/core` (the shared `@posthog/core` library also used by `packages/browser` and `packages/react-native`: the capture/batch/flush/retry engine in `posthog-core-stateless.ts`, the richer ambient-identity `posthog-core.ts` base class used only by client SDKs, and the `logs/`, `traces/` and `metrics/` OTLP pipelines). This audit inspects `packages/node/src` + `packages/core/src` only. `packages/node`'s `PostHogBackendClient` still extends the stateless `PostHogCoreStateless`, **not** the richer client-only `PostHogCore`, so most client-only ambient-identity/session/replay primitives simply don't exist on the Node class at all, making most N/A calls unusually clean-cut.
+
+## 2026-12-21 re-audit
+
+**Why this run:** rotation priority 1 — posthog-node was the oldest file in the matrix at four
+rotation weeks, and six of this cycle's spec commits land on contracts it owns. The monorepo moved
+from `ffdb355c` to `8d484afb`.
+
+**Scope.** The five rows new to the file (App Actions, Identity Resolution, Session Replay Trigger
+Groups, Flag Rules V2 Local Evaluation, Workload Identity — the first four of which are the
+71→75 contract growth, all scored from scratch) plus the rows the `54f4457` → `ff1106f` spec delta
+touches: Setup ([#245](https://github.com/PostHog/sdk-specs/pull/245)), Register/Unregister
+(#245), Flag Definition Loader ([#323](https://github.com/PostHog/sdk-specs/pull/323),
+[#305](https://github.com/PostHog/sdk-specs/pull/305)), Local Feature Flag Evaluator (#305,
+[#234](https://github.com/PostHog/sdk-specs/pull/234),
+[#285](https://github.com/PostHog/sdk-specs/pull/285)), Flush
+([#309](https://github.com/PostHog/sdk-specs/pull/309)) and Capture AI
+([#324](https://github.com/PostHog/sdk-specs/pull/324),
+[#276](https://github.com/PostHog/sdk-specs/pull/276)). Every other row carries forward from
+2026-11-23 at `ffdb355c`.
+
+**Headline: capture v1 is now the only capture path.** `warnIfCaptureModeSet()`
+(`packages/node/src/client.ts:1180-1186`) logs that `POSTHOG_CAPTURE_MODE` "is no longer read.
+Capture always uses capture v1." The v1 lane that [n9](#n9) described as opt-in-only is therefore
+the default, which changes that note from latent to live — see the rewritten [n9](#n9).
+
+**Three rows moved up on code, and one new row lands ✅**
+
+- **Capture AI 🟡 → ✅.** The only gap was a client-level `privacyMode` that was declared but never
+  read. It is now a real property: `public readonly privacyMode: boolean` (`client.ts:557`) assigned
+  from the normalized options (`:682`), so `new PostHog(key, { privacyMode: true })` reaches the
+  `packages/ai` wrappers the way the type always claimed. Separately the row's oversize behavior was
+  re-checked against the two capture-ai changes of this cycle and both are implemented: the cap is
+  learned from capture (`AiEventCap`, constructed at `client.ts:675` and fed by the sender's
+  `onMaxEventBytes` hook, `packages/core/src/capture-v1/sender.ts:124-129`), and an oversized event
+  is sent without its AI content rather than dropped, with
+  `$ai_content_removal_reason: 'event_too_large'` and `$ai_event_bytes_before_removal`
+  (`packages/node/src/types.ts:425-435`, `stripAiContent` at `sender.ts:253-260`).
+- **Local Feature Flag Evaluator 🟡 → ✅.** All three gaps [n24](#n24) carried are closed.
+  (1) Non-scalar group keys: `isUsableGroupKey` now accepts only a non-empty string or a finite
+  number and `usableGroupKey` returns `undefined` for anything else
+  (`packages/node/src/extensions/feature-flags/feature-flags.ts:1656-1666`), so a boolean or object
+  key no longer buckets on `"true"` or `"[object Object]"`. (2) The quantified-group regex class is
+  now deferred (`packages/core/src/featureFlagLocalEvaluation.ts:431-435`, which names `(a+)+` in
+  its own comment). (3) The acceptance-asset gap is moot. Newly checked this run and also met:
+  the condition loop `continue`s past a filter it cannot check and lets a later definitive
+  no-match win (#234, `feature-flags.ts:1030-1052`); `PROPERTY_FILTER_TYPES` closes the set of
+  filter types the evaluator will read (#285, `:1892`); and config version 1 dates are read in the
+  project's timezone (#305, `readDatesInTimeZone` at `:1933-1950`, fed by
+  `this.timeZone = knownTimeZone(flagData.timezone)` at `:1156`).
+- **Setup ➖ → 🟡.** Not a regression: [#245](https://github.com/PostHog/sdk-specs/pull/245) changed
+  the spec's applicability from `client` to `both`, so the row now bites on a server SDK. See
+  [n30](#n30).
+- **Flag Rules V2 Local Evaluation — new row, ✅, and the first full implementation in the matrix.**
+  See the evidence below.
+
+**Flag Rules V2 Local Evaluation, scored from scratch.** posthog-node meets every requirement of
+`openspec/specs/flag-rules-v2-local-evaluation/spec.md`:
+
+- **The feed.** `/flags/definitions?token=…&send_cohorts&v=2` on every load, poll and reload
+  (`feature-flags.ts:1577-1579`), exactly one `v`, always `2`, with no option to send another value.
+- **The cache field.** Config version 2 entries are kept separately under `flags_v2`
+  (`CONFIG_V2_FLAGS_CACHE_FIELD`, `:46`, written at `:1503-1507`), and left out entirely for a
+  project without such flags, so the data stays as before for a reader that cannot read them.
+- **The parser and evaluator.** `feature-flags-v2.ts` (2,176 lines) parses each document once
+  through a closed parser (`parseConfigV2`, `:313`) and returns a closed outcome union —
+  `ConfigV2Evaluated | ConfigV2Inconclusive | ConfigV2Unsupported | ConfigV2EvaluationError`
+  (`:174`) — which is the shape the fallback requirement needs.
+- **Events.** The config version 2 attribution is assembled from the record and set on
+  `$feature_flag_called` — `$feature_flag_config_version`, `$feature_flag_reason_code`,
+  `$feature_flag_rule_id`, `$feature_flag_rule_type`, `$feature_flag_variant_key`
+  (`packages/node/src/flag-events.ts:216-236`) — and survives event minimization (`:35-56`).
+- **Dates.** Read in the project's timezone, with `Intl`-unresolvable names treated as unknown
+  (`knownTimeZone`, `:1887`; `dateInTimeZone`, `:1942`) — which is what
+  [#305](https://github.com/PostHog/sdk-specs/pull/305) now requires, and the reason this row is ✅
+  here while posthog-python's equivalent was scored 🟡 one week earlier against the pre-#305 text.
+- **Harness evidence.** The contract 13.1.0 corpus is vendored unchanged
+  (`packages/node/src/__tests__/fixtures/feature_flag_rules_v2/SOURCE.json`, `contract_version`
+  `13.1.0`) and replayed in process, and the adapter declares
+  `feature_flags_local_evaluation_v2` only when the installed client actually asks for `v=2`
+  (`compliance/node/v2/server.mjs:195`).
+
+**Confirmed met on new spec text, no row moved**
+
+- **Definition polling bounds ([#323](https://github.com/PostHog/sdk-specs/pull/323)).**
+  `featureFlagsPollingInterval` documents and implements exactly the required shape: 30 seconds by
+  default, a minimum of 5000 ms with a lower or negative value raised to it with a warning, and `0`
+  or `null` to disable automatic polling with a startup warning (`packages/node/src/types.ts`,
+  `featureFlagsPollingInterval`).
+- **Definition snapshots retain the project's timezone ([#305](https://github.com/PostHog/sdk-specs/pull/305)).**
+  The loader deserializes the feed's top-level `timezone` only when it is a string
+  (`feature-flags.ts:1500-1502`), carries it on the snapshot (`:69`, `:1156`), writes it through to
+  an external cache provider in a top-level `timezone` field (`cache.ts:32-36`), and clears it when
+  a snapshot without one replaces it (`:1455`).
+- **The natural-exit flush ([#309](https://github.com/PostHog/sdk-specs/pull/309)).**
+  `packages/node/src/flush-on-exit.node.ts` installs one shared `beforeExit` listener through a
+  `globalThis` symbol, with one `EXIT_FLUSH_TIMEOUT_MS = 5000` deadline computed once for every
+  live client so many clients cannot each add the full timeout, weak references so a per-request
+  client stays collectable, and the listener removed once no client is registered. Because
+  `beforeExit` is not final, the client is not torn down — which is the branch the requirement
+  specifically calls out for Node. This is the half of [n9](#n9) that is met.
+
+**Not implemented, and conforming by abstaining**
+
+- **Workload Identity** ([#314](https://github.com/PostHog/sdk-specs/pull/314)) — no
+  `workloadIdentity` surface anywhere in `packages/node/src` or `packages/core/src`. The capability
+  is a `MAY` for server SDKs, so this scores ➖ under the same conditional-applicability rule this
+  file already applies to AI Datasets, AI Scorers and Offline Evaluations. Re-scope if the spec is
+  ever widened to require it.
 
 ## 2026-11-23 re-audit
 
@@ -77,7 +185,7 @@ Tracker ([#202](https://github.com/PostHog/sdk-specs/pull/202),
 | 3 | Tracing Headers | 🟡 | [n3] |
 | 4 | Alias | 🟡 | [n4] |
 | 5 | Capture | 🟡 | [n5] |
-| 6 | Capture AI | 🟡 | [n6] |
+| 6 | Capture AI | ✅ | |
 | 7 | Capture Exception | 🟡 | [n7] |
 | 8 | Create Person Profile | ➖ | client-side identity/profile-control API (`Applicability: client`); `createPersonProfile()` exists only on the client-only `PostHogCore` base class (`packages/core/src/posthog-core.ts:1508`), never on `PostHogCoreStateless`/`packages/node`; acceptance file is `@client`-only |
 | 9 | Debug | ✅ | [n8] |
@@ -109,7 +217,7 @@ Tracker ([#202](https://github.com/PostHog/sdk-specs/pull/202),
 | 35 | Set Group Properties For Flags | ❌ | [n15] |
 | 36 | Set Person Properties | ✅ | [n16] |
 | 37 | Set Person Properties For Flags | ❌ | [n15] |
-| 38 | Setup | ➖ | client-side initialization surface (`Applicability: client`); Node's `PostHogBackendClient` is a synchronous one-shot constructor with no singleton registry, no async readiness gap, and no persisted local state to restore; acceptance is `@client`-only |
+| 38 | Setup | 🟡 | [n30] |
 | 39 | Shutdown | 🟡 | [n17] |
 | 40 | Start Session Recording | ➖ | client-side session-replay control (`Applicability: client`); acceptance is `@client`-only |
 | 41 | Stop Session Recording | ➖ | client-side session-replay control (`Applicability: client`); acceptance is `@client`-only |
@@ -125,7 +233,7 @@ Tracker ([#202](https://github.com/PostHog/sdk-specs/pull/202),
 | 51 | Feature Flag Called Tracker | 🟡 | [n21] |
 | 52 | Flag Definition Loader | 🟡 | [n22] |
 | 53 | HTTP Client | 🟡 | [n23] |
-| 54 | Local Feature Flag Evaluator | 🟡 | [n24] |
+| 54 | Local Feature Flag Evaluator | ✅ | |
 | 55 | Persistent Storage | ➖ | client-side persistent state layer (ambient identity/cached SDK state) (`Applicability: client`); node's only storage is `PostHogMemoryStorage`, a pure in-process object with zero disk/fs I/O anywhere in `packages/node`/`packages/core`; acceptance is `@client`-only |
 | 56 | Remote Config | ➖ | client-side ambient project-config bootstrap (session replay/surveys/flags config) (`Applicability` context implies client); node's `getRemoteConfigPayload()` (`client.ts:1650`) is a narrow, personal-API-key-gated, per-flag encrypted/JSON payload fetch, structurally unrelated to the broader session-replay/surveys/error-tracking config bootstrap the spec describes, none of which exists in `packages/node` |
 | 57 | Retry Queue | 🟡 | [n25] |
@@ -142,6 +250,11 @@ Tracker ([#202](https://github.com/PostHog/sdk-specs/pull/202),
 | 68 | Offline Evaluations | ➖ | same conditional applicability — "Server SDKs implementing offline evaluation uploads"; no experiment/upload surface in `packages/node`. Note this is the capability that also defines the shared app-API client for the two rows above, so all three would land together |
 | 69 | Experiment Exposure | 🟡 | [n28] |
 | 70 | Get Remote Config Payload | 🟡 | [n29] |
+| 71 | App Actions | ➖ | `client` applicability, mobile platforms with App Intents or App Functions; the spec names iOS and Android only, and posthog-node has no capture wrapper of any kind for a system-run action |
+| 72 | Identity Resolution | ➖ | `backend` applicability: the spec states plainly that "every SDK relies on this contract, and no SDK implements it", and that its scenarios cannot be run through the SDK harness at all — they are checked against ingestion |
+| 73 | Session Replay Trigger Groups | ➖ | `client` applicability; no replay subsystem of any kind in `packages/node`, and `PostHogBackendClient` extends the stateless base rather than the replay-aware `PostHogCore` |
+| 74 | Flag Rules V2 Local Evaluation | ✅ | |
+| 75 | Workload Identity | ➖ | conditional applicability: a server SDK that loads local-evaluation definitions **MAY** offer workload identity, and posthog-node offers none (zero matches for `workloadIdentity` in `packages/node/src` or `packages/core/src`), so the contract does not bite — the same rule this file applies to AI Datasets, AI Scorers and Offline Evaluations. Re-scope to ❌ if the spec is ever widened to require it |
 
 ## Notes
 
@@ -210,11 +323,14 @@ compression, queue and flush, and the error-handling/retry policy. It passes eac
 - **New this run — environment-sourced release identifier (capture spec, PR [#80](https://github.com/PostHog/sdk-specs/pull/80)):** the capture spec now requires a server SDK that can read its environment to resolve `POSTHOG_RELEASE_ID` once at construction and stamp `$release_id` **on the shared event path**, so ordinary captures, `alias`, `group_identify` and person-property events all carry it. posthog-node reads the variable correctly — `CoreErrorTracking.getInjectedReleaseId()` (`packages/core/src/error-tracking/release.ts`) trims it, treats blank as unset, and prefers it over the injected `globalThis._posthogReleaseId` bundle global — but it is only applied on the **exception** paths: `packages/node/src/extensions/error-tracking/index.ts:57-61` and `packages/node/src/extensions/sentry-integration.ts:158`. `grep -rn '\$release_id' packages/core/src/posthog-core-stateless.ts packages/node/src/client.ts` returns nothing, so an ordinary `capture()`, `alias()`, `groupIdentify()` or `identify()` event carries no `$release_id` at all. It is also read per-event rather than once at construction, and (unlike posthog-python) there is no minimized-`$feature_flag_called` allowlist question to answer because the property never reaches that event either.
 - **Remediation (release id):** resolve the release id once in the client constructor and stamp it with a `setdefault`-equivalent in the shared event-preparation path in `packages/core/src/posthog-core-stateless.ts`, before `beforeSend`, instead of only in the two error-tracking call sites; keep it out of `$set`/`$set_once`/`$group_set`.
 
-### n6 — Capture AI (🟡 Partial)
-- **Spec requires:** `server` applicability. `captureAi`/`captureAiImmediate` mirroring `capture`'s shape on a fully isolated AI-event queue/route/endpoint, never sharing a send cycle with `capture()` even for `$ai_*`-named events; UUID generation/validation identical to `capture`; the route never throws; oversized events are dropped while logging only event name + byte size, never content; `enableFullAiCapture` gates wrapper-level behavior (media passthrough, skip truncation) without altering `capture_ai` payloads directly; **privacy mode always wins over `enableFullAiCapture`**, regardless of client-level or per-call configuration.
-- **SDK currently:** This is a mature, well-tested, near-complete implementation. `captureAi`/`captureAiImmediate` (`packages/node/src/client.ts:853-887`) mirror `capture`'s `EventMessage` shape exactly (`types.ts:447,459`). The route is genuinely isolated: dedicated `AI_CAPTURE_ROUTE` (`ai-capture/routing.ts:1`), its own persisted queue key, its own endpoint `/i/v0/ai/batch/`, and independent flush handling — verified never to mix with the ordinary analytics route even when `capture()` is called with an `$ai_*`-named event (`__tests__/ai-capture/wiring.spec.ts:58-79`). UUID generation/validation reuses the shared `getEventUuid`/`isValidUUID` helpers. The route never throws (`_sendPreparedAiEvent` funnels through the same `.catch((err) => console.error(err))` guard as ordinary capture). Oversized-event dropping is correctly implemented: `partitionAiBatch` (`ai-capture/batching.ts:16-47`) computes byte size and for events over the 8MiB cap (`ai-capture/routing.ts:5`) logs/emits only `` `Event ${event} (${bytes} bytes) exceeds the 8MiB limit...` `` — name and size only, confirmed never containing payload content, and directly tested (`wiring.spec.ts:87-109`). `enableFullAiCapture` (`types.ts:346`, `client.ts:151,219`) is correctly scoped to the separate `packages/ai` wrapper package (media redaction, truncation skip) rather than altering `captureAi` payloads directly, matching the spec's "capture_ai is a pipe" requirement. **Gap: the "privacy mode always wins" guarantee is broken at the client-config level.** `packages/ai/src/utils.ts:384-386`'s `withPrivacyMode` correctly ORs a client-level `privacy_mode` with a per-call `privacyMode` argument and redacts if either is true — but `PostHogOptions.privacyMode` (`packages/node/src/types.ts:194`, documented again at `types.ts:341-343` as "Privacy mode always wins") is **never read, stored, or assigned anywhere** in `packages/node/src/client.ts` or `packages/core/src` — no constructor assignment, no getter. `packages/ai`'s own tests only exercise this path by manually monkey-patching a mock client (`(mockPostHogClient as any).privacy_mode = true`, e.g. `packages/ai/tests/anthropic.test.ts:753`), which a real `new PostHog(key, { privacyMode: true })` client can never reproduce. The per-call `privacyMode` argument passed directly to an AI-wrapper call does work correctly and unconditionally redacts — only the persistent client-level override is dead.
-- **Backwards compatibility:** Backward-compatible — this is a strengthening fix (the spec explicitly permits guarantees to strengthen, never weaken, pre-GA); no existing caller currently gets any redaction benefit from setting `privacyMode` at the client level today since it does nothing, so wiring it up can only add behavior for callers who already believed they'd set it.
-- **Remediation:** In `packages/node/src/client.ts`, store the normalized `privacyMode` option as a real property/getter (e.g. `public readonly privacyMode: boolean`, or a `privacy_mode` getter matching the snake_case name `packages/ai`'s `withPrivacyMode` already reads) so a real client instance carries the value the type declares; add a regression test asserting that constructing a client with `{ privacyMode: true, enableFullAiCapture: true }` and calling a `packages/ai` wrapper redacts input/output.
+### n6 — Capture AI (closed 2026-12-21 — now ✅ Pass)
+
+The single gap this note carried — a client-level `privacyMode` option that the type declared but
+no constructor ever read, so only the per-call `privacyMode` argument redacted — is fixed at
+`8d484afb`: `client.ts:557` declares `public readonly privacyMode: boolean` and `:682` assigns it
+from the normalized options. The capture-ai changes of this cycle were checked at the same time
+and are implemented (learned event cap, content removal rather than a drop on oversize); see the
+[2026-12-21 re-audit](#2026-12-21-re-audit). Retained for history; the row carries no note.
 
 ### n7 — Capture Exception (🟡 Partial, upgraded from ❌)
 - **Spec requires:** Correctly-ordered `$exception_list`/stack frames and preserved (not synthesized) stack traces. **Changed this run:** sdk-specs PR [#103](https://github.com/PostHog/sdk-specs/pull/103) made the exception list canonical — `$exception_list[0].type`/`.value` are now the source of truth and "legacy top-level `$exception_type` and `$exception_message` properties are not required for standard capture paths" — and deleted the flat-property assertions from the acceptance scenario.
@@ -227,11 +343,11 @@ compression, queue and flush, and the error-handling/retry policy. It passes eac
 ### n8 — Debug (✅ Pass)
 - Spec's own applicability line says `client`, and the acceptance file (`acceptance/public/debug.feature`) is tagged `@client` throughout with no scenario-level override. However, posthog-node genuinely implements the exact behavior the spec describes: `debug(enabled: boolean = true): void` is explicitly overridden at `packages/node/src/client.ts` (calls `super.debug(enabled)` then forwards to the feature-flag poller), building on `PostHogCoreStateless.debug()` (installs/removes a wildcard `on('*', ...)` internal-event logger with no capture/network side effects). This mechanically satisfies all 3 acceptance scenarios. Recorded as ✅ (implemented beyond the spec's own stated `client` scope) rather than ➖, since the contract genuinely exists and works.
 
-### n9 — Flush (🟡 Partial)
-- **Spec requires:** `@both`. No-op on empty queue with no network call; bypass batching intervals and drain immediately; on delivery failure the failed batch must remain queued for a later retry, not silently dropped.
-- **SDK currently:** `flush()` is correctly a no-op on an empty queue and drains the entire queue across as many sequential batches as needed (`_flushRoute`, `posthog-core-stateless.ts:1548-1632`). On the **v0** pipeline (still the default — `resolveCaptureMode()`, `capture-v1/config.ts:15-18`, defaults to `'v0'`, with v1 reachable only via the undocumented `POSTHOG_CAPTURE_MODE` env var), a retryable failure correctly skips `persistQueueChange()` so events remain queued — matches spec. **On the v1 pipeline, this guarantee is still broken**: `V1CaptureSender.sendV1Batch` (`packages/node/src/capture-v1/sender.ts:93-186`) never throws for a handled outcome — even after exhausting its retry budget it calls `onError()` and resolves normally (the class's own docstring at lines 68-70 confirms this is deliberate: "resolves, so the caller's queue treats the batch as consumed"). Because `_flushRoute`'s `persistQueueChange()` runs unconditionally at line 1627 for any non-throwing path, it evicts the batch from the queue as if delivered even when delivery ultimately failed. This is currently latent in practice since v1 is opt-in-only, but it is a real, unfixed, reproducible bug against "Flush keeps events retryable when delivery fails" for any v1-mode client.
-- **Backwards compatibility:** Needs deprecation path — fixing v1 to re-throw on exhausted retry (so `_flushRoute` preserves the queue) changes v1's currently-documented "never throws" error-surfacing contract, which downstream code/tests may depend on; should be rolled out carefully, not as a silent behavior change.
-- **Remediation:** Make `V1CaptureSender.sendV1Batch` propagate a retryable failure signal (e.g. throw or return a discriminated failure result) when its own retry budget is exhausted, so `_flushRoute` can correctly preserve the batch in the queue instead of treating it as delivered.
+### n9 — Flush (🟡 Partial — rewritten 2026-12-21)
+- **Spec requires:** `both`. No-op on an empty queue with no network call; bypass batching intervals and drain immediately; on delivery failure the failed batch must remain queued for a later retry, not silently dropped. Plus, since [#309](https://github.com/PostHog/sdk-specs/pull/309), a server SDK that uses a natural-exit hook must bound it with one shared deadline, must not hold the process open, must keep the client working where the process can continue past the hook (Node's `beforeExit`), and must never fail the app.
+- **SDK currently:** `flush()` is correctly a no-op on an empty queue and drains the whole queue across as many sequential batches as needed. **The natural-exit half is met in full** — `packages/node/src/flush-on-exit.node.ts` installs one `beforeExit` listener shared through a `globalThis` symbol, computes a single `EXIT_FLUSH_TIMEOUT_MS = 5000` deadline for every live client, holds clients weakly, removes the listener when the last client is forgotten, and leaves the client running because `beforeExit` is not final. **The retention half is still partly open, and is no longer latent.** `POSTHOG_CAPTURE_MODE` is gone and capture always uses capture v1 (`client.ts:1180-1186`), so the v1 lane is the only path. That lane now requeues what the sender hands back: it sends with `keepUnsent: true` and calls `this.requeue(unsent)` (`packages/node/src/capture-lane/lane.ts:380-403`), which covers a network failure or an aborted send — the common outage. It does **not** pass `onDeferred`, and in `V1CaptureSender.send` the branch that returns events the server asked to resend is gated on exactly that hook: `onDeferred && (tooLarge || (isLastAttempt && RETRYABLE_STATUSES.has(status)))` (`packages/core/src/capture-v1/sender.ts:313-317`). Without it, a batch whose **final** attempt gets a retryable HTTP status — 429, 500, 502, 503, 504 — falls through to `surfaceBatchFailure` and the send resolves with `[]`, so the lane counts every event as sent and drops it. A proxy or an ingest endpoint returning 503 for longer than the retry budget (3 retries by default, waits starting at 100 ms) therefore loses the batch, where a network-level outage of the same length would not.
+- **Backwards compatibility:** Backward-compatible. `onDeferred` already exists on the sender and already returns the events unreported; passing it from the lane turns a silent drop into a requeue. The queue is bounded (`maxQueueSize`, default 10000, oldest-dropped-first with an `'error'` emit), so adding this cannot grow memory without bound.
+- **Remediation:** Pass an `onDeferred` handler from `CaptureLane` alongside `keepUnsent`, requeue the events it returns, and honour its `retryAfterMs` as the lane's next-flush wait. The `tooLarge` signal it also carries gives the lane the batch-halving it currently gets only from the core route.
 
 ### n10 — Evaluate Flags (🟡 Partial, downgraded from ✅ on new spec text)
 - **Spec requires:** Unchanged for everything the previous ✅ rested on. The requirement this row now fails is **negative-knowledge retention**: an SDK with a successful local-definition refresh lifecycle SHALL remember that a requested key was absent from both the loaded definitions and a clean remote fallback, in a finite-capacity in-memory store cleared on each successful refresh, and SHALL coordinate concurrent probes for the same key.
@@ -276,6 +392,8 @@ a first-party reference for the fix.
 - **SDK currently:** posthog-node genuinely implements both: `register(properties): Promise<void>` and `unregister(property): Promise<void>` on `packages/core/src/posthog-core-stateless.ts:1091-1106`, inherited unmodified by `PostHogBackendClient`. `register` merges into `this.props` and persists via `setPersistedProperty`; `_prepareEventMessage` merges `this.props` into every outgoing event, with per-call properties correctly overriding registered ones. Both are tested and functionally correct for the in-process lifetime of a client, but still neither is part of the documented `IPostHog` public interface (`packages/node/src/types.ts`, confirmed no `register`/`unregister` members exist there) — real-but-undocumented functionality. Node's default storage is still `PostHogMemoryStorage` — pure in-memory, zero disk/fs persistence — so a process restart loses all registered properties. Since the acceptance scenario asserting cross-restart persistence is `@client`-only, Node is technically out of scope for that specific scenario; the residual issue is narrower than a hard compliance failure — it's an API-surface/documentation-hygiene gap (undocumented but reachable methods with surprising in-memory-only semantics for anyone who assumes register/unregister durability from other SDKs' docs).
 - **Backwards compatibility:** Backward-compatible — documenting `register`/`unregister` in the public `IPostHog` interface is additive; adding an optional disk-backed storage adapter for cross-restart durability would also be additive (opt-in), not a default-behavior change.
 - **Remediation:** Add `register`/`unregister` to the documented `IPostHog` interface in `packages/node/src/types.ts`; if cross-restart durability is desired, document that it requires supplying a custom persistent `PostHogStorage` implementation, since the default in-memory storage cannot satisfy it.
+
+- **2026-12-21, one more gap on new spec text.** `openspec/specs/register/spec.md`'s new requirement **Setup-seeded super properties share the register store** ([#245](https://github.com/PostHog/sdk-specs/pull/245)) says that on a server SDK exposing runtime `register()`, super properties supplied in setup configuration SHALL be written into the same store, with a later `register()` overwriting a seeded key and `unregister(key)` removing it. posthog-node has no setup-time `superProperties` at all (see [n30](#n30)), so there is nothing to seed and the requirement is unmet at its source rather than in the store, which behaves correctly for everything that does reach it. Backward-compatible; the fix is the one [n30](#n30) names, and it closes this half automatically.
 
 ### n15 — Set/Reset Person/Group Properties For Flags (❌ Fail, all four contracts)
 - **Spec requires:** Each of these four specs' own `## Applicability` line says `client` ("Server SDKs usually take person/group properties directly on each flag-evaluation call instead of maintaining a persistent local override store"). However, all four acceptance feature files (`set-person-properties-for-flags.feature`, `set-group-properties-for-flags.feature`, `reset-person-properties-for-flags.feature`, `reset-group-properties-for-flags.feature`) are tagged `@both` on the feature line *and on every individual scenario*. Per this audit's acceptance-precedence convention, these are in-scope, not N/A.
@@ -342,19 +460,24 @@ observation.
 
 - **2026-11-23, second gap added on new spec text.** `openspec/specs/flag-definition-loader/spec.md`, "Awaiting a manual definition refresh" ([#229](https://github.com/PostHog/sdk-specs/pull/229)), says a refresh surface that can report an outcome SHALL report the failure that kept the fetched definitions from being published and SHALL NOT report success for it. The spec names posthog-node: `reloadFeatureFlags()` returns a promise that resolves after a failed refresh as well as a successful one, with an unauthorized, forbidden, rate-limited or undecodable response passed only to `onError` and a quota-limited or server-error response not reported at all. That is the same `default:` branch this note already covers, read through the promise rather than through logging, and it is consistent with what is in the code at `ffdb355c`. Backward-compatible — rejecting the promise on a failed refresh is observable only to callers that await it, and the SDK already keeps the stale definitions either way.
 
+- **2026-12-21, re-confirmed and bounded.** The silent `default:` branch this note is about is unchanged at `8d484afb` (`feature-flags.ts:1536-1539`: a bare `return` with the comment "Something else went wrong, or the server is down", no logger call and no `onError`), and so is the promise half — `loadFeatureFlags` resolves after it, so `reloadFeatureFlags()` still reports success for a refresh that published nothing. **Both of this cycle's additions to the spec are met, so the row's gap is exactly the one above and no wider.** Definition polling bounds ([#323](https://github.com/PostHog/sdk-specs/pull/323)): `featureFlagsPollingInterval` is 30 seconds by default, raises a value below 5000 ms (including a negative one) to the minimum with a warning, caps at the longest `setTimeout` delay, and treats `0` or `null` as disabled with a startup warning. Snapshot timezone retention ([#305](https://github.com/PostHog/sdk-specs/pull/305)): the feed's top-level `timezone` is read only when it is a string (`:1500-1502`), kept with the snapshot (`:69`, `:1156`), round-tripped unchanged through an external cache provider in a top-level `timezone` field (`cache.ts:32-36`), and cleared when a snapshot without one replaces it (`:1455`).
+
 ### n23 — HTTP Client (🟡 Partial)
 - **Spec requires:** Native HTTP client injectable/replaceable; ingestion requests include token; gzip; non-2xx/3xx failures reported without throwing to capture callers; a feature-flag-evaluation retry policy: retry only on transport failures or HTTP 502/504, default budget of exactly 1 retry (2 total attempts), exponential backoff starting at 300ms and doubling to 600ms for the second retry.
 - **SDK currently:** Native `fetch` (injectable `FetchLike`) used throughout, no axios/undici dependency. Ingestion requests correctly include the token and gzip via native `zlib.gzip`. Non-2xx/3xx failures are reported without throwing to `capture()` callers. The `/flags` retry classification remains correct (`isRetryableFlagsFetchError`: network errors except `ECONNREFUSED`, or 502/504 only) and the default retry budget is correct (`featureFlagsRequestMaxRetries` defaults to `1`, giving 2 total attempts). **The backoff timing is still wrong**: fresh read of `retriable()` (`packages/core/src/utils/index.ts:51-78`) confirms it still uses one fixed `props.retryDelay` (default 3000ms) for every retry iteration — no exponential logic exists anywhere in `packages/core`. The `/flags` call site passes no `retryDelay` override, so it inherits the fixed 3000ms default rather than the spec-mandated 300ms→600ms exponential sequence, failing the timing-sensitive acceptance scenarios in `http-client.feature`.
 - **Backwards compatibility:** Backward-compatible — changing the fixed 3000ms delay to the spec's exponential 300ms/600ms schedule for the flags-retry path specifically is an internal timing change with no public API impact (aside from tests asserting the old timing).
 - **Remediation:** Introduce a dedicated exponential-backoff schedule (300ms base, doubling, capped at the 1-retry default) for the `/flags` retry path in `retriable()`/`isRetryableFlagsFetchError`'s call site, distinct from the general-purpose fixed-delay retry used elsewhere.
 
-### n24 — Local Feature Flag Evaluator (🟡 Partial)
-- **Spec requires:** Everything the previous note covered (operator dispatch, rollout hashing, multivariate bucketing, cohort matching, property-override merging, unrecognized operators degrading to inconclusive per-flag), plus two requirements added since the last audit. **Experiment holdouts** (PR [#76](https://github.com/PostHog/sdk-specs/pull/76)): a flag with a holdout evaluates the holdout before its release conditions. **Group keys are rendered for bucketing like the flags service** (PR [#89](https://github.com/PostHog/sdk-specs/pull/89)): a string key contributes its unquoted contents and a number its canonical JSON encoding, while a key of **any other type** is unresolved context — the condition is inconclusive, remote evaluation stays eligible, the key is not rendered with a host-specific spelling, and nothing crashes.
-- **SDK currently:** **Holdouts are implemented** — `packages/core/src/featureFlagLocalEvaluation.ts:546-580` hashes `holdout-<value>` with the service's `-` separator (the comment makes the separator's significance explicit) and `packages/node/src/types.ts:406-408` carries `filters.holdout` through the definition type. posthog-node is the second SDK in this matrix to have them, after posthog-python. The operator-degradation behavior re-verified as correct and the batch isolation in `getAllFlagsAndPayloads` is unchanged. **The group-key rule is the new gap:** `packages/node/src/extensions/feature-flags/feature-flags.ts:400` passes `groups[groupName]` straight into `matchFeatureFlagProperties` as the bucketing value, and `getFeatureFlagHash` (`featureFlagLocalEvaluation.ts:537-541`) interpolates it into a template literal. A string or number key renders correctly (`42` → `"42"`, matching the service), but the declared `bucketingValue: string` type is not enforced at the runtime boundary — `groups` arrives from an untyped caller map — so a boolean key buckets on the literal `"true"` and an object key on `"[object Object]"`, host-specific spellings the service would never produce, instead of making the condition inconclusive and falling back to `/flags`. Nothing crashes, which is the other half of the requirement. This is the identical gap recorded for posthog-python ([posthog-python.md#n19](posthog-python.md)).
-- **Backwards compatibility:** Backward-compatible — today's behavior for a non-scalar group key is a silent disagreement with the backend, so changing it to inconclusive-plus-remote-fallback corrects a wrong answer rather than removing a relied-on one. The acceptance-asset sync gap noted previously is unchanged and needs no code change.
-- **Remediation:** At the group branch in `feature-flags.ts`, narrow the key: accept `string` as-is and `number` via its canonical JSON encoding, and throw `InconclusiveMatchError` for anything else so the flag defers to `/flags`. Separately, mirror the operator-degradation and group-key scenarios from `spec.md` into `acceptance/private/local-feature-flag-evaluator.feature`.
+### n24 — Local Feature Flag Evaluator (closed 2026-12-21 — now ✅ Pass)
 
-- **2026-11-23, one more deferral class is missing.** `openspec/specs/local-feature-flag-evaluator/spec.md` ([#144](https://github.com/PostHog/sdk-specs/pull/144)) now lists the divergence classes a local regex SHALL treat as inconclusive even when the local engine would answer definitively, among them "quantified assertions, nested or orphan-group quantification, and oversized repeat counts", with `^(a+)+$` as a worked example. The shared portability filter `getPortableRegexClasses` (`packages/core/src/featureFlagLocalEvaluation.ts:255-312`) covers most of the list — non-ASCII patterns and inputs (`:261`, `:347-350`), `\b`/`\B` outside a class (`:272`), lookarounds and anything other than `(?:` (`:289-291`), backreferences and unknown escapes (`:268-270`), repeat counts above `0xffffffff` (`:293-304`) and repeated anchors (`:307`) — but has **no rule for a quantified group**, so `^(a+)+$` compiles and is matched locally against an ASCII input. The service's bounded backtracking budget can disagree. Backward-compatible — deferring a pattern class only moves those flags to remote evaluation. Add a check for a quantifier directly following a group close.
+All three gaps this note carried are closed at `8d484afb`: the non-scalar group key now resolves
+to no key rather than a host-specific spelling (`isUsableGroupKey` /
+`usableGroupKey`, `feature-flags.ts:1656-1666`); the quantified-group regex class is deferred to
+remote evaluation (`featureFlagLocalEvaluation.ts:431-435`); and the acceptance-asset sync item is
+moot. Three requirements added since are also met — the condition loop checks every filter before
+deferring, the filter-type set is closed, and config version 1 dates are read in the project's
+timezone. Evidence in the [2026-12-21 re-audit](#2026-12-21-re-audit). Retained for history; the
+row carries no note.
 
 ### n25 — Retry Queue (🟡 Partial)
 - **Spec requires:** `both`. In-memory queue with backpressure/drop-when-full; classify retryable (network errors, 5xx, 429, timeouts) vs. non-retryable (most 4xx) failures; exponential/linear backoff honoring `Retry-After`; retryable failures keep the same events queued for a later, separate flush attempt; success removal by identity/stable-id (not index); terminal/exhausted failures drop the batch.
@@ -432,3 +555,11 @@ The row stays 🟡 for this one requirement.
 - **Not a gap:** a non-2xx body is returned as the payload rather than treated as a failure — the spec's "Failure status" is a SHOULD and says "an SDK that returns the body still conforms" — and an empty 2xx body rejects, which "Empty body" also allows.
 - **Backwards compatibility:** Backward-compatible for gaps 1 and 2 — encoding a key that today produces a malformed request, and refusing a blank credential that today produces an unauthorized one, change no call that works. Gap 3 is **Needs deprecation path**: callers may be catching the thrown error today, so the warning-plus-`undefined` shape should ship alongside a deprecation note for one minor release.
 - **Remediation:** Percent-encode the flag key with `encodeURIComponent` and refuse `.`, `..` and a blank key before the request; trim-check the project token and the secret key in the gate; and replace the throw with a logged warning returning `undefined`.
+
+<a id="n30"></a>
+
+### n30 — Setup (🟡 Partial, new score on changed applicability)
+- **Spec requires:** [#245](https://github.com/PostHog/sdk-specs/pull/245) changed `setup`'s applicability from `client` to `both`, so two of its requirements now reach a server SDK. **Super properties at setup:** every SDK, client and server, SHALL accept an optional `superProperties` map on its initialization surface (that exact name in Node), and a server SDK that also exposes runtime `register()`/`unregister()` — the spec names posthog-node explicitly — SHALL seed that registry at initialization so runtime mutations interact with configured super properties consistently. On capture v1 it SHALL also accept global default options under `superOptions`. Per-event caller properties SHALL win over configured super properties. **Project token environment variable name:** where an SDK reads the token from the environment the variable SHALL be `POSTHOG_PROJECT_TOKEN`; an SDK that reads the token only from code is conformant.
+- **SDK currently:** The environment-variable requirement is satisfied by not applying — `PostHogOptions` takes the token as the constructor's first argument and nothing in `packages/node/src` reads `POSTHOG_PROJECT_TOKEN` or `POSTHOG_API_KEY` (zero matches outside tests). **The super-properties requirement is unmet:** `superProperties` appears nowhere in `packages/node/src` or `packages/core/src`, and neither does an alias under another name. The store the spec says to seed does exist and works — `register()`/`unregister()` on `PostHogCoreStateless` merge into `this.props`, and `_prepareEventMessage` merges `this.props` into every outgoing event with per-call properties winning — so the gap is purely that there is no way to populate it at construction. `registerOptions()` likewise exists at runtime with no `superOptions` init-time form. A caller wanting launch-time metadata on the first event has to call `register()` after the constructor, which is a different ordering from the one the spec fixes.
+- **Backwards compatibility:** Backward-compatible — adding an optional `superProperties` (and `superOptions`) member to `PostHogOptions` and seeding the existing registry from it is purely additive, with the absent/`null`/empty case specified to have no side effect at all.
+- **Remediation:** Add `superProperties?: PostHogEventProperties` and `superOptions?: EventOptions` to `PostHogOptions`, and in the constructor seed them through the same code path `register()`/`registerOptions()` use, before any capture can run, so precedence and reserved-key handling stay identical by construction. Node has no persistence and is not required to expose `reset()`, so the client-only persistence and reset clauses do not apply.

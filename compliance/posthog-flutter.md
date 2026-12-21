@@ -1,10 +1,10 @@
 # posthog-flutter — SDK Compliance
 
 **Repo:** [PostHog/posthog-flutter](https://github.com/PostHog/posthog-flutter)
-**Audited commit:** `4cb4318b4ee599ea253581416d1c3147efb26f85` ([tag 6.0.0](https://github.com/PostHog/posthog-flutter/releases/tag/6.0.0), [commit](https://github.com/PostHog/posthog-flutter/commit/4cb4318b4ee599ea253581416d1c3147efb26f85)), the released posthog_flutter 6.0.0 — re-audited on 2026-11-24 (see [6.0.0 re-audit](#600-re-audit-2026-11-24)); first audited on 2026-11-10 at `82123e6` ([PostHog/posthog-flutter#637](https://github.com/PostHog/posthog-flutter/pull/637) head)
-**Native SDKs:** released posthog-ios `4.0.5` (`c8fcc2c06`) and posthog-android `4.0.3` (`android-v4.0.3`, `1577cfa5`), the versions the 6.0.0 pins resolve to (`darwin/posthog_flutter/Package.swift:17` `"4.0.3" ..< "5.0.0"`; `android/build.gradle:75` `strictly '[4.0.2,5.0.0)'`)
-**Audited against sdk-specs commit:** `44fe27a` (`main`; #146 merged)
-**Summary:** 19 ✅ · 34 🟡 · 4 ❌ · 13 ➖ · 0 ❓ (70 rows; previous audit 2026-11-10 at `82123e6` scored 23/30/4/12/0 on 69 rows)
+**Audited commit:** `58cf4a61` ([commit](https://github.com/PostHog/posthog-flutter/commit/58cf4a617bd9756ac936d01f0aed04cf73380da4)), posthog_flutter 6.6.0 — **re-audited on 2026-12-21**, targeted scope, see [2026-12-21 re-audit](#2026-12-21-re-audit). Earlier pointers: `4cb4318b` (tag 6.0.0, 2026-11-24), `82123e6` (2026-11-10).
+**Native SDKs:** the 6.6.0 pins are `posthog-ios` `"4.6.0" ..< "5.0.0"` (`darwin/posthog_flutter/Package.swift:17`) and `com.posthog:posthog-android` `strictly '[4.4.0,5.0.0)'` (`android/build.gradle:74-76`) — both floors raised this cycle, so the native halves of several rows now resolve to the 4.x releases audited in [posthog-ios.md](posthog-ios.md) and [posthog-android.md](posthog-android.md) on 2026-12-14
+**Audited against sdk-specs commit:** `ff1106f` (the rows the 2026-12-21 scope names); `44fe27a` for the rest
+**Summary:** 20 ✅ · 35 🟡 · 3 ❌ · 17 ➖ · 0 ❓ (75 rows; 2026-11-24 at `4cb4318b` scored 19/34/4/13/0 on 70 rows)
 
 **Why this run:** posthog_flutter 6.0 ([PostHog/posthog-flutter#637](https://github.com/PostHog/posthog-flutter/pull/637))
 adopts posthog-ios 4.0 and posthog-android 4.0 (`Package.swift` pins `"4.0.0" ..< "5.0.0"`,
@@ -31,6 +31,76 @@ settled on that PR: a client SDK fills its own `$lib`/`$lib_version` pair after 
 layer and before `beforeSend` (**Events name their own library**, the one exception to **Caller-supplied
 event properties take precedence**), and a delivery lane with its own compression setting
 (`capture-ai`) is outside `http-client`'s whole-client compression opt-out.
+
+## 2026-12-21 re-audit
+
+**Why this run:** rotation priority 2 — posthog-flutter was four rotation weeks old, two rows short
+of the contract list, the lowest-scoring file in the matrix after posthog-kmp, and it owed a real
+Session Replay Trigger Groups call through the native SDKs it wraps.
+
+**Scope, and an explicit limit on it.** posthog_flutter moved **6.0.0 → 6.6.0** between audits — six
+minor releases, including a Dart-side survey UI, a tracing-headers surface, session-replay network
+recording, and native setup from the Android manifest. That is more change than one bounded slot can
+re-verify row by row. This run scored the five rows new to the file and the rows where the release
+notes or the `44fe27a` → `ff1106f` spec delta pointed at a specific change: Tracing Headers
+([#249](https://github.com/PostHog/sdk-specs/pull/249) and the 6.6.0 surface), Surveys
+([#325](https://github.com/PostHog/sdk-specs/pull/325),
+[#136](https://github.com/PostHog/sdk-specs/pull/136)) and Setup
+([#245](https://github.com/PostHog/sdk-specs/pull/245)). **Every other row carries forward from
+6.0.0 at `4cb4318b` and is now measured against a six-release-older artifact.** posthog-flutter
+should take a full slot next rotation rather than another targeted one; the carried-forward rows are
+the least trustworthy in the matrix right now, and that is a scope limit of this run, not a finding
+about the SDK.
+
+**One row clears on code, and it is a ❌**
+
+- **Tracing Headers ❌ → ✅.** 6.6.0 adds the surface the row was failing for. `PostHogConfig`
+  gains `List<String>? tracingHeaders` (`lib/src/posthog_config.dart:241`), off by default, and
+  `Posthog().getTracingHeaders(Uri)` (`lib/src/posthog.dart:1333-1356`) returns
+  `X-POSTHOG-DISTINCT-ID` and `X-POSTHOG-SESSION-ID` for a listed host and an empty map otherwise,
+  with `posthog_dio`, `posthog_http` and `PostHogHttpOverrides` wiring it in. It matches each
+  requirement rather than only the headline: the host list is an explicit opt-in allow-list
+  (`:1335-1339`); identity is read **at request time**, not at patch time (`:1341-1342`); and it
+  fails open in the exact shape "Client injection fails open and keeps the request intact"
+  specifies — the whole body is wrapped so it never throws to the caller, and when the distinct id
+  is not a legal header value it returns `const {}`, omitting **both** headers rather than sending
+  the session id alone (`:1344-1345`, with `_isHeaderValue` covering the control and non-ASCII
+  characters `dart:io` rejects). The note's old framing — "inject `traceparent`/`tracestate`" — was
+  measuring the wrong thing: that header is a `MAY` under its own separate target list, and its
+  absence does not hold the row open. See [n37](#n37).
+
+**New rows, scored from scratch**
+
+- **Session Replay Trigger Groups 🟡**, the real call this file owed. See [n42](#n42).
+- **App Actions ➖**, with the setup precondition now met natively — see the matrix row.
+- **Identity Resolution ➖**, **Flag Rules V2 Local Evaluation ➖**, **Workload Identity ➖** — all
+  three are out of scope for a mobile client wrapper; see the matrix rows.
+
+**Checked and still 🟡, for a reason that moved**
+
+- **Surveys.** Two of this cycle's survey changes are met. The open-choice label is shown as
+  written, with no appended colon (`lib/src/surveys/widgets/survey_choice_button.dart:52` renders
+  `label` unmodified), which 6.5.1 calls out by name —
+  [#325](https://github.com/PostHog/sdk-specs/pull/325). `fontFamily` is handled with the spec's own
+  null/blank/`inherit` fallback (`lib/src/surveys/models/survey_appearance.dart:21-26`) —
+  [#136](https://github.com/PostHog/sdk-specs/pull/136). What also changed is **where** surveys are
+  drawn: posthog_flutter now ships its own Dart question widgets
+  (`lib/src/surveys/widgets/`, thirteen files including an intro message and a confirmation
+  message) while eligibility, the seen keys and the wait period stay with the native delegate
+  (`PostHogFlutterSurveysDelegate.kt`, `PostHogDisplaySurvey+Dict.swift`). The row's recorded gap is
+  in that native half and is **unchanged**: posthog-android's `setSurveySeen` still writes the
+  device-wide last-seen date at its end (`PostHogSurveysIntegration.kt:1197-1211`) and is still
+  called on close (`:457`) and on submit (`:995`), so on Android the wait period runs from the
+  close. See [n35](#n35).
+
+**Checked and still 🟡, with a new reason added**
+
+- **Setup.** [#245](https://github.com/PostHog/sdk-specs/pull/245) widened `setup` to `both` and
+  added **Super properties at setup**, with a clause written for wrappers: Flutter SHALL forward
+  `config.superProperties` to the underlying native SDK's setup configuration **before** native
+  setup runs, rather than registering after setup returns or layering a `beforeSend` workaround.
+  `PostHogConfig` has no `superProperties` setting (zero matches across `lib/`, `android/src` and
+  `darwin/`), so the clause is unmet at its source. See [n31](#n31).
 
 ## 6.0.0 re-audit (2026-11-24)
 
@@ -200,13 +270,18 @@ Emails ➖ (all server-only).
 | 61 | Stop Session Recording | 🟡 | [n34] |
 | 62 | Surveys | 🟡 | [n35] |
 | 63 | Traces | ❌ | [n36] |
-| 64 | Tracing Headers | ❌ | [n37] |
+| 64 | Tracing Headers | ✅ | |
 | 65 | Unregister | ✅ | |
 | 66 | Experiment Exposure | ➖ | **new row**: applies to SDKs that read `/flags?v=4` records; every Flutter path requests `/flags/?v=2` |
 | 67 | AI Datasets | ➖ | **new row**: server SDKs only |
 | 68 | AI Scorers | ➖ | **new row**: server SDKs only |
 | 69 | Offline Evaluations | ➖ | **new row**: server SDKs only |
 | 70 | Emails | ➖ | **new row**: "Server SDKs only" — needs a secret key that must never reach a client |
+| 71 | App Actions | ➖ | `client` applicability, iOS and Android. The spec is explicit that "Flutter and React Native add no wrapper of their own: their apps call the native SDK's wrapper", so there is no Dart surface to score. The one thing it does ask of a wrapper — "the SDK has to be set up in that process", because an action can run in a process that never shows UI — posthog_flutter 6.6.0 now does: it sets the native SDK up from the Android manifest on main-process start and lets iOS apps call `PosthogFlutterPlugin.initPlugin()` from `didFinishLaunchingWithOptions`, "so App Functions and App Intents that run without a Flutter engine are captured" (CHANGELOG 6.6.0) |
+| 72 | Identity Resolution | ➖ | `backend` applicability: the spec states that "every SDK relies on this contract, and no SDK implements it", and that its scenarios are checked against ingestion rather than through the SDK harness |
+| 73 | Session Replay Trigger Groups | 🟡 | [n42] |
+| 74 | Flag Rules V2 Local Evaluation | ➖ | `server` applicability — server SDKs that poll flag definitions and evaluate locally. posthog_flutter has no local evaluator at all (Local Feature Flag Evaluator and Flag Definition Loader are both ➖ on this file), so it never requests `v=2` and never reads `flags_v2`, which is the conforming state for an SDK outside the capability |
+| 75 | Workload Identity | ➖ | `server` applicability, and conditional even there (a `MAY`): it authenticates local-evaluation definition requests, which a mobile client SDK never makes. Zero matches for `workloadIdentity` anywhere in the repo |
 
 ## Notes
 
@@ -494,6 +569,8 @@ adds a **6.0.0** line to the notes it re-checked, and re-points re-verified line
 
 <a id="n32"></a>
 
+- **2026-12-21, one more gap on new spec text.** [#245](https://github.com/PostHog/sdk-specs/pull/245) widened `setup` from `client` to `both` and added **Super properties at setup**, with a clause written for wrappers by name: "Wrapper SDKs (such as Flutter and KMP) SHALL forward `config.superProperties` to the underlying native SDK's setup configuration before native setup runs, rather than registering after setup returns or layering a `beforeSend` workaround", and where a wrapper attaches to an already-initialized SDK (Flutter Web attaching to posthog-js) `setup()` SHALL register them on the attached instance. `PostHogConfig` has no `superProperties` setting — zero matches across `lib/`, `android/src/` and `darwin/` — so there is nothing to forward and the clause is unmet at its source. Backward-compatible: a new optional setting on `PostHogConfig`, forwarded into the native setup maps the plugin already builds, is purely additive, and the spec fixes the absent/empty case as having no side effect. The remediation is the ordering, not the forwarding: it has to reach the native configuration **before** native setup runs, so that `Application Installed` and `Application Opened` carry it, which rules out registering from the Dart side after `setup()` returns.
+
 ### n32 — Shutdown (🟡 Partial)
 - **Spec requires:** flush pending events before tearing down.
 - **SDK currently (`82123e6`):** `Posthog().close()` (`lib/src/posthog.dart:1282-1298`) does no flush of its own and delegates. Android and iOS flush in their native `close()`; Windows/Linux make one bounded send attempt of up to two seconds (`lib/src/posthog_flutter_desktop.dart:676`). **Gap, unchanged:** web `close` is a no-op with the delegating call commented out (`lib/src/posthog_flutter_web_handler.dart:555-558` at `4cb4318b`).
@@ -527,6 +604,8 @@ adds a **6.0.0** line to the notes it re-checked, and re-points re-verified line
 
 <a id="n36"></a>
 
+- **2026-12-21 at 6.6.0: two new requirements met, the recorded gap unchanged, and the rendering half moved into Dart.** Met: the **open-choice label is shown as written** ([#325](https://github.com/PostHog/sdk-specs/pull/325)) — `survey_choice_button.dart:52` renders the `label` it is given with nothing appended, and 6.5.1's changelog states the colon that used to be added is gone; and **`fontFamily`** ([#136](https://github.com/PostHog/sdk-specs/pull/136)) is resolved with the spec's own null/blank/`inherit` fallback (`lib/src/surveys/models/survey_appearance.dart:21-26`). What changed structurally is that posthog_flutter now draws surveys itself: thirteen Dart widgets under `lib/src/surveys/widgets/` including `intro_message.dart` and `confirmation_message.dart`, with shuffling that deliberately mirrors web and React Native and pins the open choice last (`choice_question.dart:48-64`). Eligibility, the seen keys and the wait period stay with the native delegate (`PostHogFlutterSurveysDelegate.kt`, `PostHogDisplaySurvey+Dict.swift`), so **the gap this note records is unchanged and still lives in posthog-android**: `setSurveySeen` writes the device-wide last-seen date at its end (`PostHogSurveysIntegration.kt:1197-1211`) and is called from the close path (`:457`) and the submit path (`:995`), so on Android the wait period runs from the close rather than the show. The Dart rendering layer was **not** audited row by row this run — see the scope limit in the [2026-12-21 re-audit](#2026-12-21-re-audit).
+
 ### n36 — Traces (❌ Fail)
 - **Spec requires:** An OTLP span pipeline to `/i/v1/traces` with W3C `traceparent`/`tracestate` interop.
 - **SDK currently:** Re-confirmed at this commit — no implementation. Grep for `startSpan`, `traceparent`, and `i/v1/traces` across `posthog_flutter/lib/` returns only unrelated matches in the stack-trace parser. The Dart core now has its own HTTP transport and batching, so the substrate a traces pipeline would sit on does exist, but nothing is built on it.
@@ -536,14 +615,29 @@ adds a **6.0.0** line to the notes it re-checked, and re-points re-verified line
 
 <a id="n37"></a>
 
-### n37 — Tracing Headers (❌ Fail)
-- **Spec requires:** Inject `traceparent`/`tracestate` into outbound application HTTP requests.
-- **SDK currently:** Re-confirmed at this commit — zero hits for `traceparent` or `tracestate` anywhere in `posthog_flutter/lib/`. The previous audit's reasoning still holds: Flutter has no Dart-side HTTP client of its own through which app traffic flows, so there is nothing to intercept without the app opting in.
-- **Backwards compatibility:** Backward-compatible — any solution is opt-in.
-- **6.0.0:** re-verified at `4cb4318b`: still nothing. #219 adds an optional (MAY) W3C `traceparent` propagation under its own target list; not implemented, not scored.
-- **Remediation:** Ship an opt-in `package:http` interceptor (and a Dio interceptor) that stamps the headers, rather than attempting transparent interception.
+### n37 — Tracing Headers (closed 2026-12-21 — now ✅ Pass)
 
-<a id="n38"></a>
+This note was measuring the wrong requirement. `openspec/specs/tracing-headers/spec.md` makes the
+canonical headers `X-POSTHOG-DISTINCT-ID` and `X-POSTHOG-SESSION-ID`; W3C `traceparent` is a
+separate `MAY` under its own target list ("That header is consumed by the application's tracing
+backend, not by a PostHog SDK"), so its absence never held the row open on its own. posthog_flutter
+6.6.0 ships the canonical surface and meets each client-side requirement:
+
+- **Opt-in allow-list.** `PostHogConfig.tracingHeaders` is a `List<String>?` defaulting to null
+  (`lib/src/posthog_config.dart:241`); an unlisted host gets an empty map
+  (`lib/src/posthog.dart:1335-1339`).
+- **Identity read at request time.** `getDistinctId()` and `getSessionId()` are awaited per call
+  (`:1341-1342`), so an identity that changes after the HTTP client was wired is picked up.
+- **Fails open, and omits the whole set rather than part of it.** The body is wrapped so it never
+  throws to application code and returns an empty map on any failure (`:1352-1355`), and when the
+  distinct id is not a legal header value it returns `const {}` — not the session id alone
+  (`:1344-1345`), which is the precise rule "Client injection fails open and keeps the request
+  intact" adds. `_isHeaderValue` rejects the control and non-ASCII characters `dart:io` refuses.
+- **Wiring.** `posthog_dio`, `posthog_http` and `PostHogHttpOverrides` call it per request; any
+  other client calls `Posthog().getTracingHeaders(url)` directly.
+
+Server-side extraction stays out of scope on a client SDK. Retained for history; the row carries no
+note.
 
 ### n38 — Retry Queue (🟡 Partial)
 - **Spec requires:** (#146, durable client queue) retry exactly 404/408/429/500/502/503/504, network errors and `retry` results; 1–30 s backoff with jitter; `Retry-After` as a floor capped at 30 s; no attempt limit allowed; retries resend only the failed request's events.
@@ -576,3 +670,11 @@ adds a **6.0.0** line to the notes it re-checked, and re-points re-verified line
 - **6.0.0 (`4cb4318b`):** the `$session_id` gap holds (`lib/src/core/posthog_core.dart:203-208`). **New gap (#215):** "a custom property value in one of the following categories SHALL serialize as a JSON array … MUST NOT serialize such a value … as a string representation of the container", with Dart `Set` and `Queue` listed. `PropertyNormalizer` turns a `Set` into a list but sends a `Queue` as `value.toString()`, for example `"{a, b}"` (`lib/src/utils/property_normalizer.dart:26`, `:38`), on every path. `disableGeoIp` stamps `$geoip_disable` and sends `geoip_disable` on `/flags` (`lib/src/core/posthog_core.dart:197`, `:872`); its re-add after the hook is scored under [n3](#n3).
 - **Backwards compatibility:** Backward-compatible — only an empty or non-string caller `$session_id` changes.
 - **Remediation:** Drop the replacement in `_enrichProperties` and let `captureV1Event` lift or drop the value; in `PropertyNormalizer`, convert any non-map `Iterable` (including `Queue`) to a list.
+
+<a id="n42"></a>
+
+### n42 — Session Replay Trigger Groups (🟡 Partial, new row)
+- **Spec requires:** `openspec/specs/session-replay-trigger-groups/spec.md`, applicability "all replay-capable SDKs". A V2 `sessionRecording` config selects trigger groups over the V1 fields; a group's event, URL/screen and flag legs combine by its `matchType`; plus group-level property filters, per-group sampling, union across groups, the effective minimum duration, the remembered screen on mobile, the trigger-group debug properties, and the mobile-only rule that a `$snapshot` event satisfies no leg. Evaluating a flag leg SHALL send no `$feature_flag_called` ("Flag leg", tightened by [#312](https://github.com/PostHog/sdk-specs/pull/312)).
+- **SDK currently:** posthog_flutter implements **none of this itself and is not expected to** — it has no trigger-group surface in Dart (zero matches for `triggerGroup` across `lib/`, `android/src/` and `darwin/`), because replay is not a Dart capability on any platform it supports. `PostHogConfig.sessionReplay` is documented as "Whether **mobile** session replay is enabled for Android and iOS" (`lib/src/posthog_config.dart:315-318`); web replay is whatever the attached `window.posthog` does; and Windows/Linux, which do run posthog_flutter's own Dart core, have no replay at all. The row therefore scores as what the pinned native SDKs do, and 6.6.0 raises both floors to releases that have the capability: `posthog-ios "4.6.0" ..< "5.0.0"` and `com.posthog:posthog-android strictly '[4.4.0,5.0.0)'`, at or above the 4.5.5 and 4.3.4 artifacts audited on 2026-12-14. Both were scored **🟡 there for the same single reason** — V2 groups ship in full, but the flag leg still reports `$feature_flag_called`, which #312 forbids ([posthog-android.md#n41](posthog-android.md), [posthog-ios.md](posthog-ios.md)) — and that behavior is re-confirmed present in `PostHogReplayIntegration.kt`'s trigger-group path at posthog-android `802a7466`. A Flutter app therefore inherits exactly that deviation, and nothing worse: the Dart layer adds no second flag read of its own.
+- **Backwards compatibility:** Backward-compatible, and **not posthog-flutter's to make**. Removing a `$feature_flag_called` that the spec says should never have been sent is a correction in the native SDKs; it changes no Dart API and needs no migration here.
+- **Remediation:** None in this repo. Track the posthog-ios and posthog-android fixes and raise the pinned floors once they ship — the pins are already ranges that pick up a patch release, so the row closes on its own once the native fix lands within 4.x. Separately, next rotation should confirm that the web path (`window.posthog`) is on a posthog-js build whose trigger-group flag leg is also fixed; this run scored the native halves only.

@@ -592,32 +592,44 @@ under the normal eligibility rules.
 - **THEN** survey display callback should not be invoked for survey "survey-1"
 - **AND** no event named "$feature_flag_called" should be enqueued
 
-### Requirement: Survey targeting flag reads emit no usage event
+### Requirement: Survey eligibility flag reads emit no usage event
 
-The SDK SHALL suppress the feature flag usage event (`$feature_flag_called`) when it reads a
-feature flag to decide whether a survey is eligible and the flag key starts with
-`survey-targeting-`. This applies to every eligibility read of such a key,
-whichever field of the survey definition carried it — the linked flag, the targeting flag, the
-internal targeting flag, or an entry in `feature_flag_keys`.
+The SDK SHALL NOT send the feature flag usage event (`$feature_flag_called`) when it reads a
+feature flag to decide whether a survey is eligible. This applies to every eligibility read,
+whichever field of the survey definition carried the key — the linked flag, the targeting flag, the
+internal targeting flag, or an entry in `feature_flag_keys` — and whatever the key's prefix.
 
-Keys prefixed `survey-targeting-` are created by PostHog for survey targeting rather than by the
-customer, so their usage events inflate event volume and flag usage metrics without telling the
-customer anything they asked to measure.
+The usage event is deduped once per flag value, and on web the dedupe persists across page loads.
+An SDK-internal read that sends the event spends that slot, so a later read by the application sends
+nothing, and an experiment that exposes users from the event counts a user the application never
+exposed (PostHog/posthog-js#6138). The SDK SHALL therefore read the flag in a way that sends no
+event and does not mark the dedupe of `feature-flag-called-tracker`. The SDK SHALL NOT replace the
+event with a marker property or a separate event.
 
-The SDK SHALL match the prefix at the start of the key only. A key that contains
-`survey-targeting-` elsewhere is an ordinary key.
+The separate read that resolves a linked flag's **variant** SHALL also send no usage event.
 
-For an eligibility read of any other key — a customer-created linked flag, or a
-`feature_flag_keys` entry — the SDK SHALL keep its configured flag event behavior, so the read
-emits a usage event wherever an ordinary `isFeatureEnabled` read would. Suppression is per read:
-it SHALL NOT change the client-level flag event setting, and an SDK whose flag events are
-disabled globally stays silent for every key regardless of prefix.
-
-The separate read that resolves a linked flag's **variant** SHALL emit no usage event, for any
-key.
+The suppression is per read. It SHALL NOT change the client-level flag event setting, and the
+application's own read of the same flag SHALL still send its usage event under that setting and
+the dedupe, whether or not a survey read the flag first. A flag that only surveys read therefore
+has no usage event, and the project's flag usage (last called) shows nothing for it. This is
+accepted.
 
 This requirement applies to SDKs that own a survey display lifecycle. Wrapper SDKs whose survey
 eligibility runs inside the SDK they wrap conform through that SDK.
+
+Reference: posthog-js `origin/main` `90117b1089d96f13183540e1c1f7664a7c6800ba`
+(`packages/browser-common/src/surveys-renderer.tsx:807-809` reads the key with
+`send_event: !flagKey.startsWith(SURVEY_TARGETING_FLAG_PREFIX)`, which suppresses only the
+`survey-targeting-` prefix, and `:812` reads the variant with `send_event: false`). The pending
+posthog-js change sends `send_event: false` for every key. Today only the `survey-targeting-` prefix is silent there, and
+every other key still sends the event. An SDK that implements the prefix rule only, such as
+posthog-android (`matchesFeatureFlags` at the SHA recorded in `compliance/posthog-android.md`; the prefix rule came from PostHog/sdk-specs#181), needs the same change.
+
+Covering tests: posthog-js `packages/browser-common/tests/surveys-integration.spec.ts:975`
+(a regular key), `:1014` (a key without the prefix) and `:1021` (a key with the prefix inside it), each
+asserting `send_event: true`; the pending change
+flips these three to `send_event: false`. The `survey-targeting-` prefix tests in the same
+`describe` already assert `send_event: false`.
 
 #### Scenario: A targeting flag read emits no usage event
 - **GIVEN** a fresh SDK acceptance test harness
@@ -626,31 +638,82 @@ eligibility runs inside the SDK they wrap conform through that SDK.
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key                     | value |
+  | survey-targeting-abc123 | true  |
 - **AND** cached surveys include an active survey "survey-1" gated by the targeting flag "survey-targeting-abc123"
 - **WHEN** survey eligibility is evaluated
 - **THEN** no event named "$feature_flag_called" should be enqueued for flag "survey-targeting-abc123"
 
-#### Scenario: An ordinary linked flag read still emits a usage event
+#### Scenario: An ordinary linked flag read emits no usage event
 - **GIVEN** a fresh SDK acceptance test harness
 - **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
 - **AND** persistent storage is empty
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key          | value |
+  | beta-program | true  |
 - **AND** cached surveys include an active survey "survey-1" gated by the linked flag "beta-program"
 - **WHEN** survey eligibility is evaluated
-- **THEN** one event named "$feature_flag_called" should be enqueued for flag "beta-program"
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-program"
 
-#### Scenario: The prefix only matches at the start of the key
+#### Scenario: A key that only contains the old prefix emits no usage event
 - **GIVEN** a fresh SDK acceptance test harness
 - **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
 - **AND** persistent storage is empty
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key                            | value |
+  | legacy-survey-targeting-abc123 | true  |
 - **AND** cached surveys include an active survey "survey-1" gated by the linked flag "legacy-survey-targeting-abc123"
 - **WHEN** survey eligibility is evaluated
-- **THEN** one event named "$feature_flag_called" should be enqueued for flag "legacy-survey-targeting-abc123"
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "legacy-survey-targeting-abc123"
+
+#### Scenario: A feature_flag_keys entry emits no usage event
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key          | value |
+  | beta-program | true  |
+- **AND** cached surveys include an active survey "survey-1" whose feature_flag_keys include "beta-program"
+- **WHEN** survey eligibility is evaluated
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-program"
+
+#### Scenario: A targeting flag without the prefix emits no usage event
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key            | value |
+  | beta-targeting | true  |
+- **AND** cached surveys include an active survey "survey-1" gated by the targeting flag "beta-targeting"
+- **WHEN** survey eligibility is evaluated
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-targeting"
+
+#### Scenario: An internal targeting flag read emits no usage event
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key                     | value |
+  | internal-beta-targeting | true  |
+- **AND** cached surveys include an active survey "survey-1" gated by the internal targeting flag "internal-beta-targeting"
+- **WHEN** survey eligibility is evaluated
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "internal-beta-targeting"
 
 #### Scenario: A linked flag variant lookup emits no usage event
 - **GIVEN** a fresh SDK acceptance test harness
@@ -659,17 +722,382 @@ eligibility runs inside the SDK they wrap conform through that SDK.
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key          | value |
+  | beta-program | test  |
 - **AND** cached surveys include an active survey "survey-1" gated by the linked flag "beta-program" matching variant "test"
 - **WHEN** survey eligibility is evaluated
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-program"
+
+#### Scenario: The application read of the same flag still emits a usage event
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** feature flag events are enabled
+- **AND** cached feature flags are:
+  | key          | value |
+  | beta-program | true  |
+- **AND** cached surveys include an active survey "survey-1" gated by the linked flag "beta-program"
+- **WHEN** survey eligibility is evaluated
+- **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-program"
+- **WHEN** get feature flag "beta-program" is called
 - **THEN** exactly one event named "$feature_flag_called" should be enqueued for flag "beta-program"
 
-#### Scenario: Globally disabled flag events stay disabled for ordinary keys
+#### Scenario: Globally disabled flag events stay disabled for the application read
 - **GIVEN** a fresh SDK acceptance test harness
 - **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
 - **AND** persistent storage is empty
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
 - **AND** feature flag events are disabled
+- **AND** cached feature flags are:
+  | key          | value |
+  | beta-program | true  |
 - **AND** cached surveys include an active survey "survey-1" gated by the linked flag "beta-program"
 - **WHEN** survey eligibility is evaluated
+- **AND** get feature flag "beta-program" is called
 - **THEN** no event named "$feature_flag_called" should be enqueued for flag "beta-program"
+
+### Requirement: Survey appearance font family
+
+A survey definition's `appearance.fontFamily` names the font its UI SHALL use. An SDK that renders
+built-in survey UI SHALL apply the resolved font across the whole survey surface — question text,
+description, intro screen, confirmation message, button labels, and text input value and
+placeholder — rather than to a subset of that text. Applying it SHALL NOT change any other
+appearance attribute the renderer already sets: font sizes, weights, text-style scaling, and colors
+are unaffected.
+
+The value is a CSS `font-family` list. A renderer that is not resolving CSS SHALL use only the first
+family in that list: the content of a leading quoted name (which may itself contain commas), or
+otherwise the text before the first comma, with surrounding whitespace and quotes removed. It SHALL
+NOT pass the remaining entries, the separators, or the quotes to its font loader. It SHALL pass the
+family name with its original casing to a font loader that resolves names case-sensitively, such as
+an app-bundled-font loader. It SHOULD match case-insensitively where the platform's system-font
+lookup supports it, and MAY lowercase a name only to match a known lowercase system-font alias.
+
+The field SHALL be treated as unset when it is absent, null, empty or whitespace-only, or when its
+first family is empty. An unset field SHALL render in the SDK's default survey font, the font its
+survey UI uses when no family is given, so a survey that sets none looks unchanged. A CSS renderer
+MAY treat an absent field as `inherit`.
+
+The CSS keyword `inherit` (case-insensitive) is the survey editor's default and means the host's
+font. A CSS renderer MAY emit it verbatim so the survey takes the host document's font. A non-CSS
+renderer SHALL render it in the font the host application configured for surveys when the SDK
+supports such a setting, and otherwise in the SDK's default survey font. The CSS generic family
+`system-ui` (case-insensitive) means the platform's system UI font. A non-CSS renderer SHALL render
+it in the platform system font, which is the same as the default survey font on platforms whose
+default is already the system font. Neither keyword names a family, so a non-CSS renderer MUST NOT
+pass either to its font loader.
+
+A named family the platform cannot resolve SHALL fall back to the SDK's default survey font. The
+fallback MUST NOT raise into the host application and MUST NOT prevent the survey from being
+displayed. A CSS renderer SHALL keep its default font stack after a requested named or generic
+family so the fallback happens during font matching, and SHALL NOT append it after `inherit`,
+because a CSS-wide keyword cannot be part of a list.
+
+An SDK that does not render surveys itself but builds a display model for a host, wrapper, or
+framework-native UI layer SHALL carry `fontFamily` through that model unchanged, including a CSS
+list or an `inherit` value, so the rendering layer resolves it under this requirement.
+
+#### Scenario: A survey appearance font family is applied across the survey
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has appearance field `fontFamily` set to a family the platform can resolve
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the question text, description, button labels, and text input placeholder should use that family
+- **AND** their font sizes, weights, and colors should be unchanged
+
+#### Scenario: A non-CSS renderer uses the first family of a CSS list
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** the SDK renders surveys without resolving CSS
+- **AND** survey "survey-1" has appearance field `fontFamily` set to "\"Times New Roman\", serif"
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the platform font loader should be asked for the family "Times New Roman"
+- **AND** no font named "serif" or containing a quote or comma should be requested from the platform font loader
+
+#### Scenario: A quoted first family keeps its commas
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** the SDK renders surveys without resolving CSS
+- **AND** survey "survey-1" has appearance field `fontFamily` set to "\"Georgia, Display\", serif"
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the platform font loader should be asked for the family "Georgia, Display"
+- **AND** no font named "Georgia" or "serif" should be requested from the platform font loader
+
+#### Scenario: An empty first family renders the default font
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** the SDK renders surveys without resolving CSS
+- **AND** survey "survey-1" has appearance field `fontFamily` set to ", serif"
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the survey should render in the SDK's default font
+- **AND** no font named "serif" should be requested from the platform font loader
+
+#### Scenario: A blank font family renders the default font
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has appearance field `fontFamily` set to a whitespace-only string
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the survey should render in the SDK's default font
+
+#### Scenario: The inherit keyword without a host-configured font renders the default font
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** the SDK renders surveys without resolving CSS
+- **AND** the host application has not configured a survey font
+- **AND** survey "survey-1" has appearance field `fontFamily` set to "inherit"
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the survey should render in the SDK's default font
+- **AND** no font named "inherit" should be requested from the platform font loader
+
+#### Scenario: The inherit keyword renders the host-configured survey font
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** the SDK renders surveys without resolving CSS
+- **AND** the SDK supports a host-configured default survey font
+- **AND** the host application has configured a default survey font
+- **AND** survey "survey-1" has appearance field `fontFamily` set to "inherit"
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the survey should render in the host-configured font
+- **AND** no font named "inherit" should be requested from the platform font loader
+
+#### Scenario: The system-ui keyword renders the platform system font
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** the SDK renders surveys without resolving CSS
+- **AND** survey "survey-1" has appearance field `fontFamily` set to "system-ui, sans-serif"
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the survey should render in the platform's system UI font
+- **AND** no font named "system-ui" should be requested from the platform font loader
+
+#### Scenario: An unresolvable font family falls back without failing the survey
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has appearance field `fontFamily` set to a family the platform cannot resolve
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the survey should render in the SDK's default font
+- **AND** no error should be raised into the host application
+- **AND** survey display callback should be invoked for survey "survey-1"
+
+#### Scenario: A delegated display model carries the font family through
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** the SDK delegates survey rendering to a host UI layer
+- **AND** survey "survey-1" has appearance field `fontFamily` set to "inherit"
+- **WHEN** the display model for survey "survey-1" is built
+- **THEN** the display model's `fontFamily` should be "inherit"
+
+### Requirement: Skipped optional survey questions record no answer
+
+An SDK SHALL record an optional question the respondent leaves without an answer as unanswered,
+with a null response value, for every question type. This covers the question's Skip action and an
+empty submit where the renderer still allows one. It SHALL NOT record an empty
+string for an open text question, an empty list for a multiple choice question, or any other
+placeholder. The question's response properties on `survey sent` and `survey dismissed` SHALL be
+null or omitted. Skipping SHALL discard any answer the respondent entered before skipping.
+
+A response SHALL count as an answer only when it is not null and, for text, contains a
+non-whitespace character, and, for a list of choices, contains at least one choice. A rating of `0`
+is an answer. A blank text or empty list response SHALL be recorded as unanswered, whether the SDK's
+own UI produced it or a host or wrapper renderer passed it to the SDK.
+
+`$survey_partially_completed` on `survey dismissed`, and on `survey abandoned` where the SDK emits
+it, SHALL be true only when at least one question has an answer. A survey that the respondent
+dismisses or abandons after only skipping questions SHALL be reported with
+`$survey_partially_completed` false.
+
+When a survey has partial responses enabled (`enable_partial_responses`), an SDK SHALL NOT send an
+intermediate `survey sent` event (`$survey_completed: false`) until at least one question has an
+answer, so skipping questions before any answer sends no event. The `survey sent` event for a
+completed survey is unaffected.
+
+A skipped question SHALL NOT follow a response-based branch. When the question uses response-based
+branching, a skip SHALL continue to the next question, or end the survey if it is the last question.
+Other branching types (next question, end, a specific question) SHALL apply to a skip as they do to
+an answer.
+
+#### Scenario: Skipping an optional open text question records no answer
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has a single optional open text question "q1"
+- **AND** survey "survey-1" is visible
+- **WHEN** the user skips question "q1"
+- **THEN** one event named "survey sent" should be enqueued
+- **AND** the enqueued event property `$survey_response_q1` should be null or absent
+
+#### Scenario: Skipping an optional multiple choice question records no answer
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has a single optional multiple choice question "q1"
+- **AND** survey "survey-1" is visible
+- **WHEN** the user skips question "q1"
+- **THEN** one event named "survey sent" should be enqueued
+- **AND** the enqueued event property `$survey_response_q1` should be null or absent
+
+#### Scenario: Skipping discards an answer already entered
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has a single optional open text question "q1"
+- **AND** survey "survey-1" is visible
+- **WHEN** the user types "Great" into question "q1"
+- **AND** the user skips question "q1"
+- **THEN** one event named "survey sent" should be enqueued
+- **AND** the enqueued event property `$survey_response_q1` should be null or absent
+
+#### Scenario: Dismissing after only skipping is not a partial response
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has an optional open text question "q1" followed by a question "q2"
+- **AND** survey "survey-1" is visible
+- **WHEN** the user skips question "q1"
+- **AND** survey "survey-1" is dismissed
+- **THEN** one event named "survey dismissed" should be enqueued
+- **AND** the enqueued event properties should include:
+  | property                    | value |
+  | $survey_partially_completed | false |
+
+#### Scenario: Dismissing after answering a question is a partial response
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has an optional open text question "q1" followed by a question "q2"
+- **AND** survey "survey-1" is visible
+- **WHEN** the user submits question "q1" with response "Great"
+- **AND** survey "survey-1" is dismissed
+- **THEN** one event named "survey dismissed" should be enqueued
+- **AND** the enqueued event properties should include:
+  | property                    | value |
+  | $survey_partially_completed | true  |
+
+#### Scenario: A blank response from a wrapper renderer is recorded as unanswered
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** the SDK delegates survey rendering to a host UI layer
+- **AND** survey "survey-1" has an optional open text question "q1" followed by a question "q2"
+- **AND** survey "survey-1" is visible
+- **WHEN** the host UI layer submits question "q1" with response ""
+- **AND** survey "survey-1" is dismissed
+- **THEN** one event named "survey dismissed" should be enqueued
+- **AND** the enqueued event property `$survey_response_q1` should be null or absent
+- **AND** the enqueued event properties should include:
+  | property                    | value |
+  | $survey_partially_completed | false |
+
+#### Scenario: Skipping before any answer sends no partial response
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has partial responses enabled
+- **AND** survey "survey-1" has an optional open text question "q1" followed by a question "q2"
+- **AND** survey "survey-1" is visible
+- **WHEN** the user skips question "q1"
+- **THEN** no survey response event should be enqueued for survey "survey-1"
+- **AND** question "q2" should now be shown
+
+#### Scenario: A skipped question does not follow a response-based branch
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has an optional single choice question "q1" with choices "A" and an open choice "Other", followed by a question "q2"
+- **AND** question "q1" has response-based branching that ends the survey for "Other"
+- **AND** survey "survey-1" is visible
+- **WHEN** the user skips question "q1"
+- **THEN** question "q2" should now be shown
+- **AND** no event named "survey sent" with `$survey_completed` true should be enqueued
+
+#### Scenario: A skipped last question with response-based branching ends the survey
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has a question "q1" followed by an optional rating question "q2"
+- **AND** question "q2" has response-based branching that sends every rating to question "q1"
+- **AND** question "q2" is shown
+- **WHEN** the user skips question "q2"
+- **THEN** one event named "survey sent" should be enqueued
+- **AND** the enqueued event properties should include:
+  | property          | value |
+  | $survey_completed | true  |
+
+### Requirement: Open choice label is shown as written
+
+An SDK that renders built-in survey UI SHALL show the label of a single or multiple choice question's
+open choice (`hasOpenChoice`) exactly as the survey defines it. It SHALL NOT add punctuation, such as
+a trailing colon, to the label. A label that already ends in punctuation SHALL be shown unchanged,
+without the punctuation doubled.
+
+#### Scenario: An open choice label is shown without an added colon
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has a single choice question "q1" with choices "A" and an open choice "Other"
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the open choice of survey "survey-1" should be labeled "Other"
+
+#### Scenario: An open choice label with trailing punctuation is shown unchanged
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and surveys enabled
+- **AND** survey "survey-1" has a multiple choice question "q1" with choices "A" and an open choice "Other:"
+- **WHEN** survey "survey-1" is rendered
+- **THEN** the open choice of survey "survey-1" should be labeled "Other:"
+

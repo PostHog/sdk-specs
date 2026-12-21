@@ -3,7 +3,9 @@
 ## Purpose
 
 `bootstrap` lets a caller seed identity and feature-flag state at SDK setup so the first events carry a known distinct id and feature-flag reads return real values before the first `/flags` response. It is a first-session concept: applied once when identity is first established, overlaid by freshly loaded flags, and dropped on a plain `reset()` — though some SDKs allow a caller to supply a fresh bootstrap explicitly to `reset()` itself, which is applied for the next identity (see the `reset` capability's "Reset MAY accept bootstrap options" requirement).
+
 ## Requirements
+
 ### Requirement: Bootstrap configuration surface
 
 The SDK SHALL accept an optional `bootstrap` configuration at setup that seeds identity and feature-flag state before any network request completes. The configuration SHALL carry:
@@ -118,9 +120,13 @@ When `bootstrap.featureFlags` is non-empty, the SDK SHALL apply those values to 
 When the SDK captures `$feature_flag_called` for a flag that was bootstrapped, it SHALL enrich the event with the bootstrapped context:
 
 - `$feature_flag_bootstrapped_response` — the bootstrapped value for that key, when one was provided.
-- `$used_bootstrap_value` — true until the SDK has received a successful `/flags` response, otherwise false. The "flags loaded from remote" signal that drives this SHALL be set after any successful `/flags` response (HTTP 200), including a response that reports `errorsWhileComputingFlags`. It is a global "a remote response has been received" marker, not per-key provenance. It SHALL be cleared on `reset()`, so it correctly reports true again for a new identity until that identity's first `/flags` response.
+- `$used_bootstrap_value` — true until the SDK has received a successful `/flags` response, otherwise false. The "flags loaded from remote" signal that drives this SHALL be set after any successful `/flags` response (HTTP 200), including a response that reports `errorsWhileComputingFlags`. The value is a global "a remote response has been received" marker, not per-key provenance: it does not say that this key's value came from the bootstrap. It SHALL be cleared on `reset()`, so it correctly reports true again for a new identity until that identity's first `/flags` response.
 
 The event does not carry the bootstrapped payload (see `capture`, **Events omit the properties PostHog does not store**).
+
+Attachment is per key. Both properties SHALL be attached only when the read key had a bootstrapped value, so a `$feature_flag_called` for a key that was not in `bootstrap.featureFlags` carries neither of them — not even as `null`. The two SHALL be read from one consistent view of the bootstrap state, so an event cannot carry a `$used_bootstrap_value` resolved at a different instant from its response.
+
+Known gap: posthog-js (web) attaches both to every `$feature_flag_called`, with `$feature_flag_bootstrapped_response` as `null` for a key that was not bootstrapped, and posthog-js-lite and `@posthog/electron` attach `$used_bootstrap_value` to every such event. A follow-up should scope attachment there.
 
 #### Scenario: Flag call before the first flags response reports bootstrap use
 - **GIVEN** the SDK is initialized with `bootstrap.featureFlags` `{ "beta-ui": true }`
@@ -148,6 +154,14 @@ The event does not carry the bootstrapped payload (see `capture`, **Events omit 
 - **THEN** the event has `$feature_flag_bootstrapped_response` "test"
 - **AND** the event has no `$feature_flag_bootstrapped_payload` property
 - **AND** `getFeatureFlagPayload("beta-ui")` returns `{"k":"v"}`
+
+#### Scenario: A flag that was not bootstrapped carries no bootstrap properties
+- **GIVEN** the SDK is initialized with `bootstrap.featureFlags` `{ "beta-ui": true }`
+- **AND** no `/flags` response has been received
+- **WHEN** "other-flag", which was not bootstrapped, is read and `$feature_flag_called` is captured
+- **THEN** the event has no `$used_bootstrap_value` property
+- **AND** the event has no `$feature_flag_bootstrapped_response` property
+- **AND** the event has no `$feature_flag_bootstrapped_payload` property
 
 ### Requirement: Session bootstrap for cross-context continuation
 
@@ -225,4 +239,3 @@ When `bootstrap.featureFlags` is applied at setup, the SDK SHALL fire its flags-
 - **WHEN** setup completes, before any `/flags` response
 - **THEN** the listener is invoked with the served flags including `"beta-ui": true`
 - **AND** no `/flags` network request is required for the listener to be invoked
-

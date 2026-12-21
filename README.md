@@ -56,6 +56,7 @@ capability-driven selection.
 | MCP Analytics | [`openspec/specs/mcp-analytics/spec.md`](openspec/specs/mcp-analytics/spec.md) | product | Canonical |
 | Tracing Headers | [`openspec/specs/tracing-headers/spec.md`](openspec/specs/tracing-headers/spec.md) | cross-SDK correlation | Canonical |
 | Alias | [`openspec/specs/alias/spec.md`](openspec/specs/alias/spec.md) | public API | Canonical |
+| App Actions | [`openspec/specs/app-actions/spec.md`](openspec/specs/app-actions/spec.md) | public API (mobile) | Canonical |
 | Bootstrap | [`openspec/specs/bootstrap/spec.md`](openspec/specs/bootstrap/spec.md) | public API (configuration) | Canonical |
 | Capture | [`openspec/specs/capture/spec.md`](openspec/specs/capture/spec.md) | public API | Canonical |
 | Capture AI | [`openspec/specs/capture-ai/spec.md`](openspec/specs/capture-ai/spec.md) | public API (server) | Canonical |
@@ -78,6 +79,7 @@ capability-driven selection.
 | Group | [`openspec/specs/group/spec.md`](openspec/specs/group/spec.md) | public API | Canonical |
 | Group Identify | [`openspec/specs/group-identify/spec.md`](openspec/specs/group-identify/spec.md) | public API | Canonical |
 | Identify | [`openspec/specs/identify/spec.md`](openspec/specs/identify/spec.md) | public API | Canonical |
+| Identity Resolution | [`openspec/specs/identity-resolution/spec.md`](openspec/specs/identity-resolution/spec.md) | ingestion contract | Canonical |
 | Is Feature Enabled | [`openspec/specs/is-feature-enabled/spec.md`](openspec/specs/is-feature-enabled/spec.md) | public API | Canonical |
 | Is Opt Out | [`openspec/specs/is-opt-out/spec.md`](openspec/specs/is-opt-out/spec.md) | public API | Canonical |
 | Is Session Replay Active | [`openspec/specs/is-session-replay-active/spec.md`](openspec/specs/is-session-replay-active/spec.md) | public API | Canonical |
@@ -108,6 +110,7 @@ capability-driven selection.
 | Feature Flag Cache | [`openspec/specs/feature-flag-cache/spec.md`](openspec/specs/feature-flag-cache/spec.md) | internal behavior | Canonical |
 | Feature Flag Called Tracker | [`openspec/specs/feature-flag-called-tracker/spec.md`](openspec/specs/feature-flag-called-tracker/spec.md) | internal behavior | Canonical |
 | Flag Definition Loader | [`openspec/specs/flag-definition-loader/spec.md`](openspec/specs/flag-definition-loader/spec.md) | internal behavior | Canonical |
+| Flag Rules V2 Local Evaluation | [`openspec/specs/flag-rules-v2-local-evaluation/spec.md`](openspec/specs/flag-rules-v2-local-evaluation/spec.md) | internal behavior (server) | Canonical |
 | HTTP Client | [`openspec/specs/http-client/spec.md`](openspec/specs/http-client/spec.md) | internal behavior | Canonical |
 | Local Feature Flag Evaluator | [`openspec/specs/local-feature-flag-evaluator/spec.md`](openspec/specs/local-feature-flag-evaluator/spec.md) | internal behavior | Canonical |
 | Persistent Storage | [`openspec/specs/persistent-storage/spec.md`](openspec/specs/persistent-storage/spec.md) | internal behavior | Canonical |
@@ -119,6 +122,7 @@ capability-driven selection.
 | Session Replay Trigger Groups | [`openspec/specs/session-replay-trigger-groups/spec.md`](openspec/specs/session-replay-trigger-groups/spec.md) | internal behavior | Canonical |
 | Session Replay Privacy | [`openspec/specs/session-replay-privacy/spec.md`](openspec/specs/session-replay-privacy/spec.md) | internal behavior | Canonical |
 | Surveys | [`openspec/specs/surveys/spec.md`](openspec/specs/surveys/spec.md) | internal behavior | Canonical |
+| Workload Identity | [`openspec/specs/workload-identity/spec.md`](openspec/specs/workload-identity/spec.md) | internal behavior (server) | Canonical |
 
 Each capability is one folder under `openspec/specs/<capability>/`. A new capability is a new
 sibling folder — never folded into an existing spec.

@@ -4,7 +4,7 @@
 **Audited commit:** `4cb4318b4ee599ea253581416d1c3147efb26f85` ([tag 6.0.0](https://github.com/PostHog/posthog-flutter/releases/tag/6.0.0), [commit](https://github.com/PostHog/posthog-flutter/commit/4cb4318b4ee599ea253581416d1c3147efb26f85)), the released posthog_flutter 6.0.0 — re-audited on 2026-11-24 (see [6.0.0 re-audit](#600-re-audit-2026-11-24)); first audited on 2026-11-10 at `82123e6` ([PostHog/posthog-flutter#637](https://github.com/PostHog/posthog-flutter/pull/637) head)
 **Native SDKs:** released posthog-ios `4.0.5` (`c8fcc2c06`) and posthog-android `4.0.3` (`android-v4.0.3`, `1577cfa5`), the versions the 6.0.0 pins resolve to (`darwin/posthog_flutter/Package.swift:17` `"4.0.3" ..< "5.0.0"`; `android/build.gradle:75` `strictly '[4.0.2,5.0.0)'`)
 **Audited against sdk-specs commit:** `44fe27a` (`main`; #146 merged)
-**Summary:** 20 ✅ · 33 🟡 · 4 ❌ · 13 ➖ · 0 ❓ (70 rows; previous audit 2026-11-10 at `82123e6` scored 23/30/4/12/0 on 69 rows)
+**Summary:** 19 ✅ · 34 🟡 · 4 ❌ · 13 ➖ · 0 ❓ (70 rows; previous audit 2026-11-10 at `82123e6` scored 23/30/4/12/0 on 69 rows)
 
 **2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`posthog_flutter/lib/src/core/posthog_core.dart:151` at `992b73d6b`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`posthog_core.dart:1146`) in the Dart core on Windows and Linux. iOS, macOS and Android events follow posthog-ios and posthog-android, and web follows posthog-js. The empty-variant requirement for `$active_feature_flags` is removed.
 
@@ -64,7 +64,8 @@ are at `4cb4318b`.
   ([n10](#n10), [n15](#n15): the web client-level default, #153).
 - **Met on 6.0.0:** #202 and #211 (missing and failed flags; Windows/Linux via posthog-flutter#721,
   natively via the 4.0.x floors), #208 (person-properties hash), #214 (token read only from code),
-  #226 and #181 (surveys default on; native SDKs silence `survey-targeting-` reads), #232 (replay-off
+  #226 and #181 (surveys default on; native SDKs silence `survey-targeting-` reads; since 2026-12-11
+  every eligibility read must be silent, which Flutter gets from the native SDKs), #232 (replay-off
   shape), the register/capture rule that identity events drop a registered `$process_person_profile`,
   and #183 (only web captures a consent event, through posthog-js).
 - **Corrections to the 2026-11-10 audit:** [n13](#n13) and [n20](#n20) were ✅ although the
@@ -190,7 +191,7 @@ Emails ➖ (all server-only).
 | 50 | Screen | ✅ | [n27] |
 | 51 | Session Manager | ✅ | |
 | 52 | Session Replay Debug Properties | 🟡 | [n28] |
-| 53 | Session Replay Ingestion Controls | ✅ | |
+| 53 | Session Replay Ingestion Controls | 🟡 | was ✅; the pinned native SDKs (posthog-ios 4.0.5, posthog-android 4.0.3) report the V1 linked flag, which no SDK SHALL do since 2026-12-11 (change `stop-internal-flag-called`, reversing `report-replay-linked-flag-as-called`); Flutter picks up the native removal through a native bump |
 | 54 | Session Replay Privacy | 🟡 | [n29] |
 | 55 | Set Group Properties For Flags | ✅ | |
 | 56 | Set Person Properties | ✅ | [n30] |
@@ -351,9 +352,9 @@ adds a **6.0.0** line to the notes it re-checked, and re-points re-verified line
 
 ### n16 — Get Feature Flags (🟡 Partial)
 - **Spec requires:** a bulk getter returning every known flag as a key → value map. The spec records "**iOS (4.0+), Android (4.0+), flutter (6.0+):** `getAllFeatureFlags()` returns a list of flag result objects (key, enabled, variant, payload), or `null` when flags are unavailable, instead of a key-to-value map" (`openspec/specs/get-feature-flags/spec.md:59`).
-- **SDK currently (`82123e6`):** `getAllFeatureFlags()` (`lib/src/posthog.dart:1106-1107`) on every path (`lib/src/posthog_flutter_io.dart:1016`, `lib/posthog_flutter_web.dart:661`, `lib/src/posthog_flutter_desktop.dart:614`), never sending `$feature_flag_called`. It is the recorded surface, but not the canonical map shape, so the row is 🟡 as for posthog-ios 4.0. (#193) Each entry matches `getFeatureFlagResult` on iOS/macOS (`getAllFeatureFlagResults`, `PostHogRemoteConfig.swift:1168-1182` at `e27cbe4cb`), Android (`PostHog.kt:2776-2785` at `aaa23d39`) and Windows/Linux (`lib/src/core/posthog_core.dart:1145-1152`). **Gap on web:** Flutter returns posthog-js's `getAllFeatureFlags()` unchanged (`lib/src/posthog_flutter_web_handler.dart:497-505`), and posthog-js builds each entry with `getEnabledFromValue`, which reads `""` as enabled (`packages/browser-common/src/feature-flags.ts:871-883`, `packages/core/src/featureFlagUtils.ts:158-160` at posthog-js `5e31f126d`).
+- **SDK currently (`82123e6`):** `getAllFeatureFlags()` (`lib/src/posthog.dart:1106-1107`) on every path (`lib/src/posthog_flutter_io.dart:1016`, `lib/posthog_flutter_web.dart:661`, `lib/src/posthog_flutter_desktop.dart:614`), never sending `$feature_flag_called`. It is the recorded surface, and #274 lets its entries carry payloads, so the shape conforms; the row is 🟡 for the web gap below. (#193) Each entry matches `getFeatureFlagResult` on iOS/macOS (`getAllFeatureFlagResults`, `PostHogRemoteConfig.swift:1168-1182` at `e27cbe4cb`), Android (`PostHog.kt:2776-2785` at `aaa23d39`) and Windows/Linux (`lib/src/core/posthog_core.dart:1145-1152`). **Gap on web:** Flutter returns posthog-js's `getAllFeatureFlags()` unchanged (`lib/src/posthog_flutter_web_handler.dart:497-505`), and posthog-js builds each entry with `getEnabledFromValue`, which reads `""` as enabled (`packages/browser-common/src/feature-flags.ts:871-883`, `packages/core/src/featureFlagUtils.ts:158-160` at posthog-js `5e31f126d`).
 - **Backwards compatibility:** Backward-compatible — a map-returning getter would be additive, and reading `""` as disabled on web changes only flags that are off everywhere else.
-- **Remediation:** Optionally add a map view. On web, set `enabled: false` for a `""` entry in Flutter, or fix it in posthog-js.
+- **Remediation:** On web, set `enabled: false` for a `""` entry in Flutter, or fix it in posthog-js.
 
 <a id="n17"></a>
 

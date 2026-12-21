@@ -3,7 +3,7 @@
 **Repo:** [PostHog/posthog-ios](https://github.com/PostHog/posthog-ios)
 **Audited commit:** tag `4.0.5` at `c8fcc2c069c7119253aa5219c45c369f16d669dc` ([tag](https://github.com/PostHog/posthog-ios/tree/4.0.5)), re-audited on 2026-11-24 as a delta from `e27cbe4cb` (see [4.0.5 re-audit](#405-re-audit-2026-11-24)); before that audited on 2026-11-05 at `3460e534a` and re-checked on 2026-11-10 at `e27cbe4cb` on the 4.0 release branch ([PostHog/posthog-ios#873](https://github.com/PostHog/posthog-ios/pull/873)) (see [Re-check](#re-check-2026-11-10))
 **Audited against sdk-specs commit:** `44fe27a` (includes merged capture v1, [#146](https://github.com/PostHog/sdk-specs/pull/146)); previously `752f899` plus #146 at `d387ab79`, first audited against `dd11a6b`
-**Summary:** 43 ✅ · 15 🟡 · 1 ❌ · 11 ➖ (70 rows; previous audit at `e27cbe4cb` scored 44/14/1/10 on 69 rows)
+**Summary:** 43 ✅ · 15 🟡 · 1 ❌ · 11 ➖ (70 rows; #274 moved one row from 🟡 to ✅ when a flag result list could carry payloads, and row 60 moved from ✅ to 🟡 on 2026-12-01 for the replay flag-called report, which was reversed on 2026-12-11 (change `stop-internal-flag-called`); previous audit at `e27cbe4cb` scored 44/14/1/10 on 69 rows)
 
 **2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`PostHog/PostHogSDK.swift:656` at `b31b041e2`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`PostHogSDK.swift:3710`). The empty-variant requirement for `$active_feature_flags` is removed.
 
@@ -90,6 +90,9 @@ as `0dbc2245a`. Every open row was re-checked; none was fixed in 4.0.1–4.0.5.
   - Surveys: `survey-targeting-` flag reads send no event (#181), with `PostHog/Surveys/PostHogSurveyIntegration.swift:280-288`
     covering every key field (`:154-171`) and the variant read passing `false` (`:297`). The local
     option defaults to enabled (#226; `PostHog/PostHogConfig.swift:642`).
+    Since 2026-12-11 (change `stop-internal-flag-called`) every eligibility read must be silent, not only `survey-targeting-`
+    keys; at 4.0.5 other keys send the event. [PostHog/posthog-ios](https://github.com/PostHog/posthog-ios) branch `fix/stop-internal-flag-called` at `a157078f3` makes every read
+    silent ([PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203)). Row 62 is not re-scored here.
   - A registered `$process_person_profile` is not sent on identity events (merged #146, d59f33a;
     `PostHog/PostHogSDK.swift:659`, `:690-692`, `:896-899`; [n4](#n4)).
   - Replay debug keys are dropped while replay is off (#232), met by
@@ -208,7 +211,7 @@ apply.
 | 14 | Get Feature Flag | ✅ | per-call option is `sendFeatureFlagEvent` (#109) |
 | 15 | Get Feature Flag Payload | ✅ | was 🟡; getter removed in 4.0, payload read through `getFeatureFlagResult` as the spec now permits — [n7] |
 | 16 | Get Feature Flag Result | ✅ | malformed payload → `nil`; empty variant reads as disabled (#193); a failed record returns no result (#211, posthog-ios#1059) — [n8] |
-| 17 | Get Feature Flags | 🟡 | was ❌; spec now records `getAllFeatureFlags()`'s result list as the iOS 4.0 surface; empty variant entries read as disabled (#193) — [n9] |
+| 17 | Get Feature Flags | ✅ | was 🟡; #274 lets `getAllFeatureFlags()`'s result list carry payloads; empty variant entries read as disabled (#193) — [n9] |
 | 18 | Get Feature Flags And Payloads | 🟡 | was ❌; spec now points iOS 4.0 at the payload-carrying `getAllFeatureFlags()` — [n10] |
 | 19 | Evaluate Flags | ➖ | unchanged: still "applies to server SDKs"; #111/#85 additions are server snapshot reads |
 | 20 | Get Remote Config Payload | ➖ | **new row**: "Server SDKs only. The request needs a secret key, which must never reach a client." |
@@ -251,9 +254,9 @@ apply.
 | 57 | Remote Config | ✅ | |
 | 58 | Retry Queue | ✅ | capture v1 status set; jitter factor `[0.75, 1.25)`, capped at 30 s, `Retry-After` floor applied after jitter, also on 2xx retries (`PostHog/PostHogQueue.swift:14-43`, `:247-256`); no attempt limit (client allowance); retries exclude new events (#180) |
 | 59 | Session Manager | ✅ | |
-| 60 | Session Replay Ingestion Controls | ✅ | |
+| 60 | Session Replay Ingestion Controls | 🟡 | was ✅; since 2026-12-11 (change `stop-internal-flag-called`, reversing `report-replay-linked-flag-as-called`) reading the V1 linked flag or a V2 flag leg SHALL NOT send `$feature_flag_called`. 4.0.5 reports the V1 linked flag, so it does not conform; [PostHog/posthog-ios](https://github.com/PostHog/posthog-ios) branch `fix/stop-internal-flag-called` at `a157078f3` removes the V1 report and the unshipped flag-leg report ([PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203)), which also replaces the React Native skip of [#1141](https://github.com/PostHog/posthog-ios/pull/1141). Gap: after a `/flags` response with `errorsWhileComputingFlags`, iOS re-arms replay from the response-only flags (`PostHog/PostHogRemoteConfig.swift:648`, from `:565`), not the merged `loadedFeatureFlags` (`:608`); a linked flag that keeps its cached value through that response (not recomputed, or `failed: true`, dropped at `:1461`) holds recording off while `getFeatureFlag` returns the cached value. posthog-android conforms (`PostHogRemoteConfig.kt:1061`, `:1099` at `9655a572`). |
 | 61 | Session Replay Privacy | 🟡 | was ❌; 4.0 removes wireframe mode, the only path that leaked; SwiftUI `postHogMask()` wins over an enclosing `postHogNoMask()` (over-masks, not a leak) — [n24] |
-| 62 | Surveys | ✅ | popup-delay (#121) and wait-period (#102) SHALLs met since #1049; `survey-targeting-` reads send no event (#181) and surveys default on (#226); the SHOULD eligibility re-check when the delay elapses is not met and not scored — [n29] |
+| 62 | Surveys | ✅ | popup-delay (#121) and wait-period (#102) SHALLs met since #1049; `survey-targeting-` reads send no event (#181) and surveys default on (#226); since 2026-12-11 every eligibility read SHALL be silent, which 4.0.5 meets only for `survey-targeting-` keys (not re-scored; fixed on branch `fix/stop-internal-flag-called`); the SHOULD eligibility re-check when the delay elapses is not met and not scored — [n29] |
 | 63 | Bootstrap | ✅ | [n25] |
 | 64 | MCP Analytics | ➖ | Applicability is `server` add-on; no iOS package |
 | 65 | Session Replay Debug Properties | 🟡 | [n26]; (c) and (d) fixed ((d) by posthog-ios#1090, 4.0.3); (a), (b) still open; caller or registered `$sdk_debug_pending_queue_size` not removed or replaced (#238) |
@@ -457,7 +460,7 @@ apply.
 
 <a id="n9"></a>
 
-### n9 — Get Feature Flags (🟡 Partial; was ❌)
+### n9 — Get Feature Flags (✅ Compliant; was 🟡)
 - **Spec requires:** a cache-only bulk read of all flag values, no payloads (Behavior step 4), tracking
   suppressible. New since the last audit: the Surface variants record that "iOS (4.0+) ...
   `getAllFeatureFlags()` returns a list of flag result objects (key, enabled, variant, payload), or `null`
@@ -467,14 +470,13 @@ apply.
 - **SDK currently:** `getAllFeatureFlags() -> [PostHogFeatureFlagResult]?` (`PostHog/PostHogSDK.swift:3469-3474`)
   maps every cached flag through `makeFeatureFlagResult` (`PostHog/PostHogRemoteConfig.swift:1168-1182`),
   makes no request and emits no event, so the cached-values and no-tracking scenarios hold in substance.
-  It still deviates from the canonical shape (an array of result objects, not a key→value map) and
-  returns payloads, which Behavior step 4 excludes. The internal flat map
+  The array of result objects with payloads is the recorded variant, which #274 lets carry payloads
+  (Behavior step 4). The internal flat map
   (`PostHogRemoteConfig.getFeatureFlags()`, `PostHog/PostHogRemoteConfig.swift:901-903`) stays internal.
   Each entry is built by the same `makeFeatureFlagResult` as `getFeatureFlagResult`, so the #193 scenario
-  holds. The move to 🟡 follows the spec recording this shape.
+  holds.
 - **Backwards compatibility:** Additive if a flat map getter is added.
-- **Remediation:** None required beyond the recorded variant; optionally expose a flat
-  `[String: Any]` getter for parity with posthog-js.
+- **Remediation:** None.
 
 <a id="n10"></a>
 

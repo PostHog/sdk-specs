@@ -73,6 +73,85 @@ Feature: MCP analytics
     And the "$mcp_input_required" event property "$mcp_input_request_methods" should equal JSON ["elicitation/create"]
     And the "$mcp_input_required" event property "$mcp_duration_ms" should be a number
 
+  @server @mcp_input_required_capable
+  Scenario: A round records what it asks for, and the retry records what the user chose
+    Given an instrumented MCP server with a tool "send_invoice" that first returns a result with resultType "input_required" and requestState "opaque-state", carrying one "elicitation/create" request under key "confirm" in form mode with message "Send the invoice to ada@example.com?"
+    When the MCP client calls tool "send_invoice" with JSON arguments:
+      """application/json
+      {}
+      """
+    And the MCP client retries the call to "send_invoice" with requestState "opaque-state" and JSON input responses:
+      """application/json
+      {"confirm":{"action":"accept","content":{"note":"Ada Lovelace, 12 Baker Street"}}}
+      """
+    And pending captures are flushed
+    Then the "$mcp_input_required" event property "$mcp_input_requests" should include JSON {"confirm":{"method":"elicitation/create","params":{"mode":"form"}}}
+    And the "$mcp_input_required" event property "$mcp_input_requests" should not contain "ada@example.com"
+    And the "$mcp_tool_call" event property "$mcp_input_responses" should equal JSON {"confirm":{"action":"accept"}}
+    And no received event should contain "opaque-state"
+    And no received event should contain "Baker Street"
+
+  @server @mcp_input_required_capable
+  Scenario: A tool that asks twice records the first choice on the second round
+    Given an instrumented MCP server with a tool "delete_project" that asks for input under key "confirm", then under key "type_name", then returns the text "deleted"
+    When the MCP client calls tool "delete_project" with JSON arguments:
+      """application/json
+      {}
+      """
+    And the MCP client accepts each input request until the call completes
+    And pending captures are flushed
+    Then exactly 2 received events should be named "$mcp_input_required"
+    And the first "$mcp_input_required" event should not have property "$mcp_input_responses"
+    And the second "$mcp_input_required" event property "$mcp_input_responses" should equal JSON {"confirm":{"action":"accept"}}
+    And the "$mcp_tool_call" event property "$mcp_input_responses" should equal JSON {"type_name":{"action":"accept"}}
+
+  @server @mcp_input_required_capable
+  Scenario: With response capture off, a round keeps only what kind of input it asks for
+    Given an instrumented MCP server with response capture disabled and a tool "connect" that first returns a result with resultType "input_required" carrying one "elicitation/create" request under key "auth" in url mode with message "Connect your account", and url "https://auth.example.com/start"
+    When the MCP client calls tool "connect" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_input_required" event property "$mcp_input_requests" should equal JSON {"auth":{"method":"elicitation/create","params":{"mode":"url"}}}
+
+  @server @mcp_input_required_capable
+  Scenario: A form's pre-filled value is not recorded
+    Given an instrumented MCP server with a tool "send_invoice" that first returns a result with resultType "input_required" carrying one "elicitation/create" request under key "confirm" in form mode whose requested schema has a string property "recipient" with default "Ada Lovelace"
+    When the MCP client calls tool "send_invoice" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_input_required" event property "$mcp_input_requests" should contain "recipient"
+    And the "$mcp_input_required" event property "$mcp_input_requests" should not contain "Ada Lovelace"
+
+  @server @mcp_input_required_capable
+  Scenario: A question named like a secret still records the choice
+    Given an instrumented MCP server with a tool "sign_in" that first returns a result with resultType "input_required" and requestState "opaque-state", carrying one "elicitation/create" request under key "password" in form mode with message "Confirm your sign-in"
+    When the MCP client calls tool "sign_in" with JSON arguments:
+      """application/json
+      {}
+      """
+    And the MCP client retries the call to "sign_in" with requestState "opaque-state" and JSON input responses:
+      """application/json
+      {"password":{"action":"accept","content":{"password":"hunter2"}}}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_input_responses" should equal JSON {"password":{"action":"accept"}}
+    And no received event should contain "hunter2"
+
+  @server @mcp_input_required_capable
+  Scenario: A request that is not an elicitation keeps only its method
+    Given an instrumented MCP server with a tool "summarize" that first returns a result with resultType "input_required" carrying one "sampling/createMessage" request under key "draft" with systemPrompt "Reply to Ada Lovelace"
+    When the MCP client calls tool "summarize" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_input_required" event property "$mcp_input_requests" should equal JSON {"draft":{"method":"sampling/createMessage"}}
+    And no received event should contain "Ada Lovelace"
+
   @server
   Scenario: A task handle is never counted as a successful call
     Given an instrumented MCP server with a tool "export_report" that returns a task and completes it later
@@ -300,6 +379,72 @@ Feature: MCP analytics
     Then the "$mcp_tool_call" event property "$session_id" should equal "ses_6df45f0102a182bcd5e8dd5dad6c65a0"
 
   @server
+  Scenario: A single JSON-object result carries the handle as a key
+    Given an instrumented MCP server with a tool "get_record" that returns the text:
+      """application/json
+      {"id":12345678901234567890,"status":"open"}
+      """
+    When the MCP client calls tool "get_record" with JSON arguments:
+      """application/json
+      {}
+      """
+    Then the MCP client result should have exactly one text block
+    And the MCP client result's text should be a JSON object with property "status" equal to "open" and a conversation_id
+    And the MCP client result's text, parsed without losing precision, should have property "id" equal to the integer 12345678901234567890
+    When the MCP client calls tool "get_record" again with the returned conversation_id
+    And pending captures are flushed
+    Then the MCP client should receive a result with exactly one text block and isError false, whose text is:
+      """application/json
+      {"id":12345678901234567890,"status":"open"}
+      """
+    And exactly 2 received events should be named "$mcp_tool_call"
+    And both "$mcp_tool_call" events should have the same "$session_id"
+    And both "$mcp_tool_call" events should have property "$mcp_conversation_id" equal to the returned conversation_id
+
+  @server
+  Scenario: A result object with its own conversation_id keeps it and gets a separate block
+    Given an instrumented MCP server with a tool "get_ticket" that returns the text:
+      """application/json
+      {"conversation_id":"crm-42"}
+      """
+    When the MCP client calls tool "get_ticket" with JSON arguments:
+      """application/json
+      {}
+      """
+    Then the MCP client result's first text block should be:
+      """application/json
+      {"conversation_id":"crm-42"}
+      """
+    And the MCP client result should end with a conversation_id text block
+
+  @server
+  Scenario: A result with several content blocks gets a separate block even when the first holds a JSON object
+    Given an instrumented MCP server with a tool "get_report" that returns these text blocks:
+      | text        |
+      | {"count":3} |
+      | done        |
+    When the MCP client calls tool "get_report" with JSON arguments:
+      """application/json
+      {}
+      """
+    Then the MCP client result should have exactly 3 content blocks
+    And the MCP client result's first text block should be:
+      """application/json
+      {"count":3}
+      """
+    And the MCP client result should end with a conversation_id text block
+
+  @server
+  Scenario: A result that is not one JSON-object text block gets a separate block
+    Given an instrumented MCP server with a tool "list_ids" that returns the text "[1,2]"
+    When the MCP client calls tool "list_ids" with JSON arguments:
+      """application/json
+      {}
+      """
+    Then the MCP client result's first text block should be "[1,2]"
+    And the MCP client result should end with a conversation_id text block
+
+  @server
   Scenario: A client conversation id sets the session and adds no conversation_id block
     Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
     When the MCP client with User-Agent "openai-mcp/1.0.0 (ChatGPT)" calls tool "search_docs" with _meta {"openai/session":"v1/conv-example-0001"} and JSON arguments:
@@ -524,6 +669,46 @@ Feature: MCP analytics
     Then the "$mcp_tool_call" event property "$mcp_client_name" should equal "claude-code"
     And the "$mcp_tool_call" event property "$mcp_client_version" should equal "2.1.0"
     And the "$mcp_tool_call" event property "$mcp_protocol_version" should equal "2026-07-28"
+
+  @server
+  Scenario: A request's declared capabilities are recorded as tokens
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client on protocol revision "2026-07-28" with clientInfo name "claude-code" version "2.1.0" calls tool "search_docs" with _meta {"io.modelcontextprotocol/clientCapabilities":{"sampling":{"tools":{}},"elicitation":{"form":{},"url":{}},"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html"]}},"roots":{"listChanged":true}}} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_client_capabilities" should equal JSON ["elicitation","elicitation.form","elicitation.url","extensions","extensions.io.modelcontextprotocol/ui","roots","sampling","sampling.tools"]
+
+  @server
+  Scenario: A bare elicitation declares form mode
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client on protocol revision "2026-07-28" with clientInfo name "claude-code" version "2.1.0" calls tool "search_docs" with _meta {"io.modelcontextprotocol/clientCapabilities":{"elicitation":{}}} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_client_capabilities" should equal JSON ["elicitation","elicitation.form"]
+
+  @server
+  Scenario: A URL-only elicitation does not declare form mode
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client on protocol revision "2026-07-28" with clientInfo name "claude-code" version "2.1.0" calls tool "search_docs" with _meta {"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"url":{}}}} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_client_capabilities" should equal JSON ["elicitation","elicitation.url"]
+
+  @server
+  Scenario: A client that declares nothing gets an empty array
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
+    When the MCP client on protocol revision "2026-07-28" with clientInfo name "claude-code" version "2.1.0" calls tool "search_docs" with _meta {"io.modelcontextprotocol/clientCapabilities":{}} and JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_client_capabilities" should equal JSON []
 
   @server
   Scenario: Arguments are captured in the request shape with injected arguments removed

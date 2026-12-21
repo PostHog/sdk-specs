@@ -212,6 +212,64 @@ Feature: Session Replay Trigger Groups
     When feature flags reload and "replay-flag" is no longer enabled
     Then the trigger group should not be activated
 
+  # Flag leg sends no usage event
+  # New steps, not yet bound by any adapter: see the same note in session-replay-ingestion-controls.feature.
+  # @mobile_flag_leg_replay_off marks the scenario that applies to posthog-ios and posthog-android only.
+  # Not tagged @sdk:client until an adapter runs them end to end.
+
+  Scenario: A flag leg sends no usage event
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And feature flag events are enabled
+    And the remote config sets the trigger configuration version to 2
+    And the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
+    And feature flag "replay-flag" is enabled for the user
+    When the SDK resolves whether to record the current session
+    Then session recording should be active
+    And no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
+  Scenario: A variant flag leg whose flag has a boolean value sends no usage event
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And feature flag events are enabled
+    And the remote config sets the trigger configuration version to 2
+    And the remote config configures a trigger group with flag condition "replay-flag" variant "test" and a sample rate of 1.0
+    And feature flag "replay-flag" is enabled for the user
+    When the SDK resolves whether to record the current session
+    Then no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
+  Scenario: Two groups that name two flags send no usage event
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And feature flag events are enabled
+    And the remote config sets the trigger configuration version to 2
+    And the remote config configures a trigger group "A" with boolean flag condition "flag-a" and a sample rate of 1.0
+    And the remote config configures a trigger group "B" with boolean flag condition "flag-b" and a sample rate of 1.0
+    And feature flag "flag-a" is enabled for the user
+    And feature flag "flag-b" is enabled for the user
+    When the SDK resolves whether to record the current session
+    Then no event named "$feature_flag_called" should be enqueued for flag "flag-a"
+    And no event named "$feature_flag_called" should be enqueued for flag "flag-b"
+
+  @mobile_flag_leg_replay_off
+  Scenario: Mobile sends no usage event for a flag leg with replay off locally
+    Given the SDK is initialized with token "test-token" and session replay disabled in local config
+    And feature flag events are enabled
+    And the application has not called `startSessionRecording()`
+    And the remote config sets the trigger configuration version to 2
+    And the remote config configures a trigger group with boolean flag condition "session-replay-flag" and a sample rate of 1.0
+    When a flags response arrives in which feature flag "session-replay-flag" is enabled for the user
+    Then no event named "$feature_flag_called" should be enqueued for flag "session-replay-flag"
+    And session recording should not be active
+
+  Scenario: The application read of a flag leg's flag still sends a usage event
+    Given the SDK is initialized with token "test-token" and session replay enabled
+    And feature flag events are enabled
+    And the remote config sets the trigger configuration version to 2
+    And the remote config configures a trigger group with boolean flag condition "replay-flag" and a sample rate of 1.0
+    And feature flag "replay-flag" is enabled for the user
+    When the SDK resolves whether to record the current session
+    Then no event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+    When get feature flag "replay-flag" is called
+    Then exactly one event named "$feature_flag_called" should be enqueued for flag "replay-flag"
+
   # Session rotation
 
   Scenario: Activation is re-armed on a new session

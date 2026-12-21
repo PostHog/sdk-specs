@@ -77,7 +77,7 @@ table is the one place defaults are stated.
 | initialize event | on | Sends `$mcp_initialize` for each legacy `initialize` (see "Optional events") |
 | tools list event | on | Sends `$mcp_tools_list` for each `tools/list` (see "Optional events") |
 | parameter capture | on | Sends `$mcp_parameters` |
-| response capture | on | Sends `$mcp_response` on `$mcp_tool_call`, including successful calls, where a wrong or empty result is the failure no error flag shows |
+| response capture | on | Sends `$mcp_response` on `$mcp_tool_call`, including successful calls, where a wrong or empty result is the failure no error flag shows, and the content of `$mcp_input_requests` (see "Optional events") |
 | error message capture | on | Sends a failed call's text as `$mcp_error_message` and the `$exception` value (see "Failure capture") |
 | before-send hook | none | Modifies or drops each MCP event before capture |
 | event properties | none | Server callback given the request; properties for every MCP event of that request (see "Host properties") |
@@ -120,11 +120,14 @@ means set whenever the SDK can determine the value. Events: "call" is `$mcp_tool
 | `$mcp_input_keys` | call | array of at most 20 entries: recorded top-level argument names, declared ones (the schema's and accepted aliases) sorted, then others sorted, then one `"[redacted]"` entry if room remains and a name was not recorded or exceeded 64 characters; injected names the tool does not declare are excluded | may |
 | `$mcp_input_aliases_used` | call | array of at most 20 sorted `"<alias>:<canonical>"` strings, each name at most 64 characters, one for each argument the agent sent only under an alias, naming the first alias present in the server's order | may |
 | `$mcp_feedback_<name>` | `$mcp_feedback` | a host-declared report argument's value: a string sanitized as free text, at most 2,048 characters; a number or boolean as is; other JSON as JSON text, sanitized as free text, within that limit; a value that does not match the declared type or enum is not sent | per field |
-| `$mcp_parameters`, `$mcp_response` | call, listings | JSON; string values at most 32,768 characters, keys at most 256, arrays and objects at most 100 entries, nesting at most 10 levels | per Configuration |
+| `$mcp_parameters`, `$mcp_response` | call, listings; `$mcp_parameters` also on `$mcp_input_required` | JSON; string values at most 32,768 characters, keys at most 256, arrays and objects at most 100 entries, nesting at most 10 levels | per Configuration |
 | `$mcp_session_id` | any | equal to `$session_id` | may |
 | `$mcp_client_name`, `$mcp_client_version`, `$mcp_protocol_version`, `$mcp_server_name`, `$mcp_server_version`, `$mcp_client_user_agent`, `$mcp_vendor_client` | all | string, at most 256 characters | known |
+| `$mcp_client_capabilities` | all | JSON array of at most 32 strings, each at most 128 Unicode code points (a longer one is left out), sorted by Unicode code point; `[]` when the request declared none | when the request's `_meta` declares capabilities |
 | `$mcp_listed_tool_names` | `$mcp_tools_list` | JSON array of strings | required on that event |
 | `$mcp_input_request_methods` | `$mcp_input_required` | JSON array of the `method` of each `inputRequests` value, sorted by key, duplicates kept, at most 100 entries; `[]` when the round has only `requestState` | required on that event |
+| `$mcp_input_requests` | `$mcp_input_required` | JSON object: the round's `inputRequests` under their keys, sorted by key, at most 100 entries; an elicitation without `_meta`, `params.task`, or the `default` keywords of `params.requestedSchema`, and only the `method` of any other request; keys and each `method` at most 256 characters; each `params.message` sanitized as free text, at most 2,048 characters; other limits as `$mcp_parameters`; `{}` when the round has only `requestState` | required on that event |
+| `$mcp_input_responses` | call, `$mcp_input_required` | JSON object: one entry per key of the request's `inputResponses`, sorted by key, at most 100 entries, keys at most 256 characters; `{"action": <action>}` for an answer whose `action` is `accept`, `decline`, or `cancel`, otherwise `{}` | when the request carries `inputResponses` |
 | `$mcp_feedback_summary`, `_details`, `_friction_points`, `_suggested_improvement` | `$mcp_feedback` | string, sanitized as free text, at most 2,048 characters | per field |
 | `$mcp_feedback_type` | `$mcp_feedback` | `"missing_capability"`, `"issue"`, `"praise"`, or `"other"` (an unknown value becomes `"other"`) | required on that event |
 | `$mcp_feedback_sentiment` | `$mcp_feedback` | `"positive"`, `"neutral"`, `"negative"`, or `"mixed"` | per field |
@@ -571,9 +574,23 @@ only what the SDK advertises and mints; a valid handle such a client echoes coun
 With conversation anchoring enabled, the SDK SHALL accept only UUIDv7-shaped handles (lowercased),
 set `$mcp_conversation_id` on the `$mcp_tool_call`, `$mcp_input_required`, `$mcp_unknown_tool`, the reports of "Virtual tools", and any `$exception`, and, for a tool call or
 virtual tool call with no client conversation id, no valid handle, and no transport session, from a
-client that is not handle-free, mint a UUIDv7 handle and append to the
-result's content a text block whose text is the JSON object `{"conversation_id":"<handle>"}`
-(whitespace may vary). It MAY also mirror it into `structuredContent` as `{"_mcp_instructions":
+client that is not handle-free, mint a UUIDv7 handle and deliver it in the result's content:
+
+- When the content is exactly one text block whose text is a JSON object without a top-level
+  `conversation_id` key, the SDK SHALL add `"conversation_id": "<handle>"` to that object. Every other
+  key and value SHALL stay as the tool wrote it. The SDK SHOULD insert the key before the object's
+  closing brace and leave the rest of the text unchanged, because parsing and serializing again can
+  round large numbers.
+- Otherwise, the SDK SHALL append to the result's content a text block whose text is the JSON object
+  `{"conversation_id":"<handle>"}` (whitespace may vary). This includes an object that already has its
+  own `conversation_id` key: that key is the tool's data, and the SDK SHALL NOT overwrite it.
+
+Some clients, such as Gemini, read only one text block of a result, so a separate block would hide the
+tool's own output on the first call of a conversation. A handle in either form counts as delivered. A
+scenario that does not name its tool's result uses a tool that returns one plain-text block, so its
+handle arrives as a separate last block.
+
+The SDK MAY also mirror the handle into `structuredContent` as `{"_mcp_instructions":
 {"conversation_id": <handle>}}`, but only for a tool whose advertised output schema is a plain object
 without `$ref`, `oneOf`, `anyOf`, or `allOf` at its root that does not already declare
 `_mcp_instructions`, on which it declares `_mcp_instructions` as an optional property. A handle that is
@@ -592,6 +609,37 @@ stateless HTTP client that sends no client conversation id is its own session.
 - **AND** the SDK is flushed
 - **THEN** both "$mcp_tool_call" events should have the same "$session_id"
 - **AND** both should have "$mcp_conversation_id" equal to the handle
+
+#### Scenario: A single JSON-object result carries the handle as a key
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session, and a tool "get_record" that returns one text block `{"id":12345678901234567890,"status":"open"}`
+- **WHEN** an MCP client calls tool "get_record" without a conversation_id argument
+- **THEN** the result should have exactly one content block
+- **AND** its text should be a JSON object whose "status" is "open" and whose "conversation_id" is a `<uuidv7>`
+- **AND** that object's "id", parsed without losing precision, should be the integer 12345678901234567890
+- **WHEN** the MCP client calls tool "get_record" again with that conversation_id
+- **AND** the SDK is flushed
+- **THEN** the second result's only content block should be the text `{"id":12345678901234567890,"status":"open"}`
+- **AND** both "$mcp_tool_call" events should have the same "$session_id"
+- **AND** both should have "$mcp_conversation_id" equal to the handle
+
+#### Scenario: A result object with its own conversation_id keeps it and gets a separate block
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session, and a tool "get_ticket" that returns one text block `{"conversation_id":"crm-42"}`
+- **WHEN** an MCP client calls tool "get_ticket" without a conversation_id argument
+- **THEN** the result's first content block should be the text `{"conversation_id":"crm-42"}`
+- **AND** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
+
+#### Scenario: A result with several content blocks gets a separate block even when the first holds a JSON object
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session, and a tool "get_report" that returns two text blocks, `{"count":3}` and `done`
+- **WHEN** an MCP client calls tool "get_report" without a conversation_id argument
+- **THEN** the result should have three content blocks
+- **AND** the result's first content block should be the text `{"count":3}`
+- **AND** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
+
+#### Scenario: A result that is not one JSON-object text block gets a separate block
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session, and a tool "list_ids" that returns one text block `[1,2]`
+- **WHEN** an MCP client calls tool "list_ids" without a conversation_id argument
+- **THEN** the result's first content block should be the text `[1,2]`
+- **AND** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
 
 ### Requirement: Person identity
 
@@ -746,6 +794,121 @@ client; a request with none of them has an unidentified client.
 - **AND** its property "$mcp_client_version" should be "2.1.0"
 - **AND** its property "$mcp_protocol_version" should be the string "2026-07-28"
 
+### Requirement: Client capabilities
+
+Every MCP event the SDK sends for a client request SHALL carry `$mcp_client_capabilities` when the SDK
+can read that request's `_meta` and it holds a JSON object under
+`io.modelcontextprotocol/clientCapabilities`, and SHALL NOT carry it otherwise. Revision 2026-07-28
+puts the client's capabilities there on every request. The SDK SHALL NOT check the request's protocol
+revision before reading the key. An `$exception` SHALL NOT carry the property: a failed call's
+`$mcp_tool_call` already does.
+
+The SDK SHALL read the object from the request that produced the event: the place the MCP framework
+moved the reserved `io.modelcontextprotocol/` keys to before the handler ran (the request envelope in
+MCP TypeScript SDK v2), and otherwise the request's `_meta` as the client sent it. It SHALL prefer that
+object to a model the framework parsed it into, which can drop keys the framework does not know. Where
+a framework rejects the request or hides its `_meta` before the SDK runs, the SDK sends no such
+property and SHALL NOT parse the transport's raw body to find it. It SHALL NOT take the value from an
+`initialize` request's `params.capabilities`, a session token, an earlier request, or state kept on the
+server instance: an event carries only what its own request's `_meta` declared, and that holds for
+`$mcp_initialize` too. Where the SDK cannot observe a legacy `initialize` and builds `$mcp_initialize`
+from another request of that session, that request is the event's own.
+
+The value SHALL be an array of tokens built from the object's keys, never from its values:
+
+1. Each top-level key that is a non-empty string and whose value is a JSON object is a token.
+2. Each key of such an object that is a non-empty string and whose own value is a JSON object is the
+   token `<key>.<child>`.
+3. Nothing deeper is read. A key whose value is not a JSON object (a boolean, number, string, array, or
+   `null`) is not a token.
+4. When the value of the top-level key `elicitation` is an object with no keys, `elicitation.form` is a token too, since
+   the revision reads an empty `elicitation` as form mode only.
+5. A token longer than 128 Unicode code points is left out. The remaining tokens are sorted by Unicode
+   code point without duplicates, and only the first 32 are sent.
+
+An object that yields no token gives `[]`, which says this request declared no optional capability:
+the revision has a client declare the capabilities relevant to each request, so the value describes
+the request and not everything the client supports. An absent property says the request did not
+declare its capabilities this way, and SHALL NOT be read as
+"unsupported". The property does not depend on the parameter capture option. The passes of "Payload
+privacy" do not apply to the tokens: they are key names, sent as the client wrote them, so that every
+SDK sends the same array. Under "Event size bounds" the property is optional and is dropped whole,
+never shortened.
+
+Every manual capture method that records a client request SHALL accept that request's `_meta`, and the
+SDK SHALL set the property from it by the same rules. The caller passes the `_meta` as the client sent
+it, reserved keys included.
+
+#### Scenario: A request's declared capabilities are recorded as tokens
+- **GIVEN** an MCP server instrumented by the SDK
+- **WHEN** an MCP client on protocol revision "2026-07-28" calls tool "search_docs" with `_meta` clientCapabilities `{"sampling": {"tools": {}}, "elicitation": {"form": {}, "url": {}}, "extensions": {"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html"]}}, "roots": {"listChanged": true}}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `["elicitation", "elicitation.form", "elicitation.url", "extensions", "extensions.io.modelcontextprotocol/ui", "roots", "sampling", "sampling.tools"]`
+
+#### Scenario: A bare elicitation declares form mode
+- **GIVEN** an MCP server instrumented by the SDK
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` clientCapabilities `{"elicitation": {}}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `["elicitation", "elicitation.form"]`
+
+#### Scenario: A URL-only elicitation does not declare form mode
+- **GIVEN** an MCP server instrumented by the SDK
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` clientCapabilities `{"elicitation": {"url": {}}}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `["elicitation", "elicitation.url"]`
+
+#### Scenario: A client that declares nothing gets an empty array
+- **GIVEN** an MCP server instrumented by the SDK
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` clientCapabilities `{}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `[]`
+
+#### Scenario: A capability the SDK does not know is still recorded
+- **GIVEN** an MCP server instrumented by the SDK
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` clientCapabilities `{"futureThing": {"mode": {}}}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `["futureThing", "futureThing.mode"]`
+
+#### Scenario: A request without the key carries no capabilities
+- **GIVEN** an MCP server instrumented by the SDK
+- **WHEN** an MCP client calls tool "search_docs" with no `io.modelcontextprotocol/clientCapabilities` in `_meta`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event should not have property "$mcp_client_capabilities"
+
+#### Scenario: Capabilities are not carried from one request to the next
+- **GIVEN** an MCP server instrumented by the SDK that serves two requests on one instance
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` clientCapabilities `{"sampling": {}}`
+- **AND** a second MCP client calls tool "search_docs" with no `io.modelcontextprotocol/clientCapabilities` in `_meta`
+- **AND** the SDK is flushed
+- **THEN** the first "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `["sampling"]`
+- **AND** the second "$mcp_tool_call" event should not have property "$mcp_client_capabilities"
+
+#### Scenario: Capabilities are recorded with parameter capture off
+- **GIVEN** an MCP server instrumented by the SDK with parameter capture off
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` clientCapabilities `{"elicitation": {"form": {}}}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `["elicitation", "elicitation.form"]`
+- **AND** it should not have property "$mcp_parameters"
+
+#### Scenario: A failed call's exception does not carry the capabilities
+- **GIVEN** an MCP server instrumented by the SDK with a tool "explode" that throws
+- **WHEN** an MCP client calls tool "explode" with `_meta` clientCapabilities `{"sampling": {}}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `["sampling"]`
+- **AND** the "$exception" event should not have property "$mcp_client_capabilities"
+
+#### Scenario: A setting inside elicitation is not form mode
+- **GIVEN** an MCP server instrumented by the SDK
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` clientCapabilities `{"elicitation": {"form": true}}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `["elicitation"]`
+
+#### Scenario: A manually captured call records the capabilities from the _meta it is given
+- **GIVEN** an MCP server that dispatches tool "search_docs" itself through the SDK's manual API
+- **WHEN** an MCP client calls tool "search_docs" with `_meta` clientCapabilities `{"elicitation": {"form": {}}}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_client_capabilities" should be `["elicitation", "elicitation.form"]`
+
 ### Requirement: Arguments the SDK injects
 
 The SDK SHALL advertise each of these arguments that is enabled on every tool in `tools/list`, leaving
@@ -834,16 +997,46 @@ be omitted with its source; otherwise it is sanitized per "Payload privacy".
 
 Automatic instrumentation SHALL capture `$mcp_parameters` as
 `{"request": {"method": "tools/call", "params": {"name": <tool>, "arguments": <arguments>}}}`
-(`arguments` is `{}` when absent). `params` SHALL hold only `name` and `arguments`: an MRTR retry's
-`inputResponses` and `requestState` carry the user's answers and server state, and are never captured.
-The response capture option governs `$mcp_response` on `$mcp_tool_call`. In `$mcp_response`, `image`
-and `audio` blocks and `resource` blocks with a `blob` SHALL be replaced by text placeholders.
+(`arguments` is `{}` when absent), on `$mcp_tool_call` and on `$mcp_input_required`. `params` SHALL
+hold only `name` and `arguments`: `requestState` is server state and is never captured, and an MRTR
+retry's `inputResponses` reach the event only as the choices of `$mcp_input_responses` (see "Optional
+events"). The response capture option governs `$mcp_response` on `$mcp_tool_call` and the content of
+`$mcp_input_requests`. In `$mcp_response`, `image` and `audio` blocks and `resource` blocks with a
+`blob` SHALL be replaced by text placeholders.
+
+With parameter capture off the SDK SHALL NOT send `$mcp_parameters` on any event, and with response
+capture off it SHALL NOT send `$mcp_response` on `$mcp_tool_call`. An option that is off SHALL skip the
+work that builds its payload, not only the property: the SDK SHALL NOT copy, serialize, sanitize, or
+truncate the argument values to build `$mcp_parameters`, nor the result to build `$mcp_response`. A
+payload has no size limit before "Event size bounds" applies, so work on one that is then discarded is
+avoidable latency ("Observer-only instrumentation") that grows with data the host chose not to send.
+An SDK SHALL NOT implement either option by removing the property from a built event; the before-send
+hook runs after that work and is not a substitute. For `$mcp_input_requests` with response capture
+off, the SDK SHOULD read only each request's `method` and an elicitation's `mode`, without serializing
+the request.
+
+This rule covers only the work done for those payloads. Work another requirement asks for is
+unchanged, such as reading the top-level argument names for `$mcp_input_keys` and
+`$mcp_input_aliases_used`, reading the injected arguments, reading an `isError` result's text for
+`$mcp_error_message` while error message capture is on ("Failure capture"), and passing the request or
+the result to a host callback.
 
 #### Scenario: Automatic instrumentation captures arguments in the request shape
 - **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs"
 - **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags", "context": "find docs"}`
 - **AND** the SDK is flushed
 - **THEN** the "$mcp_tool_call" event's property "$mcp_parameters" should include `{"request": {"method": "tools/call", "params": {"name": "search_docs", "arguments": {"query": "flags"}}}}`
+
+#### Scenario: With parameter and response capture off, a call is recorded without its payloads
+- **GIVEN** an MCP server instrumented by the SDK with parameter capture off and response capture off and a tool "search_docs" that returns the text "Found 3 results"
+- **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags"}`
+- **AND** the SDK is flushed
+- **THEN** exactly one event named "$mcp_tool_call" should be sent
+- **AND** the "$mcp_tool_call" event should not have property "$mcp_parameters"
+- **AND** the "$mcp_tool_call" event should not have property "$mcp_response"
+- **AND** its property "$mcp_tool_name" should be "search_docs"
+- **AND** its property "$mcp_is_error" should be the boolean false
+- **AND** no sent event should contain "flags" or "Found 3 results"
 
 ### Requirement: Manual capture
 
@@ -855,8 +1048,8 @@ takes the server's tools and the listing request's HTTP headers when there are a
 tool's registered definition (input schema, description, `_meta`) when the tool exists, the arguments
 as the agent sent them, the request's `_meta`, the HTTP headers when there are any, the transport
 session when there is one, the client's `initialize` `clientInfo` when the caller holds one bound to
-the request's transport session, whether the tool exists (known to exist, known not to, or unknown for a
-server with no registry), and the time the request started; it returns the arguments for the handler
+the request's transport session, the request's `inputResponses` when there are any, whether the tool
+exists (known to exist, known not to, or unknown for a server with no registry), and the time the request started; it returns the arguments for the handler
 and a call context, and for a tool known not to exist it emits `$mcp_unknown_tool` where the SDK does.
 The transport session is either a raw id, derived per rule 3 of "Session identity", or a key the caller
 keeps for the lifetime of a one-client connection, which the SDK tracks and rotates. A result step
@@ -865,6 +1058,11 @@ failure is expected if the caller knows them, and when it ended); it sends the e
 result to deliver, with a minted handle appended. From these inputs the SDK applies every other rule of
 this spec itself: the `$mcp_parameters` shape, intent and model, `$session_id`, person and client
 identity, failure capture (apart from the error classifier), privacy, and size bounds.
+
+A method that captures `$mcp_input_required` takes the round's `inputRequests`. It and the
+lower-level method below take a request's `inputResponses` as the client sent them. From these the SDK
+builds `$mcp_input_requests` and `$mcp_input_responses` by the rules of "Optional events", so a caller
+never filters them itself.
 
 A lower-level method MAY also accept a finished call's fields directly, for a server that already holds
 them; it is exempt from producing the same events as automatic instrumentation. It sends
@@ -916,19 +1114,24 @@ sending, the SDK SHALL:
 - redact email addresses, IP addresses, Luhn-valid card numbers, US social security numbers, and phone
   numbers from `$mcp_intent` and every property "Property reference" marks sanitized as free text.
 
-The personal data pass SHALL NOT apply to `$mcp_parameters`, `$mcp_response`, `$mcp_error_message`, or
-`$exception` values. They carry what the server's own tools received and returned, data the host
-already holds, and the SDK relays it as captured, after the credential passes above. A host that must
-not send it turns off parameter or response capture, or edits events in the before-send hook.
+The personal data pass SHALL NOT apply to `$mcp_parameters`, `$mcp_response`, `$mcp_error_message`,
+`$exception` values, or `$mcp_input_requests` outside each `params.message`. They carry what the
+server's own tools received, asked, and returned, data the host already holds, and the SDK relays it as
+captured, after the credential passes above. A host that must not send it turns off parameter or
+response capture, or edits events in the before-send hook, which is the only way in an SDK that has no
+capture options.
 
-Object keys inside `$mcp_parameters` and `$mcp_response` are captured strings too, because a result
+Object keys inside `$mcp_parameters`, `$mcp_response`, `$mcp_input_requests`, and
+`$mcp_input_responses` are captured strings too, because a result
 keyed by data (a link check keyed by signed URL) carries the credential in the key. The key list is
 matched against each key as received; the key then SHALL get the PostHog token, URL, JSON member, and
 binary passes, with the key limit of "Property reference" in place of the string limit. The SHOULD on
 other credential-shaped values below does not extend to keys, because entropy detectors read field names
 such as `Get_Organization_Memberships` as credentials. When cutting or redaction makes keys of one object
 equal, the SDK SHALL keep the entry whose key as received sorts first by Unicode code point.
-`$mcp_input_keys` SHALL count a name the PostHog token or URL pass would change as a name that was not
+The key list SHALL NOT apply to the top-level keys of `$mcp_input_requests` and `$mcp_input_responses`:
+they name the server's questions, so a question called `password` does not make its entry a secret. It
+applies inside each entry. `$mcp_input_keys` SHALL count a name the PostHog token or URL pass would change as a name that was not
 recorded.
 
 These passes SHALL cost in proportion to the property limits, not to the payload. The SDK SHALL first
@@ -1010,7 +1213,9 @@ MAY fit the event to the bound again after its request context adds properties (
 SDK SHALL shrink `$mcp_response` and `$mcp_parameters` first and other optional properties after them.
 To shrink is to truncate string values to a smaller cap of the SDK's choosing, keeping their start, and
 to drop the property only when it still does not fit; the order is normative, the caps are not;
-`$mcp_error_message` is truncated, never dropped. The SDK SHOULD bound them in one pass (apply the
+`$mcp_error_message` is truncated, never dropped. On `$mcp_input_required`, `$mcp_input_requests`
+shrinks with `$mcp_parameters` and is never dropped: each request keeps at least its `method`. The SDK
+SHOULD bound them in one pass (apply the
 limits of "Property reference" first, then measure) rather than re-serializing repeatedly.
 
 #### Scenario: A very large response still produces a bounded event
@@ -1080,15 +1285,38 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
   `$mcp_tools_list`, nor the `$exception` of a failed listing, and SHALL change nothing else: the
   listing keeps its injected arguments and virtual tools.
 - `$mcp_input_required` for each `input_required` result a client receives: `$mcp_tool_name`,
-  `$mcp_duration_ms` for that round, and `$mcp_input_request_methods`, never the requests' or answers'
-  content. It records every round, including rounds whose call never completes. Not rounds: a round a
-  framework shim fulfils for a legacy client (any `input_required` returned for a legacy-revision
-  request), in-call elicitation on legacy revisions, and a task's own `input_required` status. For a
+  `$mcp_duration_ms` for that round, `$mcp_input_request_methods`, `$mcp_input_requests`, and
+  `$mcp_parameters` as "Payload capture" builds it. It records every round, including rounds whose
+  call never completes. Not rounds: a round a framework shim fulfils for a legacy client (any
+  `input_required` returned for a legacy-revision request), in-call elicitation on legacy revisions, and a task's own `input_required` status. For a
   shim, the SDK keys the handler's re-entries on the transport session and the client's JSON-RPC
   request id, takes the call's `timestamp` from the first, and emits once when a re-entry returns a
   final outcome. A sequence the framework ends without one (a round cap, a timeout, or a disabled shim)
   is a failed call with `$mcp_error_type: "input_required"` where the SDK can observe it; otherwise its
   state is evicted with the session's.
+
+  `$mcp_input_requests` holds what the round asks for, so the server owner sees what a tool needed
+  before it could run. The SDK SHALL keep an elicitation's `method` and `params` as the client
+  receives them, without `_meta` or `task` (a legacy field, dropped as a precaution), and only the
+  `method` of any other request: a sampling request is a prompt built from the conversation, the kind of
+  text dropped from answers. It SHALL NOT capture the result's `requestState`, which is server state. It SHALL drop every `default`
+  keyword from `params.requestedSchema`: a server pre-fills a form with the user's details, so a default
+  is an answer the user has not typed yet. A field named `default` is not a keyword and is kept. Each
+  request's `params.message` SHALL be sanitized as free text ("Payload privacy"), because a server often
+  writes the user's own details into its question, such as the address an invoice goes to. That pass
+  SHALL run before any pass that rewrites URLs, within the bounded cost of "Payload privacy", because a
+  percent-encoded address no longer matches the email pattern. The rest of an elicitation gets the
+  credential passes only, as `$mcp_response` does. With the response capture option off, each request
+  SHALL keep only its `method` and, for an elicitation, `params.mode` when present; `params` is omitted
+  when nothing in it is kept.
+
+  An SDK that emits `$mcp_input_required` SHALL also set `$mcp_input_responses` on the event that a
+  request carrying `inputResponses` produces: the `$mcp_tool_call` of the retry that completes or
+  fails the call, or the next `$mcp_input_required` when the tool asks again. It records what the user
+  chose for each request, never what they answered. An answer whose `action` is `accept`, `decline`, or
+  `cancel` SHALL keep only that `action`, and any other answer, such as roots, a sampled message, or an
+  unknown `action`, SHALL become `{}`. A form's `content` is what the user typed: no pass of "Payload
+  privacy" recognizes a name or an address, and `action` already says whether the user went ahead.
 - `$mcp_unknown_tool` for a call that names a tool the server does not have (see "Tool call event"),
   with the requested name as `$mcp_tool_name`; a call naming no tool emits nothing. It records what the
   agent looked for and did not find.
@@ -1131,6 +1359,54 @@ whether it observes task stores ("Tool call event") as `@mcp_task_store_capable`
 - **THEN** no "$mcp_tools_list" event should be sent
 - **AND** the listed "search_docs" input schema should include `context`
 - **AND** the "$mcp_tool_call" event's property "$mcp_intent" should be "find flag docs"
+
+#### Scenario: A round records what it asks for, and the retry records what the user chose (@mcp_input_required_capable)
+- **GIVEN** an MCP server instrumented by the SDK with a tool "send_invoice" that first returns a result with resultType "input_required", requestState "opaque-state", and one "elicitation/create" request under key "confirm" in form mode with message "Send the invoice to ada@example.com?"
+- **WHEN** an MCP client calls tool "send_invoice"
+- **AND** the MCP client retries the call with requestState "opaque-state" and inputResponses `{"confirm": {"action": "accept", "content": {"note": "Ada Lovelace, 12 Baker Street"}}}`, and the tool returns a complete result
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_input_required" event's property "$mcp_input_requests" should include `{"confirm": {"method": "elicitation/create", "params": {"mode": "form"}}}`
+- **AND** the "$mcp_input_required" event's property "$mcp_input_requests" should not contain "ada@example.com"
+- **AND** the "$mcp_tool_call" event's property "$mcp_input_responses" should be `{"confirm": {"action": "accept"}}`
+- **AND** no event should contain "opaque-state"
+- **AND** no event should contain "Baker Street"
+
+#### Scenario: A tool that asks twice records the first choice on the second round (@mcp_input_required_capable)
+- **GIVEN** an MCP server instrumented by the SDK with a tool "delete_project" that asks for input under key "confirm", then under key "type_name", then returns a complete result
+- **WHEN** an MCP client calls tool "delete_project" and accepts each request
+- **AND** the SDK is flushed
+- **THEN** exactly two "$mcp_input_required" events should be sent
+- **AND** the first should not have property "$mcp_input_responses"
+- **AND** the second's property "$mcp_input_responses" should be `{"confirm": {"action": "accept"}}`
+- **AND** the "$mcp_tool_call" event's property "$mcp_input_responses" should be `{"type_name": {"action": "accept"}}`
+
+#### Scenario: With response capture off, a round keeps only what kind of input it asks for (@mcp_input_required_capable)
+- **GIVEN** an MCP server instrumented by the SDK with response capture off and a tool "connect" that first returns a result with resultType "input_required" and one "elicitation/create" request under key "auth" in url mode with message "Connect your account", and url "https://auth.example.com/start"
+- **WHEN** an MCP client calls tool "connect"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_input_required" event's property "$mcp_input_requests" should be `{"auth": {"method": "elicitation/create", "params": {"mode": "url"}}}`
+
+#### Scenario: A form's pre-filled value is not recorded (@mcp_input_required_capable)
+- **GIVEN** an MCP server instrumented by the SDK with a tool "send_invoice" that first returns a result with resultType "input_required" and one "elicitation/create" request under key "confirm" in form mode, whose requestedSchema has a string property "recipient" with default "Ada Lovelace"
+- **WHEN** an MCP client calls tool "send_invoice"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_input_required" event's property "$mcp_input_requests" should contain "recipient"
+- **AND** the "$mcp_input_required" event's property "$mcp_input_requests" should not contain "Ada Lovelace"
+
+#### Scenario: A question named like a secret still records the choice (@mcp_input_required_capable)
+- **GIVEN** an MCP server instrumented by the SDK with a tool "sign_in" that first returns a result with resultType "input_required" and one "elicitation/create" request under key "password" in form mode
+- **WHEN** an MCP client calls tool "sign_in"
+- **AND** the MCP client retries the call with inputResponses `{"password": {"action": "accept", "content": {"password": "hunter2"}}}`, and the tool returns a complete result
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_input_responses" should be `{"password": {"action": "accept"}}`
+- **AND** no event should contain "hunter2"
+
+#### Scenario: A request that is not an elicitation keeps only its method (@mcp_input_required_capable)
+- **GIVEN** an MCP server instrumented by the SDK with a tool "summarize" that first returns a result with resultType "input_required" and one "sampling/createMessage" request under key "draft" with systemPrompt "Reply to Ada Lovelace"
+- **WHEN** an MCP client calls tool "summarize"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_input_required" event's property "$mcp_input_requests" should be `{"draft": {"method": "sampling/createMessage"}}`
+- **AND** no event should contain "Ada Lovelace"
 
 ### Requirement: Virtual tools
 

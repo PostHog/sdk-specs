@@ -30,7 +30,9 @@ resetGroupPropertiesForFlags(
 
 - **posthog-js core:** `resetGroupPropertiesForFlags()`
 - **browser:** `resetGroupPropertiesForFlags(groupType?)`
-- **react-native:** `resetGroupPropertiesForFlags(reloadFeatureFlags = true)`
+- **react-native:**
+  - `resetGroupPropertiesForFlags(reloadFeatureFlags = true)`
+  - `resetGroupPropertiesForFlags(groupType, reloadFeatureFlags = true)` (5.0 and later)
 - **iOS:**
   - `resetGroupPropertiesForFlags()`
   - `resetGroupPropertiesForFlags(reloadFeatureFlags: Bool = true)`

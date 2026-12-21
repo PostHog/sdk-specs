@@ -27,5 +27,5 @@ _None._
 
 Not a breaking change. No requirement or scenario text changes.
 
-- **posthog-ruby** and **posthog-server** (Java): both now install exit hooks on `main` via the linked PRs. Two deviations remain from the "Doesn't hold the process open" rule: Ruby stops an exit flush after two consecutive failed uploads during the exit flush rather than one, and Java's 5s timeout bounds the hook wait rather than cancelling the daemon drain if other JVM shutdown hooks outlast it.
+- **posthog-ruby** and **posthog-server** (Java): both now install exit hooks on `main` via the linked PRs. Three deviations remain from the "Doesn't hold the process open" rule: Ruby's 5s budget bounds how long `ExitFlush` waits rather than cancelling uploads or clearing the worker's flush request if later `at_exit` blocks keep the process alive; Ruby stops waiting after two consecutive failed uploads during the exit flush rather than one; and Java's 5s timeout bounds the hook wait rather than cancelling the daemon drain if other JVM shutdown hooks outlast it.
 - Other SDKs: unaffected.

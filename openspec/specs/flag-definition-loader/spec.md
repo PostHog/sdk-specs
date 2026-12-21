@@ -37,13 +37,13 @@ clear(): void
 
 ## Behavior
 
-1. **Require privileged configuration when necessary.** Local-evaluation definition loading usually requires a personal/admin API key or equivalent privileged auth.
+1. **Require privileged configuration when necessary.** Local-evaluation definition loading usually requires a personal/admin API key or equivalent privileged auth. Server SDKs may instead use workload identity, a short-lived token exchanged from the platform's OIDC token (see `workload-identity`), or read definitions from an external cache provider; see the local-evaluation auth options requirement below.
 2. **Fetch flag definitions from a dedicated local-evaluation endpoint.** This is separate from per-user `/flags` / `/decide` evaluation requests.
 3. **Use conditional requests where supported.** ETags (or equivalent validators) are stored and sent back on subsequent requests so unchanged definitions can return `304 Not Modified`.
 4. **Update in-memory definition state on success.** Successful fetches replace the currently loaded definitions and derived indexes/maps.
 5. **Preserve prior definitions on non-modified responses.** A `304` keeps current definitions but may still update the stored ETag.
 6. **Optionally integrate with shared/external caches.** Some SDKs let only one worker fetch definitions while others read the latest definitions from a distributed cache provider.
-7. **Start and maintain a poll loop.** Once enabled, the loader periodically refreshes definitions in the background. Some SDKs let the caller disable the recurring refresh and drive it manually instead; see the polling-opt-out requirement below.
+7. **Start and maintain a poll loop.** Once enabled, the loader periodically refreshes definitions in the background. The caller can disable the recurring refresh and drive it manually instead; see "Automatic definition polling can be disabled".
 8. **Handle quota or auth errors specially.** Some implementations clear definitions or back off polling when the API key is invalid, quota limited, or not authorized.
 9. **Expose readiness to higher layers.** Callers can ask whether local evaluation is ready and then use the loaded definitions in the evaluator.
 10. **Clear definitions on explicit reset/clear.** When local evaluation is disabled, quota limited, or reset, the loader drops the in-memory definitions and associated ETag state.
@@ -53,7 +53,7 @@ clear(): void
 
 ### State read
 
-- personal/admin API key or local-evaluation auth
+- personal/admin API key, workload identity token, or other local-evaluation auth
 - poll interval configuration
 - prior ETag / cache validator
 - optionally external shared cache contents and cache-provider coordination state
@@ -78,7 +78,7 @@ clear(): void
 
 - Definition-load failures should not crash caller code.
 - Transient failures keep the last known good definitions when available.
-- Unauthorized / invalid-key / quota-limited conditions may clear local definitions and stop or back off polling.
+- Unauthorized / invalid-key / quota-limited conditions may clear local definitions and stop or back off polling. With workload identity, a failed token exchange or a `401` on a definitions request sent with a workload token does neither (see `workload-identity`).
 - Shared cache provider failures are logged and generally fall back to direct API fetches.
 
 ## Concurrency & ordering guarantees
@@ -94,9 +94,8 @@ clear(): void
 - **feature-flag-cache** is separate: it stores evaluated values, not the definition documents themselves.
 - **remote-config** may influence whether local evaluation is enabled, but definition loading is a separate flow.
 - **wrapper setup / preload surfaces** can look similar while being semantically different. Flutter's `preloadFeatureFlags` and `onFeatureFlags` settings relate to ordinary feature-flag value loading/callbacks, not to a Dart-owned privileged definition-loader for local evaluation.
-
+- **workload-identity** supplies a short-lived workload token for definitions requests in place of a stored key, and decides when to refresh it.
 ## Requirements
-
 ### Requirement: Canonical flag-definition-loader behavior
 
 The SDK SHALL implement the canonical `flag-definition-loader` behavior described by this spec. Implementations MAY adapt method names, parameter casing, type syntax, and lifecycle hooks to platform idioms where this spec explicitly allows variation, but MUST preserve the observable outcomes in the scenarios below.
@@ -147,9 +146,9 @@ The SDK SHALL treat an external flag definition cache provider as the canonical 
 
 The cached data SHALL contain the complete local-evaluation definition set: feature flag definitions, group type mapping, cohort definitions, and the top-level `property_matching_version` associated with that snapshot. Older cached data omitting the version SHALL load as legacy; freshly hydrated data omitting it SHALL NOT inherit a previous v2 selector. Every supported provider representation, API projection, on-disk cache, or database-backed definition store SHALL retain the version together with the rules on serialization and hydration. This requirement does not require adding a new cache backend. SDKs MAY expose this as typed data, JSON-compatible maps, or equivalent structures. Shared cache payload field names SHALL use snake_case, matching the flag-definitions endpoint, including `flags`, `group_type_mapping`, `cohorts`, `minimal_flag_called_events`, and `property_matching_version`. SDKs SHALL write and read these canonical field names so that definitions can be shared across SDKs without renaming payload fields.
 
-A configured provider is an alternative source of local-evaluation definitions to privileged auth. The SDK SHALL NOT refuse to load definitions, clear loaded definitions, or fall back to remote per-user evaluation solely because no personal/admin/secret key is configured, when a provider is configured. A provider SHALL NOT by itself enable local evaluation: an explicit local-evaluation opt-out, or a disabled client, remains effective.
+A configured provider is an alternative source of local-evaluation definitions to privileged local-evaluation auth, which "Local-evaluation auth options" defines. The SDK SHALL NOT refuse to load definitions, clear loaded definitions, or fall back to remote per-user evaluation solely because no privileged local-evaluation auth is configured, when a provider is configured. A provider SHALL NOT by itself enable local evaluation: an explicit local-evaluation opt-out, or a disabled client, remains effective.
 
-On each loader refresh with a provider and privileged local-evaluation auth configured, the SDK SHALL call the provider's fetch-decision operation before making a direct flag-definition API request. If the provider says this instance should fetch, the SDK SHALL fetch from PostHog, update in-memory definitions, and then call the provider's store operation with the fetched data. If the provider says this instance should not fetch, the SDK SHALL try to load definitions from the provider cache and update in-memory definitions from that data without making a direct API request. If the provider cache is empty or unavailable while previous definitions are loaded, the SDK SHALL keep using the previous in-memory definitions rather than clearing local evaluation. If no definitions are loaded and privileged local-evaluation auth is configured, the SDK MAY bypass the negative fetch decision and fetch directly so local evaluation can recover from an empty shared cache.
+On each loader refresh with a provider and privileged local-evaluation auth configured, the SDK SHALL call the provider's fetch-decision operation before making a direct flag-definition API request. With workload identity, the SDK SHALL exchange for a workload token only when it is about to make that direct request, so an instance that reads definitions from the provider cache makes no exchange. If the provider says this instance should fetch, the SDK SHALL fetch from PostHog, update in-memory definitions, and then call the provider's store operation with the fetched data. If the provider says this instance should not fetch, the SDK SHALL try to load definitions from the provider cache and update in-memory definitions from that data without making a direct API request. If the provider cache is empty or unavailable while previous definitions are loaded, the SDK SHALL keep using the previous in-memory definitions rather than clearing local evaluation. If no definitions are loaded and privileged local-evaluation auth is configured, the SDK MAY bypass the negative fetch decision and fetch directly so local evaluation can recover from an empty shared cache.
 
 On each loader refresh with a provider configured and no privileged local-evaluation auth, the SDK SHALL read definitions directly from the provider cache. Such a keyless consumer cannot act on a positive fetch decision, so the SDK SHALL NOT call the fetch-decision operation, SHALL NOT call the store operation, and SHALL NOT send a direct flag-definition API request. A keyless cache miss or provider read failure SHALL leave any previously loaded definitions in place and SHALL NOT be reported as an authentication, authorization, or HTTP failure; a genuine provider error is still recorded as a cache warning.
 
@@ -278,6 +277,37 @@ Provider errors, rejected asynchronous results, malformed cache data, and provid
 - **AND** the SDK should not record a flag definition authorization error
 - **AND** the refresh should not throw
 
+#### Scenario: Workload identity fetches and stores only when this instance fetches, where supported
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token", local evaluation enabled, an external flag definition cache provider, and workload identity for project "12345" with a file token source
+- **AND** the cache provider fetch-decision operation returns true
+- **AND** the mock token endpoint will issue workload token "workload-token-1" expiring in 3600 seconds
+- **AND** the mock server will return flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **WHEN** the flag definition loader refreshes
+- **THEN** the flag definitions request header "Authorization" should equal "Bearer workload-token-1"
+- **AND** local feature flag definitions should include flag "beta-ui"
+- **AND** the cache provider should receive flag definition cache data containing flags, group type mapping, cohorts, and the snapshot matching version (legacy when omitted)
+
+#### Scenario: Workload identity reading the shared cache makes no exchange, where supported
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token", local evaluation enabled, an external flag definition cache provider, and workload identity for project "12345" with a file token source
+- **AND** the cache provider fetch-decision operation returns false
+- **AND** the cache provider returns cached flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **WHEN** the flag definition loader refreshes
+- **THEN** local feature flag definitions should include flag "beta-ui"
+- **AND** no direct flag definition API request should be sent
+- **AND** the mock server should receive no token exchange requests
+
 ### Requirement: Definition snapshots retain the property matching version
 
 The loader SHALL deserialize the definitions response's top-level `property_matching_version` and retain it with the complete definition snapshot, including flags, group type mapping, cohorts, and derived indexes. Exactly numeric `2` SHALL select explicit property matching. Missing or `1` SHALL select released service legacy semantics. Other versions SHALL NOT enable v2; the evaluator SHALL use legacy fallback unless it has an existing safe-inconclusive policy for unsupported versions. Ordinary older responses and cached snapshots SHALL load without throwing. This selector SHALL NOT be inferred from individual flag `version` or the `/flags?v=2` evaluated-response format.
@@ -347,22 +377,63 @@ The definition loader SHALL preserve `filters.holdout.id` and `filters.holdout.e
 
 ### Requirement: Automatic definition polling can be disabled
 
-A server SDK that polls for local-evaluation flag definitions MAY let the caller turn the recurring refresh off while keeping local evaluation. An SDK that offers it SHALL express it as an explicit disabled setting on the polling-interval configuration option, distinct from omitting the option. Omitting the option SHALL keep the SDK's documented default interval, and an explicit numeric interval SHALL keep the SDK's existing interval validation and normalization.
+A server SDK that polls for local-evaluation flag definitions SHALL let the caller turn the recurring refresh off while keeping local evaluation. The SDK SHALL express it as an explicit disabled setting on the polling-interval configuration option, distinct from omitting the option: the value `0` disables polling, and where the option is nullable an explicit `null`, `nil` or `None` also disables it. Where the language cannot tell a zero value from an omitted option and the SDK already treats zero as "use the default" (for example a Go `time.Duration` field), the SDK SHALL keep zero as the default and SHALL instead offer a separate boolean option that disables polling. A negative value SHALL NOT be the disabled setting, except where the platform already has a standard negative "infinite" duration that the option accepted before as "never refresh", such as .NET's `Timeout.InfiniteTimeSpan`. That value SHALL keep disabling polling. Omitting the option SHALL keep the default interval, and an explicit positive interval SHALL follow "Definition polling interval default and minimum".
 
 When polling is disabled, the loader SHALL still perform its initial definition load, SHALL still evaluate flags locally from the loaded definitions, and SHALL NOT schedule a recurring refresh timer or task. Disabling polling SHALL NOT disable local evaluation, clear loaded definitions, or force remote evaluation for flags the definitions can resolve.
 
-The loaded definitions SHALL remain unchanged until the caller refreshes them through the SDK's manual refresh surface (for example `reloadFeatureFlags()`), which SHALL fetch fresh definitions as it does when polling is enabled. Keeping the definitions current is the caller's responsibility while polling is disabled; the SDK SHALL NOT compensate by refreshing on evaluation.
+The loaded definitions SHALL remain unchanged until the caller refreshes them through the SDK's manual refresh surface (for example `reloadFeatureFlags()`), which SHALL fetch fresh definitions as it does when polling is enabled. Keeping the definitions current is the caller's responsibility while polling is disabled. Once definitions have loaded, the SDK SHALL NOT compensate by refreshing on evaluation. The only refresh a flag read may start is the retry of a failed initial load described below.
+
+When polling is disabled, the SDK SHALL log one line when the setting is applied, at a level that is visible without debug logging, saying that automatic polling is off and that definitions refresh only through the manual refresh surface. Definitions that never refresh are easy to miss otherwise, for example when an unset environment variable turns into the disabled value.
+
+If no definitions have loaded successfully yet while polling is disabled, because the initial load failed, a flag read that needs local definitions SHALL retry the load, with a backoff. The SDK SHALL NOT start a retry while another load is in flight, or sooner than the backoff after the previous failed attempt. The backoff SHALL start at 5 seconds after the first failed attempt, double after each further failed attempt, and stop growing at 60 seconds. A read during the backoff SHALL NOT start a request and SHALL behave as it does when definitions are not loaded. The read that starts a retry MAY wait for it and evaluate with the definitions it loads, or MAY start it in the background and behave as it does when definitions are not loaded. An SDK that keeps definitions fetches off the flag read path, so a read never waits on a definitions request, SHOULD start retries in the background. Reads after a successful retry SHALL use its definitions. Once a load succeeds, flag reads SHALL NOT trigger loads again. A manual refresh is not limited by this backoff, and its success also ends the retries. Every failed attempt counts toward the backoff, including unauthorized, forbidden and quota-limited responses: the SDK SHALL keep retrying on reads at most once per backoff period rather than stop, so local evaluation recovers once the key or quota is fixed. This is still less traffic than an SDK with polling enabled, which keeps polling at its interval after those responses.
+
+Why: the SDKs differed after a failed first load with polling off. Waiting gives the triggering read a local answer as soon as PostHog recovers, but blocks reads for up to the request timeout while it is down. Retrying in the background keeps reads fast during an outage, at the cost of one read that is not answered locally during recovery. Some retried on every flag read, which sent one blocking, billed definitions request per read during an outage. Others never retried until a manual refresh, which could leave local evaluation empty until a restart.
 
 A failed refresh SHALL preserve the loader's existing failure behavior without scheduling a recurring timer that the disabled setting suppressed. Existing rules for preserving prior definitions on failure, conditional requests, quota or auth errors, and backoff apply unchanged to the refresh paths where the SDK already applies them. An explicit manual refresh surface that force-reloads definitions MAY bypass existing backoff.
 
 This setting SHALL affect only definition polling. Other SDK timers, such as event-flush and request-timeout timers, SHALL be unaffected.
 
-#### Scenario: Omitted polling interval keeps the default
+#### Scenario: Zero disables polling, where zero is the disabled setting
+- **GIVEN** the SDK uses `0` as its disabled setting
+- **AND** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** the flag definition polling interval is "0 seconds"
+- **AND** the SDK has finished its initial flag definition load
+- **WHEN** the SDK clock advances by "30 minutes"
+- **THEN** the flag definition loader should not request fresh definitions
+- **AND** no flag definition refresh timer should be pending
+
+#### Scenario: Disabled polling logs that definitions refresh only manually
 - **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
-- **AND** no flag definition polling interval is configured
-- **AND** the SDK's documented default flag definition polling interval is known
-- **WHEN** the SDK clock advances by the documented default flag definition polling interval
-- **THEN** the flag definition loader should request fresh definitions
+- **AND** flag definition polling is explicitly disabled
+- **THEN** the SDK should log that automatic flag definition polling is disabled
+
+#### Scenario: A failed initial load is retried on reads with a backoff while polling is disabled
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** flag definition polling is explicitly disabled
+- **AND** the mock server fails every flag definition request with status 503
+- **AND** the initial flag definition load has failed
+- **WHEN** a flag is read 20 times within "1 second"
+- **THEN** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "5 seconds" and a flag is read
+- **THEN** the flag definition loader should request fresh definitions once
+- **WHEN** the SDK clock advances by "5 seconds" and a flag is read
+- **THEN** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "5 seconds" and a flag is read
+- **THEN** the flag definition loader should request fresh definitions once
+
+#### Scenario: A successful retry stops read-triggered loads
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** flag definition polling is explicitly disabled
+- **AND** the initial flag definition load has failed
+- **AND** the mock server will return flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **WHEN** the SDK clock advances by "5 seconds" and flag "beta-ui" is read
+- **THEN** the flag definition loader should request fresh definitions once
+- **WHEN** the retry has finished and flag "beta-ui" is read
+- **THEN** the flag "beta-ui" should evaluate locally
+- **WHEN** the SDK clock advances by "30 minutes" and flag "beta-ui" is read
+- **THEN** the flag definition loader should not request fresh definitions
 
 #### Scenario: Disabled polling still loads definitions once
 - **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
@@ -406,11 +477,11 @@ This setting SHALL affect only definition polling. Other SDK timers, such as eve
 
 A server SDK MAY expose a manual local-evaluation definition refresh whose completion the caller can observe: an awaited call, a returned promise or future, or a returned error. An SDK that exposes one SHALL complete it only once the refresh has finished and the definitions local evaluation reads are the ones that refresh produced. Scheduling the fetch and returning SHALL NOT count as completion. An SDK MAY keep a separate schedule-and-return refresh surface alongside it, provided the two are distinct named surfaces.
 
-A refresh surface that can report an outcome SHALL report the failure that kept the fetched definitions from being published — an unsuccessful status, a quota-limited definitions response, or a body the SDK cannot decode — and SHALL NOT report success for it. A failed refresh SHALL preserve the loaded definitions, except where this capability's existing quota or auth policy clears them. Reporting a failure SHALL NOT by itself stop the background poll loop or change its schedule.
+A refresh surface that can report an outcome SHALL report the failure that kept the fetched definitions from being published (an unsuccessful status, a quota-limited definitions response, or a body the SDK cannot decode), and SHALL NOT report success for it. With workload identity, the refresh SHALL report its outcome as "A failed exchange never stops flag evaluation" in `workload-identity` requires. A failed refresh SHALL preserve the loaded definitions, except where this capability's existing quota or auth policy clears them. Reporting a failure SHALL NOT by itself stop the background poll loop or change its schedule.
 
 A refresh that accepts a caller deadline or cancellation SHALL return control when that deadline ends or the caller cancels, and SHALL report that outcome rather than success.
 
-Whether a refresh refuses, reports an error, or is a logged no-op when local evaluation is not configured — no privileged key, or local evaluation disabled — is SDK-specific.
+Whether a refresh refuses, reports an error, or is a logged no-op when local evaluation is not configured (no privileged local-evaluation auth, or local evaluation disabled) is SDK-specific.
 
 Known gap: posthog-node's `reloadFeatureFlags()` returns a promise that resolves after a failed refresh as well as a successful one. An unauthorized, forbidden or rate-limited response, or an undecodable body, is passed only to the `onError` callback; a quota-limited or server-error response is not reported at all. A follow-up should reject the promise on those failures.
 
@@ -494,4 +565,148 @@ Why: several SDK releases can share one cache. An SDK without a config version 2
 - **WHEN** an SDK with `flag-rules-v2-local-evaluation` reads it with the fetch-decision operation returning false
 - **THEN** it evaluates "layout-preview" with the config version 2 evaluator
 - **AND** no direct flag definition API request is sent
+
+### Requirement: Local-evaluation auth options
+
+A server SDK SHALL load local-evaluation definitions directly from PostHog only with privileged local-evaluation auth. Privileged local-evaluation auth is one of:
+
+- a personal API key, or a project secret key where the SDK accepts one, sent as the SDK sends it today
+- workload identity, where the SDK offers it, which `workload-identity` defines: the SDK exchanges the platform's OIDC token for a short-lived PostHog workload token and sends it as `Authorization: Bearer {token}` on definitions requests
+
+An external flag definition cache provider is the third way to get definitions, and needs no privileged auth to read them (see "External flag definition cache providers").
+
+In an SDK that offers workload identity, workload identity SHALL count as privileged local-evaluation auth wherever this capability speaks of it. Workload identity and a personal API key or a project secret key SHALL NOT both be configured, as "Workload identity configuration errors" in `workload-identity` requires. With workload identity, a failed token exchange SHALL follow "A failed exchange never stops flag evaluation" in `workload-identity`, and a `401` on a definitions request sent with a workload token SHALL follow "Unauthorized definitions responses" there. Neither SHALL clear loaded definitions as an invalid-key condition would, and neither SHALL stop background polling or change its schedule.
+
+#### Scenario: Workload identity loads definitions without a personal API key, where supported
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** the mock token endpoint will issue workload token "workload-token-1" expiring in 3600 seconds
+- **AND** the mock server will return flag definitions:
+  | key     | active | rollout |
+  | beta-ui | true   | 100     |
+- **WHEN** the flag definition loader refreshes
+- **THEN** local feature flag definitions should include flag "beta-ui"
+- **AND** the flag definitions request header "Authorization" should equal "Bearer workload-token-1"
+
+#### Scenario: A failed exchange keeps the loaded definitions, where supported
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **AND** local feature flag definitions include flag "beta-ui"
+- **AND** the mock token endpoint will refuse every exchange with status 400 and error code "workload_no_matching_policy"
+- **WHEN** the SDK clock advances by "2 hours"
+- **AND** the flag definition loader refreshes
+- **THEN** local feature flag definitions should still include flag "beta-ui"
+- **AND** the SDK should not record a flag definition authorization error
+- **AND** the refresh should not throw
+
+### Requirement: Definition snapshots retain the project's timezone
+
+The loader SHALL deserialize the definitions response's top-level `timezone`, the IANA name of the project's timezone that the flags service reads dates in, such as `Europe/Oslo`, and retain it with the complete definition snapshot under the replacement, preservation and state-change rules that "Definition snapshots retain the property matching version" gives the matching version. The flags service sends it in the legacy and the version 2 feed. Older servers and older cached data leave it out, and a snapshot from a response or cache entry without it has no timezone.
+
+The SDK knows the project's timezone when the retained value is a non-empty string that its runtime resolves to a timezone. A missing `timezone`, `null`, another JSON type, an empty string, or a name that the runtime cannot resolve is an unknown timezone. An unknown timezone SHALL NOT fail the load or a cache read.
+
+In data that the SDK hands to an external flag definition cache provider or another supported definition store, the SDK SHALL write the feed's `timezone` value unchanged in a top-level field named `timezone`, and SHALL omit the field when the feed had none. A reader SHALL take a cached `timezone` as the feed's.
+
+Why: an SDK reads dates without an offset in this timezone, so a snapshot and its timezone must stay paired across refreshes and shared caches.
+
+#### Scenario: The cache round-trips the project's timezone (@server)
+- **GIVEN** an SDK fetched definitions whose feed has `timezone` "Europe/Oslo"
+- **WHEN** it hands them to its external flag definition cache provider, and another instance reads them with the fetch-decision operation returning false
+- **THEN** the cached data has `timezone` "Europe/Oslo"
+- **AND** the second instance reads dates without an offset in Europe/Oslo, without a direct flag definition API request
+
+#### Scenario: Cached data without a timezone has none (@server)
+- **GIVEN** cached data without `timezone`, as an older SDK writes it
+- **WHEN** an SDK that reads the timezone loads it, after a snapshot that had `timezone` "Europe/Oslo"
+- **THEN** the loaded snapshot has no timezone
+- **AND** a config version 2 date that needs a timezone is not decided locally
+
+#### Scenario: A refresh that keeps the definitions keeps their timezone (@server)
+- **GIVEN** definitions with `timezone` "Europe/Oslo" and ETag `current` are loaded
+- **WHEN** the next refresh returns `304`, fails with `503`, or reads an empty provider cache
+- **THEN** the definitions and the timezone "Europe/Oslo" remain paired and usable
+
+#### Scenario: A timezone change alone replaces the snapshot (@server)
+- **GIVEN** definitions with `timezone` "UTC" are loaded and a date flag was evaluated with them
+- **WHEN** otherwise identical definitions are refreshed with `timezone` "Europe/Oslo"
+- **THEN** the next local evaluation of the date flag reads dates without an offset in Europe/Oslo
+
+### Requirement: Definition polling interval default and minimum
+
+A server SDK that polls for local-evaluation flag definitions SHALL poll every 30 seconds when the caller omits the polling-interval option.
+
+The minimum polling interval SHALL be 5 seconds. When the caller configures an interval below 5 seconds that is not the disabled setting from "Automatic definition polling can be disabled", the SDK SHALL poll every 5 seconds instead and SHALL log a warning that names the configured value and the 5-second minimum. The warning SHALL be logged once, when the option is applied, not on every poll, and SHALL be visible without debug logging. A negative interval is below the minimum, apart from the platform "infinite" duration allowed in "Automatic definition polling can be disabled". A configured interval of 5 seconds or more SHALL be used as given, except that an SDK whose timer cannot hold the configured delay MAY lower it to the longest delay the timer supports, logging a warning that names the configured value and the delay used. For example, JavaScript's `setTimeout` runs a delay above 2147483647 ms almost at once, so posthog-node lowers such an interval to 2147483647 ms.
+
+An SDK that lets the caller compute each next poll delay (for example Go's `NextFeatureFlagsPollingTick`) SHALL apply the same 5-second minimum to each computed delay. It SHALL log the warning the first time it raises a computed delay, and not again for later delays. The disabled setting from "Automatic definition polling can be disabled" SHALL take precedence over the callback: while polling is disabled, the SDK SHALL NOT call it or schedule a poll from it.
+
+The minimum applies to the recurring poll schedule. It SHALL NOT throttle an explicit manual refresh, and it does not change existing quota, auth or error backoff, which MAY wait longer than the configured interval.
+
+Why: PostHog tracks definition polling per key and source, and polling more often than every few seconds adds load without making flags noticeably fresher. A floor that clamps with a warning, instead of rejecting the value, keeps a misconfigured SDK starting and evaluating flags.
+
+#### Scenario: Omitted polling interval polls every 30 seconds
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** no flag definition polling interval is configured
+- **AND** the SDK has finished its initial flag definition load
+- **WHEN** the SDK clock advances by "29 seconds"
+- **THEN** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "1 second"
+- **THEN** the flag definition loader should request fresh definitions
+
+#### Scenario: An interval below the minimum is raised to 5 seconds with a warning
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** the flag definition polling interval is "1 second"
+- **AND** the SDK has finished its initial flag definition load
+- **THEN** the SDK should log a warning that the flag definition polling interval was raised to 5 seconds
+- **WHEN** the SDK clock advances by "4 seconds"
+- **THEN** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "1 second"
+- **THEN** the flag definition loader should request fresh definitions
+
+#### Scenario: A negative interval is raised to 5 seconds with a warning
+- **GIVEN** the SDK's polling-interval option can hold a negative value
+- **AND** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** the flag definition polling interval is "-1 second"
+- **AND** the SDK has finished its initial flag definition load
+- **THEN** the SDK should log a warning that the flag definition polling interval was raised to 5 seconds
+- **WHEN** the SDK clock advances by "4 seconds"
+- **THEN** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "1 second"
+- **THEN** the flag definition loader should request fresh definitions
+
+#### Scenario: A per-poll delay below the minimum is raised to 5 seconds
+- **GIVEN** the SDK lets the caller compute each next poll delay
+- **AND** the SDK is initialized with token "test-token", local evaluation enabled, and a delay callback that returns "1 second"
+- **AND** the SDK has finished its initial flag definition load
+- **THEN** the SDK should log a warning that the flag definition polling delay was raised to 5 seconds
+- **WHEN** the SDK clock advances by "4 seconds"
+- **THEN** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "1 second"
+- **THEN** the flag definition loader should request fresh definitions
+- **WHEN** the SDK clock advances by "5 seconds"
+- **THEN** the flag definition loader should request fresh definitions
+- **AND** the SDK should have logged the polling delay warning only once
+
+#### Scenario: The disabled setting takes precedence over a per-poll delay callback
+- **GIVEN** the SDK lets the caller compute each next poll delay
+- **AND** the SDK is initialized with token "test-token", local evaluation enabled, a delay callback that returns "10 seconds", and flag definition polling explicitly disabled
+- **AND** the SDK has finished its initial flag definition load
+- **WHEN** the SDK clock advances by "30 minutes"
+- **THEN** the flag definition loader should not request fresh definitions
+- **AND** the delay callback should not have been called
+
+#### Scenario: An interval at or above the minimum is used as given
+- **GIVEN** the SDK is initialized with token "test-token" and local evaluation enabled
+- **AND** the flag definition polling interval is "10 seconds"
+- **AND** the SDK has finished its initial flag definition load
+- **WHEN** the SDK clock advances by "9 seconds"
+- **THEN** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "1 second"
+- **THEN** the flag definition loader should request fresh definitions
+- **AND** the SDK should not log a flag definition polling interval warning
 

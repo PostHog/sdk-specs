@@ -1,9 +1,17 @@
 # posthog-php — SDK Compliance
 
 **Repo:** [PostHog/posthog-php](https://github.com/PostHog/posthog-php)
-**Audited commit:** `5451f4e01f956836152d1e7838b63691e29163e1` ([commit](https://github.com/PostHog/posthog-php/commit/5451f4e01f956836152d1e7838b63691e29163e1)) — audited on 2026-09-28
-**Audited against sdk-specs commit:** `1d5fe4255c7990e8c2c09613c600fda590baf3cb`
-**Summary:** 11 ✅ · 11 🟡 · 8 ❌ · 33 ➖ · 0 ❓
+**Audited commit:** `0cb46803a24c1fa39de2516e0cccd59bed3ea56c` ([commit](https://github.com/PostHog/posthog-php/commit/0cb46803a24c1fa39de2516e0cccd59bed3ea56c)) — re-audited on 2026-11-30 (4.27.2); previously 2026-11-09 at `9c059270`
+**Audited against sdk-specs commit:** `6c979c7`
+**Summary:** 12 ✅ · 13 🟡 · 7 ❌ · 39 ➖ · 0 ❓ (71 rows; previous audit 2026-11-09 at `9c059270` scored 11/12/8/38/0 on 69 rows)
+
+**Scope of the 2026-11-30 run — a targeted re-audit.** The repo advanced from `9c059270` to `0cb46803`
+(4.25.1 → 4.27.2) and sdk-specs advanced to `6c979c7`. This run derived the **two rows new to the
+matrix** (Get Remote Config Payload, Session Replay Trigger Groups) and re-scored every row this
+cycle's spec delta lands on: Is Feature Enabled
+([#258](https://github.com/PostHog/sdk-specs/pull/258), which names PHP's surface), Local Feature Flag
+Evaluator (four `local-feature-flag-evaluator` changes), and Evaluate Flags. Rows outside that set
+carry forward from 2026-11-09 and say so.
 
 Note on repo layout: posthog-php is a single-package, server-only SDK (`composer.json` name
 `posthog/posthog-php`, PSR-4 root `lib/` → namespace `PostHog\`). Key files: `lib/Client.php`
@@ -75,7 +83,7 @@ shifted from the previous audit.
 | 30 | Group Identify | ✅ |  |
 | 31 | HTTP Client | 🟡 | [n10] |
 | 32 | Identify | ✅ |  |
-| 33 | Is Feature Enabled | ❌ | [n11] |
+| 33 | Is Feature Enabled | ✅ | caller default landed in 4.27.0 and the spec now names this surface — see [n11](#n11--is-feature-enabled-withdrawn-2026-11-30) |
 | 34 | Is Opt Out | ➖ | client-side persisted consent-state getter (`Applicability: client`); acceptance file is `@client`-only; PHP has no opt-out state to read (see [n1]) |
 | 35 | Is Session Replay Active | ➖ | client-side session-replay status getter (`Applicability: client`); acceptance file is `@client`-only |
 | 36 | Local Feature Flag Evaluator | 🟡 | [n12] |
@@ -89,7 +97,7 @@ shifted from the previous audit.
 | 44 | Reset | ➖ | client-side ambient-identity/session/super-properties clear (`Applicability: client`); acceptance file is `@client`-only; the only `reset()` in the codebase is `RequestContext::reset()`, an `@internal` test helper for clearing leaked context between test runs, not a public identity-reset API |
 | 45 | Reset Group Properties For Flags | ❌ | [n14] |
 | 46 | Reset Person Properties For Flags | ❌ | [n14] |
-| 47 | Retry Queue | ✅ |  |
+| 47 | Retry Queue | 🟡 | [n18] |
 | 48 | Screen | ➖ | client-side screen-view capture primitive (`Applicability: client`); no `screen()` symbol exists at all, matching the spec's own carve-out |
 | 49 | Session Manager | ➖ | client-side ambient session id/rotation/persistence (`Applicability: client`); acceptance is `@client`-only; PHP's `$session_id` only flows through as an explicit per-call/context property (`withContext`, `contextFromHeaders`), never an owned, rotating session-manager component |
 | 50 | Session Replay Debug Properties | ➖ | new capability this cycle; `Applicability: client` — the spec states outright that "Server SDKs do not observe a session timeline and attach none of these keys" (`openspec/specs/session-replay-debug-properties/spec.md:19-21`). PHP owns no replay subsystem and emits neither `$recording_status` nor any `$sdk_debug_*` key |
@@ -106,6 +114,14 @@ shifted from the previous audit.
 | 61 | Traces | ❌ | [n16] |
 | 62 | Tracing Headers | 🟡 | [n17] |
 | 63 | Unregister | ➖ | client-side persistent super-properties registry (`Applicability: client`); acceptance file is `@client`-only |
+| 64 | MCP Analytics | ➖ | the spec's applicability table enumerates the in-scope packages by name — posthog-js `@posthog/mcp`, posthog-python `posthog.mcp`, posthog-go `posthogmcp`/`posthogmcpsdk`, posthog-rs `posthog_rs::mcp`, posthog-ruby "not yet" (`openspec/specs/mcp-analytics/spec.md:20-26`). No PHP package is listed and the repo ships no MCP add-on (`grep -rni mcp lib/`: zero matches). Re-scope if a PHP row is added to that table |
+| 65 | Emails | ✅ | [n19] |
+| 66 | AI Datasets | ➖ | conditional applicability — "Server SDKs **that implement** AI dataset management", reference surface posthog-python only; `grep -rniE 'dataset|scorer' lib/` returns zero matches |
+| 67 | AI Scorers | ➖ | conditional applicability — "Server SDKs implementing AI scorer management"; no scorer surface in `lib/` |
+| 68 | Offline Evaluations | ➖ | conditional applicability — "Server SDKs implementing offline evaluation uploads"; no experiment/upload surface in `lib/`. This capability also defines the shared app-API client the two rows above depend on, so all three would land together |
+| 69 | Experiment Exposure | ➖ | new capability this cycle ([#162](https://github.com/PostHog/sdk-specs/pull/162)). `Applicability` is `both` but is conditioned on reading `/flags?v=4` records: "An SDK that does not read them sees config version 2 flags as legacy values and sends no direct exposure." posthog-php requests `/flags/?v=2` only (`lib/Client.php:128,272`), and `EvaluatedFlagRecord` carries no `metadata`/`config_version`/`reason_code`/`rule_id`/`rule_type`/`variant_key` member at all (`lib/EvaluatedFlagRecord.php:26-36`) — `grep -rnE 'config_version|experiment_split|experiment_exposure|rule_id|variant_key' lib/` returns zero matches. Abstaining is exactly what the applicability sentence sanctions, so there is no deviation to score. **Flagged for a human:** whether a server SDK staying on `v=2` indefinitely should keep reading as ➖ is a scope question the spec does not answer
+| 70 | Get Remote Config Payload | 🟡 | [n20] |
+| 71 | Session Replay Trigger Groups | ➖ | new capability this cycle ([#241](https://github.com/PostHog/sdk-specs/pull/241)). `Applicability: client` — "browser and UI/mobile SDKs that own session replay capture. Server SDKs are out of scope" (`openspec/specs/session-replay-trigger-groups/spec.md:11`). PHP owns no replay subsystem and reads no `sessionRecording` config |
 
 ## Notes
 
@@ -134,6 +150,7 @@ shifted from the previous audit.
 ### n5 — Exception Event Metadata (❌ Fail)
 - **Spec requires:** `openspec/specs/exception-event-metadata/spec.md` — every entry in `$exception_list` carries a `mechanism` with a unique non-negative `exception_id`; nested entries carry `parent_id`, `mechanism.type = "chained"`, and a `mechanism.source` naming the relationship; `mechanism.handled` is serialized only where the boundary actually knows it and is **never** copied or inferred for nested entries; `mechanism.synthetic` is set per-entry when provenance is known and omitted otherwise; `$exception_level` carries one of `fatal`/`error`/`warning`/`log`/`info`/`debug` from the boundary default table; `$exception_source` uses the canonical first-party identifiers, which for this platform are exactly `php.exception_handler`, `php.error_handler`, and `php.shutdown_handler`.
 - **SDK currently:** almost none of the envelope is implemented. `ExceptionPayloadBuilder::buildSingleException()` (`lib/ExceptionPayloadBuilder.php:196-208`) emits a fixed `['type' => 'generic', 'handled' => true]` mechanism for **every** entry, with no `exception_id`, no `parent_id`, and no `synthetic`. `buildExceptionList()` (`lib/ExceptionPayloadBuilder.php:24-44`) walks `getPrevious()` into a flat chain, so each cause inherits that literal `handled: true` and `type: generic` — the spec's "MUST NOT copy, invert, or otherwise derive the value solely from the outermost entry" and "every nested exception reached through another entry SHALL use `chained`" are both violated, and no linkage field ties a cause to its parent. `overridePrimaryMechanism()` (`lib/ExceptionPayloadBuilder.php:99-110`) only ever rewrites index 0. The automatic handlers use non-canonical vocabulary in both places: `mechanism.type` is `auto.exception_handler` / `auto.error_handler` / `auto.shutdown_handler` (`lib/ExceptionCapture.php:369-373, 184, 205, 273`) instead of a canonical category, and `$exception_source` is `php_exception_handler` / `php_error_handler` / `php_shutdown_handler` (underscores; `lib/ExceptionCapture.php:376, 184-186, 270-274, 425`) instead of the dotted canonical values the spec's first-party table mandates. `$exception_level` is never emitted anywhere — `grep -rn 'exception_level' lib/` returns nothing; the error handlers instead attach a PHP-specific `$php_error_severity` integer (`lib/ExceptionCapture.php:428-430`). There is no aggregate-member/entry truncation budget. The manual path (`Client::captureException()`, `lib/Client.php:581-583`) correctly omits `$exception_source` and correctly marks the outermost entry handled, which is the one part of the contract it satisfies.
+- **2026-11-09 re-verification — one requirement newly satisfied, the envelope unchanged.** The "Active trace context on exception events" requirement added this cycle ([#123](https://github.com/PostHog/sdk-specs/pull/123)) **is implemented and correct**: `ExceptionPayloadBuilder::getTraceProperties()` (`lib/ExceptionPayloadBuilder.php:17-41`) reads the ambient OpenTelemetry span only when the API is present (`class_exists(Span::class)`, so OTel stays an optional dependency), validates `$trace_id` as exactly 32 lowercase hex and `$span_id` as exactly 16, rejects the all-zero contexts, keeps leading zeros, does not consult trace flags (so an unsampled span still sets the IDs), and swallows every `\Throwable` so a failed read never drops the event — matching all seven scenarios of the two new requirements. It is wired into both the manual path (`lib/Client.php:752`) and the automatic handlers (`lib/ExceptionCapture.php:433`). **Everything else in this note was re-checked against `9c05927` and is unchanged:** `buildSingleException()` still emits a literal `['type' => 'generic', 'handled' => true]` for every entry with no `exception_id`, `parent_id` or `synthetic` (`lib/ExceptionPayloadBuilder.php:233-244`); `$exception_source` is still `php_exception_handler` / `php_error_handler` / `php_shutdown_handler` and `mechanism.type` still `auto.*` (`lib/ExceptionCapture.php:183-205,272-273,372-376`); `$exception_level` is still never emitted. The row stays ❌ on the envelope.
 - **Backwards compatibility:** Needs deprecation path — `$exception_source` and `mechanism.type` string values are already being emitted and are likely used in saved filters and issue-grouping rules, so renaming them to the canonical vocabulary changes data consumers see. Adding `exception_id`/`parent_id`/`synthetic`/`$exception_level` and omitting nested `handled` is purely additive and can ship immediately; the two renames should ship alongside, with the old values documented as replaced in a release note.
 - **Remediation:** (1) Assign `mechanism.exception_id` sequentially in `buildExceptionList()` and set `parent_id` plus `mechanism.type = "chained"` and `mechanism.source = "cause"` on every `getPrevious()` entry. (2) Stop emitting `handled` from `buildSingleException()`; let only the capture boundary set it on entry 0 via `overridePrimaryMechanism()`. (3) Set `synthetic: true` on entries built by `buildFromLocation()` (a synthesized single-frame stack) and `false` on entries built from a real `Throwable` trace. (4) Rename `$exception_source` values to `php.exception_handler` / `php.error_handler` / `php.shutdown_handler` and `mechanism.type` to the canonical boundary categories. (5) Add `$exception_level` — `error` for the manual and error-handler paths, `fatal` for the shutdown/terminating path — derived from the existing `$severity` where one is known.
 
@@ -141,7 +158,8 @@ shifted from the previous audit.
 - **Spec requires:** Dedup `$feature_flag_called` by `(flag, value, distinct_id, normalized groups)`; clear on shutdown; minimal-event mode gated by `minimalFlagCalledEvents`/`has_experiment===false`, with an allowlist that — per the most recent sdk-specs fix (commit `b59e8b4`, `fix(feature-flag-called-tracker): add session-attribution properties to minimal-event allowlist`) — includes the session-attribution properties (`$referring_domain`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `gad_source`, `mc_cid`, `gclid`, `fbclid`) in addition to flag-identity/debug/session/platform properties, while still excluding `$referrer`.
 - **SDK currently:** `Client::MINIMAL_FLAG_CALLED_EVENT_PROPERTIES` (`lib/Client.php:32-49`) contains exactly 16 entries (`$feature_flag`, `$feature_flag_response`, `$feature_flag_has_experiment`, `$feature_flag_id`, `$feature_flag_version`, `$feature_flag_reason`, `$feature_flag_request_id`, `$feature_flag_evaluated_at`, `$feature_flag_error`, `locally_evaluated`, `$groups`, `$process_person_profile`, `$session_id`, `$lib`, `$lib_version`, `$is_server`) — the flag-identity/debug/session/platform categories, but **zero session-attribution properties**. It is missing all 10 of `$referring_domain`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `gad_source`, `mc_cid`, `gclid`, `fbclid` — the exact same gap class independently found in posthog-python and posthog-node. Everything else matches the spec precisely and is well-tested: dedup key construction combining `distinctId` + response + canonicalized (sorted-by-key, JSON-encoded) groups (`captureFlagCalledIfNeeded()`/`canonicalGroupsRepr()`, `lib/Client.php:1242-1290`); fail-safe-to-full-event gating requiring both the server gate and an explicit `has_experiment === false` (`shouldSendMinimalFlagCalledEvent()`, `lib/Client.php:528-533`); the gate persisting through `normalizeFlagDefinitionData()`/`normalizeFlagDefinitionCacheData()` so it survives external cache-provider round-trips and 304 responses (`lib/Client.php:1543,1580`); and shutdown-time dedupe-cache clearing (`Client::shutdown()` replaces `distinctIdsFeatureFlagsReported` with a fresh `SizeLimitedHash`, `lib/Client.php:358`). Note: PHP has no super-property registration mechanism at all (no `register()`), so there is currently no code path that would attach UTM/click-id values to an event in the first place — but the allowlist itself should still be forward-looking/complete per the spec's own reference-implementation note, matching how the parallel posthog-ios audit reasoned about the same absence.
 - **Backwards compatibility:** Backward-compatible — adding 10 keys to a strip-allowlist array is strictly additive; it can only cause minimized events to retain more properties than before, never fewer.
-- **Remediation:** Add the 10 session-attribution property names from sdk-specs commit `b59e8b4` to `Client::MINIMAL_FLAG_CALLED_EVENT_PROPERTIES` (`lib/Client.php:32-49`).
+- **2026-11-09 addendum — a second, larger gap: no config version 2 attribution.** [#162](https://github.com/PostHog/sdk-specs/pull/162) added two requirements to this spec, "Config version 2 attribution on `$feature_flag_called`" and "Config version 2 dedupe key": an event built from a config version 2 record SHALL carry `$feature_flag_config_version`, `$feature_flag_reason_code` (replacing `$feature_flag_reason`), and the `$feature_flag_rule_id`/`$feature_flag_rule_type` pair with `$feature_flag_variant`, and its tracker key SHALL include the reason code, rule ID, rule type and variant key. posthog-php implements none of it: it requests `/flags/?v=2`, `EvaluatedFlagRecord` has no member for any of these fields (`lib/EvaluatedFlagRecord.php:26-36`), and `grep -rnE 'config_version|reason_code|rule_id|rule_type|variant_key' lib/` returns zero matches. Because every record it reads is config version 1, today's events are not *wrong* — the new requirements simply never trigger — but the SDK cannot produce correct analytics for a config version 2 flag. The session-attribution allowlist gap recorded above is unchanged at `9c05927`: `Client::MINIMAL_FLAG_CALLED_EVENT_PROPERTIES` (`lib/Client.php:32-49`) still holds the same 16 entries and none of the 10 session-attribution names. The config version 2 work is backward-compatible but is gated on reading `/flags?v=4`, so it lands with the Evaluate Flags and Experiment Exposure rows rather than on its own.
+- **Remediation:** Add the 10 session-attribution property names from sdk-specs commit `b59e8b4` to `Client::MINIMAL_FLAG_CALLED_EVENT_PROPERTIES` (`lib/Client.php:32-49`). Separately, and together with the `/flags?v=4` work, carry the record's config version, reason code, rule ID, rule type and variant key through `EvaluatedFlagRecord` into both the event properties and the dedupe key.
 
 
 ### n7 — Flag Definition Loader (🟡 Partial)
@@ -171,18 +189,75 @@ shifted from the previous audit.
 - **Remediation:** Change the initial backoff in `sendFeatureFlagsRequest()` (`lib/Client.php:1889`) from `100` to `300` so the schedule matches the spec's 300ms/600ms/… doubling sequence.
 
 
-### n11 — Is Feature Enabled (❌ Fail)
-- **Spec requires:** Hard `SHALL`, `both` applicability, explicitly documenting PHP's own current signature as the canonical shape with no carve-out: "The SDK SHALL accept a caller-supplied boolean default (`defaultValue`)... and SHALL return it whenever the flag has no value... A flag that has a value — including `false` and variant strings — always wins over the caller-supplied default."
-- **SDK currently:** `Client::isFeatureEnabled()` (`lib/Client.php:615-649`) has **no `defaultValue`/`default_value` parameter at all** — its full signature is `isFeatureEnabled(string $key, ?string $distinctId = null, array $groups = [], array $personProperties = [], array $groupProperties = [], bool $onlyEvaluateLocally = false, bool $sendFeatureFlagEvents = true): null|bool`. The spec's own "Surface variants" table documents this exact signature verbatim for PHP (`openspec/specs/is-feature-enabled/spec.md:71`) with no `defaultValue` param, confirming the gap is real and current, not a stale spec artifact. On a missing/failed flag, the method unconditionally returns `null` (`doGetFeatureFlagResult()` returns `null` when `$result` is `null`, surfaced at `lib/Client.php:644-646`) — there is no way for a caller to make a missing flag resolve to `true`/`false` via this API. The module-level `PostHog::isFeatureEnabled()` facade (`lib/PostHog.php:249-268`) forwards the identical signature and has the identical gap.
-- **Backwards compatibility:** Backward-compatible — adding an optional `?bool $defaultValue = null` parameter (returned only when the flag has no resolvable value) is purely additive and does not change behavior for existing callers who omit it.
-- **Remediation:** Add a `defaultValue` parameter to `Client::isFeatureEnabled()` and `PostHog::isFeatureEnabled()`, returned only when `doGetFeatureFlagResult()` resolves to `null` (flag missing, not loaded, or a failed remote/local evaluation), with any present flag value (including `false`) still taking precedence.
+### n11 — Is Feature Enabled (withdrawn 2026-11-30)
 
+**Resolved; the row is now ✅.** Two things moved at once. posthog-php
+[#324](https://github.com/PostHog/posthog-php/pull/324) added the caller default to the canonical
+snapshot accessor — `FeatureFlagEvaluations::isEnabled(string $key, bool $defaultValue = false)`
+(`lib/FeatureFlagEvaluations.php:84-90`), whose body is `$record?->enabled ?? $defaultValue`, so a
+flag with a value (including `false`) wins and a key the snapshot has no record for returns the
+caller's default. And sdk-specs [#258](https://github.com/PostHog/sdk-specs/pull/258) replaced the
+stale PHP bullet in "Surface variants" with exactly that accessor and named `$defaultValue`'s
+placement in the **Canonical is-feature-enabled behavior** requirement. The deprecated
+`Client::isFeatureEnabled(...)` facade still takes no default; the spec change records that
+deliberately, so it is no longer a gap. The original note is kept below for history.
+
+> **Was (2026-11-09, ❌ Fail):** `Client::isFeatureEnabled()` had no `defaultValue` parameter at all
+> and returned `null` unconditionally for a missing or failed flag, and the spec's own "Surface
+> variants" table documented that signature for PHP verbatim.
 
 ### n12 — Local Feature Flag Evaluator (🟡 Partial, downgraded from ✅)
 - **Spec requires:** `openspec/specs/local-feature-flag-evaluator/spec.md` grew substantially this cycle. Two new requirements land squarely on this SDK: "Experiment holdouts precede release conditions" (spec line 1012) — before evaluating release conditions, the evaluator must check `filters.holdout` and, when the bucketing identity falls inside the holdout, return the holdout outcome rather than the release-condition result — and "Holdout membership uses backend-compatible bucketing" (spec line 1048), which fixes the hash salt and comparison so SDK and backend agree on membership.
 - **SDK currently:** the rest of the contract is in good shape, and several pieces landed since the last audit. `property_matching_version` is now threaded through the definition snapshot into `FeatureFlag::matchProperty()` (`lib/FeatureFlag.php:25`), with `computeExactMatch()` (`lib/FeatureFlag.php:608-628`) implementing both the legacy aggregate-truthiness gate (`$propertyMatchingVersion !== 2 && isTruthyOrFalsyPropertyValue($value)`) and the v2 explicit path, the vacuous empty-array `[]` case, and ANY-membership over independently stringified members — all using a dedicated `unicodeLowercase()` helper rather than ASCII `strtolower`, matching the spec's Rust-`to_lowercase` requirement. The ASCII-lowercase string-search family (`icontains`, `not_icontains`, `starts_with`, `not_starts_with`, `ends_with`, `not_ends_with`, `lib/FeatureFlag.php:53-75`) correctly uses PHP's byte-wise, locale-independent `strtolower`, which is exactly the ASCII-only behavior that requirement mandates. `is_set`/`is_not_set` presence semantics are correct: the `array_key_exists` guard at `lib/FeatureFlag.php:30-32` throws `InconclusiveMatchException` for an absent key before either operator is reached, `is_not_set` then returns `false` for a present key including an explicit null (`lib/FeatureFlag.php:35-37`), and `is_set` returns `true` for any present key regardless of truthiness (`lib/FeatureFlag.php:49-51`). **Holdouts are entirely absent:** `grep -rn "holdout" lib/ test/` returns zero matches across the whole repository, and `computeFlagLocally()` goes straight from the definition to the condition groups with no holdout gate. A flag configured with an experiment holdout will therefore be evaluated locally as if no holdout existed, silently disagreeing with the backend for every identity inside the holdout — a correctness divergence, not merely a missing feature.
 - **Backwards compatibility:** Backward-compatible — holdout support reads `filters.holdout.id` and `filters.holdout.exclusion_percentage`, which already survive definition loading untouched because the loader stores raw definition arrays (see [n7]). Adding the gate changes evaluated values only for flags that actually carry a holdout, where the current value is wrong.
 - **Remediation:** In `computeFlagLocally()`, before iterating condition groups, read `filters.holdout`; when present, hash the bucketing identity with the holdout's salt per the spec's "Holdout membership uses backend-compatible bucketing" requirement and return the holdout outcome when the identity falls inside `exclusion_percentage`. Keep the percentage as a float — the spec explicitly forbids truncating fractional percentages.
+
+**Re-scored 2026-11-30 at `0cb46803` against four `local-feature-flag-evaluator` changes. Still 🟡;
+one of the four is implemented, three are not.**
+
+- **Unsupported property-filter types ([#245](https://github.com/PostHog/sdk-specs/pull/245)) —
+  implemented.** 4.27.2 added `FeatureFlag::assertPropertyFilterTypeSupported()`
+  (`lib/FeatureFlag.php:48-72`), which raises `unsupported_definition` for any filter whose `type` is
+  not `person`, `group`, `cohort` or `flag` (a missing, null or empty `type` keeps its person-filter
+  handling), so a cohort's `person_metadata` leaf is inconclusive instead of being matched against a
+  caller-supplied `created_at` person property. The reason also reaches the snapshot's unresolved
+  reporting (`lib/Client.php:1991,2048-2057`). The change the proposal asked posthog-php for is done.
+- **Known-absent property keys ([#233](https://github.com/PostHog/sdk-specs/pull/233)) and the
+  condition-value rule ([#239](https://github.com/PostHog/sdk-specs/pull/239)) — absent.**
+  `grep -rn 'knownAbsent\|known_absent' lib/` returns zero matches. There is no known-absence input on
+  any public evaluation call, no operator table for a listed key, and no
+  `person_property_keys_known_absent` / `group_property_keys_known_absent` on the `/flags/?v=2`
+  fallback body. Every negated operator on an omitted key therefore stays inconclusive and falls back
+  to the network, which is the pre-#233 behavior the requirement supersedes.
+- **A dependency is evaluated in the caller's context, not its own
+  ([#246](https://github.com/PostHog/sdk-specs/pull/246)) — not implemented.** php's per-condition
+  aggregation handling is the most careful of the three server SDKs audited this run — a condition
+  that sets its own `aggregation_group_type_index` swaps in that group's properties, bucketing value
+  and a per-group dependency cache (`lib/FeatureFlag.php:1338-1380`) — but a **flag dependency** does
+  not get the same treatment: `matchFeatureFlagPropertiesForIdentity()` is re-entered for the
+  referenced flag with the calling condition's `$properties` and `$distinctId`
+  (`lib/FeatureFlag.php:1841-1850`). The requirement is that the referenced flag evaluates "as if it
+  were evaluated directly with the same inputs, using **its own** aggregation, property context,
+  bucketing identifier". php partly compensates with a targeted bail-out: a dependency carrying an
+  active holdout and a different aggregation raises `unsupported_definition`
+  (`lib/FeatureFlag.php:1825-1839`), which keeps the worst case off the local path, but a
+  holdout-free group-aggregated dependency of a person-aggregated flag still reads person properties
+  and hashes the distinct id.
+- **Group filter without `group_type_index`** — php resolves it against the condition's effective
+  properties, which is the right context, so the half of #246 that concerns an index-less `type:
+  "group"` filter is satisfied in substance; the known-absent half of it cannot be, because there is
+  no listing to consult.
+
+**Backwards compatibility (the three open items):** Backward-compatible. A known-absence input is a
+new optional argument and two new request fields; evaluating a dependency in its own context changes
+only answers that disagree with `/flags` today.
+
+**Remediation (the three open items):** Accept an optional known-absence listing on
+`evaluateFlags()`/`getFeatureFlag()`, consult it in `FeatureFlag::matchProperty()` before the
+condition value is parsed, and send it on the remote fallback. In the dependency branch of
+`lib/FeatureFlag.php:1841`, resolve the referenced flag's own aggregation, group properties and
+bucketing key from the call's `$groups`/`$groupProperties` before re-entering, instead of forwarding
+the caller's — which also makes the holdout bail-out at `:1825` unnecessary.
 
 ### n13 — Logs (❌ Fail)
 - **Spec requires:** A `captureLog`/logger API producing OTLP-shaped log records shipped via `POST {host}/i/v1/logs`, with severity mapping, batching/rate-capping, and retry/413 handling.
@@ -215,5 +290,58 @@ shifted from the previous audit.
 ### n17 — Tracing Headers (🟡 Partial)
 - **Spec requires:** `both` applicability. Server-side: request-scoped middleware/context extracting `X-POSTHOG-DISTINCT-ID`/`X-POSTHOG-SESSION-ID` case-insensitively; sanitize (trim/strip control chars/cap length); explicit call-site values win over context; personless-capture fallback (random `distinct_id` + `$process_person_profile=false`) when no identity is resolvable anywhere; feature-flag evaluation must return an empty/no-op result **and make no network call and emit no `$feature_flag_called`** when no identity is resolvable anywhere; per-request isolation; headers never used for authentication. Client-side: an opt-in hostname allow-list that injects the same headers into outgoing application HTTP requests.
 - **SDK currently:** The server-side consumption half is implemented thoroughly and correctly: `RequestContext::contextFromHeaders()` (`lib/RequestContext.php:110-125`) extracts both headers case-insensitively including framework-normalized/`HTTP_`-prefixed variants (`getHeader()`, `:279-293`, confirmed by `test/RequestContextTest.php:337,349` for PHP-native and Symfony/Laravel header-bag shapes) and sanitizes via `sanitizeHeaderValue()` (trim, strip control chars via regex, cap at 1000 chars, `:127-146`); `withContext()`/`applyCaptureContext()` (`lib/Client.php:2072-2169`) correctly prioritize explicit per-call `distinctId`/properties over context (`hasExplicitCaptureDistinctId()`, `:2171-2190`), and correctly fall back to a generated `Uuid::v4()` + `$process_person_profile=false` when neither an explicit nor a context distinct id exists (`:2160-2166`); `doGetFeatureFlagResult()`/`getAllFlags()`/`evaluateFlags()` all call `resolveDistinctId()` and return an empty/no-op result (`null`, `[]`, or an empty `FeatureFlagEvaluations`) with **no** `/flags` request and **no** `$feature_flag_called` emission when no distinct id is resolvable from either source (`lib/Client.php:760-764,973-977,1051-1060`) — this is confirmed correct for every current flag-evaluation entry point, unlike the parallel posthog-python finding where only the newer `evaluateFlags()` API (not the legacy `feature_enabled`/`get_feature_flag`) could exhibit this behavior; PHP's legacy `getFeatureFlag`/`isFeatureEnabled`/`getFeatureFlagResult` all route through the same `doGetFeatureFlagResult()` helper and so all correctly no-op. Request isolation is real: `RequestContext`'s stack is keyed by `(Client instance, Fiber)` (`lib/RequestContext.php:204-208`), and `test/RequestContextTest.php:182,209` assert Fiber-scoped isolation. The gap is the **client-side half**: there is no hostname-allow-list/outgoing-HTTP-interceptor mechanism for PHP to inject `X-POSTHOG-DISTINCT-ID`/`X-POSTHOG-SESSION-ID` into requests PHP itself makes to other backends (`grep -rn "tracing_headers\|tracingHeaders\|X-POSTHOG" lib/` returns zero matches outside test fixtures) — though this is architecturally awkward for a synchronous, request-scoped, server-only SDK that doesn't typically originate the kind of long-lived outgoing "application backend" calls the client-side half of this spec targets (that half is fundamentally about a browser/mobile app calling *its own* backend, a role PHP doesn't play here).
+- **2026-11-09 re-verification — the span-context bridge added this cycle is implemented; the client-side half is still the only gap.** The five requirements [#129](https://github.com/PostHog/sdk-specs/pull/129) added are satisfied by `PostHog\OpenTelemetry\ContextSpanProcessor` plus `PostHog\Internal\SpanContext` (`lib/OpenTelemetry/ContextSpanProcessor.php`, `lib/Internal/SpanContext.php`): the processor enriches at `onStart`, so a child span snapshots the request context's IDs and keeps them after the scope ends; `SpanContext::enrich()` writes only `posthogDistinctId` and `sessionId`, skips a span that is not `ReadWriteSpanInterface` or not recording (so it never creates a recording or changes a sampling decision), skips a key the span already carries (explicit span attributes win), skips empty/missing values, and wraps everything in `try { } catch (\Throwable) { }` so a failed lookup leaves the request untouched; OpenTelemetry stays an optional dependency (`class_exists(Span::class)`, and the processor is only constructed by an application that already has the SDK); request isolation comes from the existing per-`Client`, per-Fiber `RequestContext` stack; and the processor is documented in `README.md:18` as a registration the application makes on its own provider. `enrichCurrent()` is additionally called from the client's own context entry points (`lib/Client.php:2580,2615`) so a span that started *before* header extraction is enriched too. The one requirement this does not reach — "span has no capacity for enrichment … does not evict any existing attribute" — holds because OTel PHP's `setAttribute` drops at the limit rather than evicting, but that is the runtime's behavior rather than an explicit check in PostHog's code.
 - **Backwards compatibility:** Backward-compatible — the server-side implementation needs no changes; adding an optional outgoing-request header injector would be purely additive.
 - **Remediation:** No urgent fix needed for the server-side consumption half, which is essentially complete and, on the feature-flag no-op requirement specifically, more correct than the parallel posthog-python implementation. If PHP-originated outgoing requests to other PostHog-instrumented backends are a real use case, add an opt-in helper that attaches the two headers to a caller-provided HTTP client/request given the current `RequestContext`.
+
+### n18 — Retry Queue (🟡 Partial, downgraded from ✅)
+
+- **Spec requires:** The "Ingestion retry backoff is jittered" requirement added this cycle ([#132](https://github.com/PostHog/sdk-specs/pull/132), `openspec/specs/retry-queue/spec.md:221-255`) — a `SHOULD`: the SDK should apply random jitter to each ingestion retry wait so clients refused together do not return together; jitter scales the computed delay rather than replacing the schedule, stays within a bounded factor around 1, never exceeds the backoff ceiling, and leaves a `Retry-After` as a floor applied after jitter.
+- **SDK currently:** The ingestion retry loop in `HttpClient::sendRequest()` is a plain doubling schedule with no randomness: `$backoff = 100` (`lib/HttpClient.php:104`), `$backoff *= 2` per attempt (`:176`), bounded by `maximumBackoffDurationMs` (default 10,000 ms, `:65`), with the per-attempt wait computed by `HttpRetryPolicy::retryDelayMilliseconds()` as `min($retryAfter ?? $backoff, $maximum)` (`lib/HttpRetryPolicy.php:26-29`). `grep -rniE 'jitter' lib/` returns zero matches, and the only `random_int` call on any retry path is in the unrelated `Emails` client (`lib/Emails.php:553`, which *does* jitter, drawing a factor from `[0.8, 1.2]`). Every posthog-php process that is refused during an outage therefore retries at the same 100/200/400/… ms offsets and returns as one burst. The rest of this contract is unchanged and still correct: `Retry-After` is honored and clamped to the ceiling (`lib/HttpRetryPolicy.php:35-57`), which the spec explicitly permits, retryable classification (`isRetryableStatus`/`isRetryableBatchStatus`, `:8-21`) matches, and no event is dropped on a retryable failure. This row was ✅ at the 2026-09-28 audit; it is downgraded on the new requirement, not on a code regression.
+- **Backwards compatibility:** Backward-compatible — multiplying an already-computed internal delay by a random factor changes no signature and no observable contract, only retry timing.
+- **Remediation:** In `HttpRetryPolicy::retryDelayMilliseconds()`, scale the computed `$backoff` by a factor drawn uniformly from `[0.8, 1.2]` (the window `Emails.php:553` already uses, so the two retry paths agree), clamp the result to `$maximumMilliseconds`, and apply the `Retry-After` value as a floor *after* jitter rather than as a replacement. Fall back to the unjittered delay if `random_int()` throws, as the spec's last scenario requires.
+
+### n19 — Emails (✅ Pass)
+
+- **Spec requires:** `openspec/specs/emails/spec.md`, a capability new to the matrix this cycle ([#159](https://github.com/PostHog/sdk-specs/pull/159), request body flattened by [#163](https://github.com/PostHog/sdk-specs/pull/163)). Applicability is **"Server SDKs only"**, unconditionally — unlike the three AI capabilities, an unimplemented Emails row on a server SDK is a ❌, which is how posthog-java scored. posthog-php implements it.
+- **SDK currently:** `PostHog\Emails` (`lib/Emails.php`, 773 lines) satisfies every requirement spot-checked against `9c05927`. **Send request** (`#163`'s flattened shape): `templateContent()` posts `{"template_id": <lowercased UUID>, "message_data": {…}}` to `/api/projects/@current/messaging/send/email/` (`lib/Emails.php:36,295-313`), with `distinct_id` merged in only when the caller passed one — the pre-`#163` nested `template.id`/`identifiers.distinct_id` shape is gone. An empty template data map is sent as `{}` rather than `[]` (`:311`), which PHP's array/object ambiguity makes a real trap. **App host:** `us.i.posthog.com`, `us.posthog.com` and `app.posthog.com` map to `https://us.posthog.com`, `eu.i.posthog.com` and `eu.posthog.com` to `https://eu.posthog.com` (`:38-45`), resolved once in the constructor (`:115`), and a non-Cloud host with no caller-set `app_host` is refused so an ingestion proxy never receives the secret key (`:23`). **Idempotency:** `prepareSend()` returns `$idempotencyKey ?? Uuid::v4()` (`:287`) and the attempt loop sends that one value on every attempt (`:191`), so retries reuse the generated key. **Defaults** match the spec table exactly: 15,000 ms request timeout and 2 retries (`:33-34`). **Retry timing:** about `2^n` seconds with jitter, capped at 30 s, `Retry-After` honored when longer and failed at once when over the cap (`:26-28,47-49,553`). **Lifecycle:** a disabled client reports `client_disabled` and a shut-down client `client_closed` without sending (`:424,429`). Argument checks run before any request and report `invalid_*` codes (`:264-266,297`), which the "Argument error channel" requirement permits for a raising SDK.
+- **Backwards compatibility:** Not applicable — no deviation found.
+- **Remediation:** None. Worth noting for the spec rather than the SDK: `lib/Emails.php` also ships the **code-content form** (`template_key` with `subject`/`html`/`text`, `:299-340`) and `capture_engagement`, both of which the spec currently lists under "Not covered … which the send API does not accept yet". That is extra surface rather than a deviation, and [#191](https://github.com/PostHog/sdk-specs/pull/191) is the open proposal to specify it.
+
+
+### n20 — Get Remote Config Payload (🟡 Partial, new row)
+
+- **Spec requires:** `openspec/specs/get-remote-config-payload/spec.md`, **server SDKs only**, and it
+  names `getRemoteConfigPayload(flagKey)` as PHP's surface. One `GET
+  {host}/api/projects/@current/feature_flags/{flag key}/remote_config?token={project token}` with
+  `Authorization: Bearer {secret key}`, no distinct id, no caching and no events. The flag key SHALL
+  stay one path segment (encode it, or refuse it). A **disabled client, or one whose project token is
+  empty or whitespace-only, SHALL send no request**, checked *before* the secret key. A secret key
+  that is **absent, empty or whitespace-only** counts as missing and SHALL send no request. A body
+  that decodes to a JSON string SHALL be parsed once more as JSON, and returned as-is when that fails.
+  An empty 2xx body SHOULD give no result and report no failure. A failed request SHALL give no result
+  and SHALL NOT raise.
+- **SDK currently:** `Client::getRemoteConfigPayload(string $key)` (`lib/Client.php:1250-1315`,
+  shipped in 4.26.0) is **the strongest implementation of this capability scored so far** and satisfies
+  almost all of it. It checks `$this->enabled` first and the secret key second, in the order the spec
+  requires (`:1252-1260`); it refuses `''`, `'.'` and `'..'` outright (`:1262`); it percent-encodes the
+  key with `rawurlencode()` (`:1268`), which is exactly the recommended encoding — `/`, `?`, `#`, `%`
+  and space become `%2F`, `%3F`, `%23`, `%25`, `%20`, UTF-8 bytes are escaped, and `-._~` are left
+  alone; it sends the token in the query and the secret key only in `Authorization: Bearer` (`:1269-1274`);
+  it disables retries (`shouldRetry => false`, `:1276`) so one call is one request; it takes no distinct
+  id, caches nothing and captures nothing. A curl error or a non-2xx status logs and returns `null`
+  without raising (`:1283-1291`); an empty 2xx body returns `null` with no failure reported
+  (`:1294-1297`); and the **double JSON decode is implemented correctly** — a decoded string is parsed
+  again, and a string that is not JSON is returned unchanged (`:1306-1313`). **Two gaps, both on blank
+  credentials.** (1) A **blank project token** is not checked: the client's `$enabled` is set once in
+  the constructor from `$this->apiKey !== ''` (`lib/Client.php:276`), so a token of `'  '` leaves the
+  client enabled and the method sends a request with `token=++`. (2) A **blank or whitespace-only
+  secret key** is not treated as missing: the guard is `$this->secretKey === null` (`:1257`), so `''`
+  or `'   '` passes it and the SDK sends `Authorization: Bearer ` — a request the spec says must not
+  happen, and one that reaches PostHog as an anonymous 401 instead of a local warning.
+- **Backwards compatibility:** Backward-compatible — both fixes turn a request that cannot succeed
+  into the warning-and-`null` path the method already has for a missing key. No caller can be relying
+  on either.
+- **Remediation:** Widen the two guards: treat `trim($this->apiKey) === ''` as a disabled client
+  (checked before the secret key, so a disabled client still does not report a missing secret key),
+  and `$this->secretKey === null || trim($this->secretKey) === ''` as a missing secret key.

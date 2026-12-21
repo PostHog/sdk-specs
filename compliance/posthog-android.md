@@ -1,9 +1,66 @@
 # posthog-android — SDK Compliance
 
 **Repo:** [PostHog/posthog-android](https://github.com/PostHog/posthog-android)
-**Audited commit:** release tag `android-v4.0.3` at commit `1577cfa53665670cd7c09a30abf11dc1d10798ad` ([tag](https://github.com/PostHog/posthog-android/releases/tag/android-v4.0.3)) — audited on 2026-11-24. All 70 rows are scored at this tag — see [4.0.3 re-audit](#403-re-audit-2026-11-24). Earlier runs: 2026-10-19 at `c5e788bd`, and 31 rows on 2026-11-10 at the unreleased 4.0 branch head `aaa23d39` ([PostHog/posthog-android#871](https://github.com/PostHog/posthog-android/pull/871))
-**Audited against sdk-specs commit:** `44fe27a`
-**Summary:** 42 ✅ · 16 🟡 · 1 ❌ · 11 ➖ · 0 ❓ (70 rows; previous 42/16/1/10/0 on 69 rows at `c5e788bd` + `aaa23d39`; 2026-10-19 at `c5e788bd` scored 37/16/5/6/0; previous full audit 2026-08-10 at `8659a7b4` scored 31/16/9/3/0 on 59 rows)
+**Audited commit:** release tag `android-v4.3.4` at commit `c76d7c524b6bcce8f383bfb7c7d150f8b0a6a287` ([tag](https://github.com/PostHog/posthog-android/releases/tag/android-v4.3.4)) — re-audited on 2026-12-14 as a targeted delta from `1577cfa5` (tag `android-v4.0.3`, 2026-11-24; see [4.3.4 re-audit](#434-re-audit-2026-12-14)). Earlier runs: 2026-10-19 at `c5e788bd`, and 31 rows on 2026-11-10 at the unreleased 4.0 branch head `aaa23d39` ([PostHog/posthog-android#871](https://github.com/PostHog/posthog-android/pull/871))
+**Audited against sdk-specs commit:** `4ea3d51`
+**Summary:** 43 ✅ · 16 🟡 · 1 ❌ · 12 ➖ · 0 ❓ (72 rows, counted from the matrix table below; 42/16/1/11/0 on 70 rows at `1577cfa5` — see the roll-up correction note in [README.md](README.md); 42/16/1/10/0 on 69 rows at `c5e788bd` + `aaa23d39`; 2026-10-19 at `c5e788bd` scored 37/16/5/6/0; previous full audit 2026-08-10 at `8659a7b4` scored 31/16/9/3/0 on 59 rows)
+
+## 4.3.4 re-audit (2026-12-14)
+
+**Why this run:** rotation priority 1. Four spec changes merged since the previous weekly run bind a
+mobile client SDK — [#286](https://github.com/PostHog/sdk-specs/pull/286) and
+[#312](https://github.com/PostHog/sdk-specs/pull/312) (`session-replay-ingestion-controls`,
+`session-replay-trigger-groups`), [#296](https://github.com/PostHog/sdk-specs/pull/296) (`surveys`)
+— and android was two rotation weeks old and owed the two rows that take the file to the full 72.
+
+**Scope — a targeted re-audit, not a 72-row re-derivation.** The repo advanced 63 commits from
+`1577cfa5` (4.0.3) to `c76d7c52` (4.3.4). This run scored:
+
+- the **two rows new to the matrix**: Flag Rules V2 Local Evaluation (➖) and Session Replay Trigger
+  Groups ([n41](#n41)), the latter newly implemented by
+  [PostHog/posthog-android#1001](https://github.com/PostHog/posthog-android/pull/1001);
+- every row the spec delta lands on: Session Replay Ingestion Controls ([n18](#n18)), Surveys
+  ([n22](#n22));
+- the rows whose code moved in that range and that carried an open finding: Session Replay Privacy
+  ([n19](#n19), closed by [#1008](https://github.com/PostHog/posthog-android/pull/1008)).
+
+Rows outside that set carry forward from 4.0.3 and say so. The commits in the range that touch
+`posthog-server/` ([#996](https://github.com/PostHog/posthog-android/pull/996),
+[#997](https://github.com/PostHog/posthog-android/pull/997),
+[#993](https://github.com/PostHog/posthog-android/pull/993),
+[#1014](https://github.com/PostHog/posthog-android/pull/1014),
+[#1019](https://github.com/PostHog/posthog-android/pull/1019),
+[#1026](https://github.com/PostHog/posthog-android/pull/1026)) belong to
+[posthog-java.md](posthog-java.md), which shares this monorepo, and were not scored here.
+
+| Contract | 4.0.3 | 4.3.4 | Why |
+|---|---|---|---|
+| Flag Rules V2 Local Evaluation | — | ➖ | **new row**: applicability is `server`; android has no local rule engine |
+| Session Replay Trigger Groups | — | 🟡 | **new row**: V2 groups ship in full; the flag leg reports `$feature_flag_called`, which #312 forbids ([n41](#n41)) |
+| Session Replay Privacy | 🟡 | ✅ | [#1008](https://github.com/PostHog/posthog-android/pull/1008) lands remote mobile masking, the only open gap ([n19](#n19)) |
+| Session Replay Ingestion Controls | 🟡 | 🟡 | The pre-`beforeSend` event name is fixed; the V1 linked-flag report is now the open finding ([n18](#n18)) |
+| Surveys | 🟡 | 🟡 | The optional-question Skip of #296 conforms; eligibility reads still send `$feature_flag_called` outside the `survey-targeting-` prefix ([n22](#n22)) |
+
+android moves from 42/16/1/11 on 70 rows to **43/16/1/12** on 72 rows (60%→60%).
+
+**Roll-up correction.** [README.md](README.md) carried android as 43 ✅ · 15 🟡 from 2026-11-24,
+one row ahead of this file's own table, which has read 42 ✅ · 16 🟡 since that audit. The table is
+the authority and the roll-up is corrected to match it; no cell changed to make that happen.
+
+**Both findings this run are the same reversal.** [#312](https://github.com/PostHog/sdk-specs/pull/312)
+(merged 2026-12-12) reverses the archived change `report-replay-linked-flag-as-called`: a replay or
+survey flag read SHALL now send no `$feature_flag_called`. 4.3.4 shipped the behavior the spec asked
+for until two days before this run — [#1013](https://github.com/PostHog/posthog-android/pull/1013)
+(linked flag) and [#1028](https://github.com/PostHog/posthog-android/pull/1028) (flag legs) — so
+three rows deviate on code the SDK was right to write.
+[PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061) is open and
+removes all three reports.
+
+**Checked and conforming, so not a finding.** `$snapshot` cannot satisfy a trigger group's event leg:
+`enqueueEvent` routes a `$snapshot` to the replay queue and returns
+(`posthog/src/main/java/com/posthog/PostHog.kt:1544-1547`) before the
+`sessionReplayHandler?.onEvent` call at `:1579`, so the evaluator never sees one. The evaluator
+itself has no name guard, so the rule holds through the caller only.
 
 **Why the 2026-10-19 run:** rotation priority 3 — the pointer was ten weeks old, and android carries the
 mobile reference for Session Replay Debug Properties. It was also the cheapest third slot available:
@@ -227,53 +284,55 @@ complete implementation of that contract outside the browser.
 | 21 | Feature Flag Cache | ✅ | [n33] |
 | 22 | Feature Flag Called Tracker | 🟡 | [n8] |
 | 23 | Flag Definition Loader | ➖ |  |
-| 24 | Flush | ✅ |  |
-| 25 | Get Anonymous ID | ✅ |  |
-| 26 | Get Distinct ID | ✅ |  |
-| 27 | Get Feature Flag | ✅ | [n39] |
-| 28 | Get Feature Flag Payload | ✅ | [n38] |
-| 29 | Get Feature Flag Result | ✅ | [n36] |
-| 30 | Get Feature Flags | 🟡 | [n9] |
-| 31 | Get Feature Flags And Payloads | 🟡 | [n10] |
-| 32 | Get Remote Config Payload | ➖ | **new row**: server SDKs only (#220, "A client SDK SHALL NOT expose it"); `PostHogApi.flagRemoteConfigPayload` is `@PostHogInternal` and only posthog-server calls it |
-| 33 | Get Session ID | ✅ |  |
-| 34 | Group | 🟡 | [n11] |
-| 35 | Group Identify | 🟡 | [n12] |
-| 36 | HTTP Client | ✅ | [n26] |
-| 37 | Identify | ✅ | [n28] |
-| 38 | Is Feature Enabled | ✅ | [n37] |
-| 39 | Is Opt Out | ✅ |  |
-| 40 | Is Session Replay Active | ✅ |  |
-| 41 | Local Feature Flag Evaluator | ➖ |  |
-| 42 | Logs | ✅ | [n35] |
-| 43 | MCP Analytics | ➖ |  |
-| 44 | Offline Evaluations | ➖ | **new row**: server SDKs only; no android surface |
-| 45 | On Feature Flags | ✅ | [n13] |
-| 46 | Opt In | 🟡 | [n14] |
-| 47 | Persistent Storage | 🟡 | [n15] |
-| 48 | Register | ✅ | [n16] |
-| 49 | Reload Feature Flags | ✅ | [n34] |
-| 50 | Remote Config | ✅ | [n32] |
-| 51 | Reset | ✅ |  |
-| 52 | Reset Group Properties For Flags | ✅ |  |
-| 53 | Reset Person Properties For Flags | ✅ |  |
-| 54 | Retry Queue | ✅ | [n27] |
-| 55 | Screen | ✅ |  |
-| 56 | Session Manager | ✅ |  |
-| 57 | Session Replay Debug Properties | 🟡 | [n17]; #992 cleared the main off-state gap; remote-off persistence, the wrapper bridge and #238 queue-depth precedence remain |
-| 58 | Session Replay Ingestion Controls | 🟡 | [n18] |
-| 59 | Session Replay Privacy | 🟡 | [n19]; remote mobile masking open ([#1008](https://github.com/PostHog/posthog-android/pull/1008)) |
-| 60 | Set Group Properties For Flags | ✅ |  |
-| 61 | Set Person Properties | ✅ |  |
-| 62 | Set Person Properties For Flags | ✅ |  |
-| 63 | Setup | ✅ | [n29] |
-| 64 | Shutdown | ✅ | [n30] |
-| 65 | Start Session Recording | ✅ | [n20] |
-| 66 | Stop Session Recording | 🟡 | [n21] |
-| 67 | Surveys | 🟡 | [n22] |
-| 68 | Traces | ❌ | [n23] |
-| 69 | Tracing Headers | ✅ |  |
-| 70 | Unregister | ✅ |  |
+| 24 | Flag Rules V2 Local Evaluation | ➖ | **new row**: applicability is `server` — "server SDKs that poll flag definitions and evaluate locally"; android has no local rule engine and never requests `/flags/definitions` |
+| 25 | Flush | ✅ |  |
+| 26 | Get Anonymous ID | ✅ |  |
+| 27 | Get Distinct ID | ✅ |  |
+| 28 | Get Feature Flag | ✅ | [n39] |
+| 29 | Get Feature Flag Payload | ✅ | [n38] |
+| 30 | Get Feature Flag Result | ✅ | [n36] |
+| 31 | Get Feature Flags | 🟡 | [n9] |
+| 32 | Get Feature Flags And Payloads | 🟡 | [n10] |
+| 33 | Get Remote Config Payload | ➖ | **new row**: server SDKs only (#220, "A client SDK SHALL NOT expose it"); `PostHogApi.flagRemoteConfigPayload` is `@PostHogInternal` and only posthog-server calls it |
+| 34 | Get Session ID | ✅ |  |
+| 35 | Group | 🟡 | [n11] |
+| 36 | Group Identify | 🟡 | [n12] |
+| 37 | HTTP Client | ✅ | [n26] |
+| 38 | Identify | ✅ | [n28] |
+| 39 | Is Feature Enabled | ✅ | [n37] |
+| 40 | Is Opt Out | ✅ |  |
+| 41 | Is Session Replay Active | ✅ |  |
+| 42 | Local Feature Flag Evaluator | ➖ |  |
+| 43 | Logs | ✅ | [n35] |
+| 44 | MCP Analytics | ➖ |  |
+| 45 | Offline Evaluations | ➖ | **new row**: server SDKs only; no android surface |
+| 46 | On Feature Flags | ✅ | [n13] |
+| 47 | Opt In | 🟡 | [n14] |
+| 48 | Persistent Storage | 🟡 | [n15] |
+| 49 | Register | ✅ | [n16] |
+| 50 | Reload Feature Flags | ✅ | [n34] |
+| 51 | Remote Config | ✅ | [n32] |
+| 52 | Reset | ✅ |  |
+| 53 | Reset Group Properties For Flags | ✅ |  |
+| 54 | Reset Person Properties For Flags | ✅ |  |
+| 55 | Retry Queue | ✅ | [n27] |
+| 56 | Screen | ✅ |  |
+| 57 | Session Manager | ✅ |  |
+| 58 | Session Replay Debug Properties | 🟡 | [n17]; #992 cleared the main off-state gap; remote-off persistence, the wrapper bridge and #238 queue-depth precedence remain |
+| 59 | Session Replay Ingestion Controls | 🟡 | [n18] |
+| 60 | Session Replay Privacy | ✅ | was 🟡; [#1008](https://github.com/PostHog/posthog-android/pull/1008) lands the remote mobile masking keys, the last open gap — [n19] |
+| 61 | Session Replay Trigger Groups | 🟡 | [n41] |
+| 62 | Set Group Properties For Flags | ✅ |  |
+| 63 | Set Person Properties | ✅ |  |
+| 64 | Set Person Properties For Flags | ✅ |  |
+| 65 | Setup | ✅ | [n29] |
+| 66 | Shutdown | ✅ | [n30] |
+| 67 | Start Session Recording | ✅ | [n20] |
+| 68 | Stop Session Recording | 🟡 | [n21] |
+| 69 | Surveys | 🟡 | [n22] |
+| 70 | Traces | ❌ | [n23] |
+| 71 | Tracing Headers | ✅ |  |
+| 72 | Unregister | ✅ |  |
 
 ## Notes
 
@@ -799,14 +858,35 @@ re-read at 4.0.3 and still conforms, but their line numbers were not re-pointed.
   load is committed), so it does not conform. [PostHog/posthog-android](https://github.com/PostHog/posthog-android) branch `fix/stop-internal-flag-called` at `ac6825f63` removes the V1
   report and the flag-leg report ([PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061)). With no native report, the React Native skip of
   [#1028](https://github.com/PostHog/posthog-android/pull/1028) (draft) is no longer needed.
-- **Backwards compatibility:** Backward-compatible — one-line swap to `postHogEvent.event` at both
-  call sites, no API/wire change.
-- **Remediation:** Pass `postHogEvent.event` instead of the pre-hook `event` variable at
-  `PostHog.kt:1519` and `:1525`.
+- **4.3.4 (`c76d7c52`), scored this run: the before-send gap is fixed, and a new one replaces it.**
+  - **Fixed.** `enqueueEvent` now passes `postHogEvent.event` and `postHogEvent.properties` to
+    `sessionReplayHandler?.onEvent` (`posthog/src/main/java/com/posthog/PostHog.kt:1579`), with the
+    comment recording the reason ("after the beforeSend hooks changed it, and not at all if a hook
+    dropped it"). The rename case now conforms. The sibling surveys call at `:1571` still passes the
+    pre-hook `event` and `mergedProperties`; that belongs to [n22](#n22)'s capability, not this row.
+  - **Open: the V1 linked-flag report.** [#312](https://github.com/PostHog/sdk-specs/pull/312)
+    (merged 2026-12-12) makes evaluating the linked flag send nothing, "for any flag key and
+    whatever the SDK's switch for flag-called events says"
+    (`session-replay-ingestion-controls/spec.md:129`). 4.3.4 does the opposite:
+    `processSessionRecordingConfig` returns a `RecordingDecision` carrying
+    `linkedFlagExposures + flagLegExposures`
+    (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:306-314`) and
+    `reportLinkedFlagExposures` hands each one to
+    `featureFlagCalledProvider.onFeatureFlagCalled` (`:321`), on the `/config` path (`:1184`,
+    `:1244`) and the `/flags` re-arm path (`:1371`). This is
+    [#1013](https://github.com/PostHog/posthog-android/pull/1013) (4.2.3), which the spec asked for
+    at the time and now forbids.
+- **Backwards compatibility:** Backward-compatible — removing an SDK-internal event send needs no
+  API or wire change, and the spec states that a flag only replay reads then shows no usage, which
+  it accepts.
+- **Remediation:** Land [PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061),
+  which drops the linked-flag and flag-leg reports. The event must not be replaced by a marker
+  property or another event, and the dedupe of `feature-flag-called-tracker` must stay unmarked, so
+  the application's own later read still sends its event.
 
 <a id="n19"></a>
 
-### n19 — Session Replay Privacy (🟡 Partial; was ✅)
+### n19 — Session Replay Privacy (✅ Pass; was 🟡, was ✅)
 - **Spec requires:** `client`. Mask explicitly masked elements and every match in a subtree, exclude
   no-capture elements and their descendants, redact passwords by default, and redact before queueing
   (`session-replay-privacy/spec.md:111-161`). Explicit unmask beats mask markers and category masks (`:54`,
@@ -834,9 +914,24 @@ re-read at 4.0.3 and still conforms, but their line numbers were not re-pointed.
   local config only. Fix in progress:
   [#1008](https://github.com/PostHog/posthog-android/pull/1008) (unmerged), which also stamps each frame with a masking generation and drops a stale frame in
   `PostHogReplayQueue`.
-- **Backwards compatibility:** Backward-compatible. No project has the mobile keys until a project
-  owner turns a toggle on, and the server can only add masking.
-- **Remediation:** Land [#1008](https://github.com/PostHog/posthog-android/pull/1008).
+- **4.3.4 (`c76d7c52`), scored this run: the gap is closed, and the row returns to ✅.**
+  [#1008](https://github.com/PostHog/posthog-android/pull/1008) merged.
+  `parseMobileMasking` reads `sessionRecording.masking.mobile`'s `maskAllText` and `maskAllImages`
+  (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:686-690`) on both the `/config`
+  path (`:748`) and the cached-config path (`:1367`), and exposes them at `:1688-1697`. The replay
+  integration combines each with the local setting so the stricter side wins —
+  `maskAllTextInputsInEffect` and `maskAllImagesInEffect` are a plain `||` of local config and the
+  remote flag
+  (`posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1869-1885`),
+  and a project setting that turns masking on while the app has it off is logged once
+  (`remoteMaskTurnedOn`, `:1887-1898`). Frames carry a masking generation that is bumped when the
+  effective flags change (`:325`, `:4271`) and captured per frame (`:659`, `:1607`), and a buffered
+  frame from an older generation is dropped rather than sent (`:4288`), which is the "drops frames
+  not yet handed to the upload queue" rule.
+- **Backwards compatibility:** n/a — no gap remains. (Historical: the fix was backward-compatible.
+  No project has the mobile keys until a project owner turns a toggle on, and the server can only
+  add masking.)
+- **Remediation:** none.
 
 <a id="n20"></a>
 
@@ -917,7 +1012,27 @@ re-read at 4.0.3 and still conforms, but their line numbers were not re-pointed.
     Since 2026-12-11 the requirement is **Survey eligibility flag reads emit no usage event**
     (change `stop-internal-flag-called`): every key SHALL be silent, so the configured default for other keys (`:325`)
     no longer conforms. [PostHog/posthog-android](https://github.com/PostHog/posthog-android) branch `fix/stop-internal-flag-called` at `ac6825f63` passes `false` for every key
-    ([PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061)). Not re-scored here.
+    ([PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061)).
+  - **4.3.4 (`c76d7c52`), scored this run: fail, "Survey eligibility flag reads emit no usage event"**
+    (`surveys/spec.md:595`). `matchesFeatureFlags` is unchanged: it still passes
+    `sendFeatureFlagEvent = false` only for a key that starts with `survey-targeting-`
+    (`posthog-android/src/main/java/com/posthog/android/surveys/PostHogSurveysIntegration.kt:325`),
+    and the configured client default decides for every other key — a linked flag, an
+    unprefixed targeting flag, a `feature_flag_keys` entry, or a key that merely contains the
+    prefix. The spec names this SDK and this method as the implementation that needs the change.
+    The linked-variant read at `:336` is silent and conforms. #1061 is still open.
+  - **4.3.4, scored this run: pass, "Skipped optional survey questions record no answer"**
+    ([#296](https://github.com/PostHog/sdk-specs/pull/296), `surveys/spec.md:923`).
+    [PostHog/posthog-android#1030](https://github.com/PostHog/posthog-android/pull/1030) adds the
+    Skip action to every optional question type, and each one submits a null response rather than a
+    placeholder (`posthog-android-surveys-compose/src/main/java/com/posthog/android/surveys/compose/internal/ui/SurveySheet.kt:266`
+    rating, `:292` text, `:341` single choice, `:379` multiple choice). The answer predicate matches
+    the spec's definition — blank text and an empty list are not answers, and a rating of `0` is
+    (`PostHogSurveysIntegration.kt:1065-1071`) — and both the `$survey_partially_completed` value
+    (`:1011`) and the intermediate partial-response send (`:959`) read it, so a survey that is only
+    skipped reports `false` and sends no intermediate `survey sent`. The `skipButtonText` appearance
+    field is carried through translations
+    (`posthog/src/main/java/com/posthog/internal/surveys/SurveyTranslationApplier.kt:91`).
   - **Pass, #226** (**The local surveys option defaults to enabled**, `:537`).
     `PostHogConfig.surveys` defaults to `true` (`posthog/src/main/java/com/posthog/PostHogConfig.kt:213`).
     With only the default delegate installed, `canRenderSurveys()` (`:207`) skips matching and event
@@ -1407,3 +1522,68 @@ re-read at 4.0.3 and still conforms, but their line numbers were not re-pointed.
   `ignoredExceptionTypes` also applies to `$exception` events handed to `capture` (`PostHog.kt:1388-1397`).
 - **Backwards compatibility:** No change needed.
 - **Remediation:** None.
+
+<a id="n41"></a>
+
+### n41 — Session Replay Trigger Groups (🟡 Partial, new row, scored at 4.3.4)
+- **Spec requires:** `openspec/specs/session-replay-trigger-groups/spec.md`, applicability "all
+  replay-capable SDKs". A V2 `sessionRecording` config selects trigger groups over the V1 fields; a
+  group's event, URL/screen and flag legs combine by its `matchType`; group-level property filters,
+  per-group sampling and coercion, union across groups, the effective minimum duration, the
+  remembered screen on mobile, the posthog-js form of the trigger-group debug properties, and the
+  mobile-only rule that a `$snapshot` event satisfies no leg. Evaluating a flag leg SHALL send no
+  `$feature_flag_called` ("Flag leg", tightened by
+  [#312](https://github.com/PostHog/sdk-specs/pull/312) on 2026-12-12).
+- **SDK currently:** [PostHog/posthog-android#1001](https://github.com/PostHog/posthog-android/pull/1001)
+  implements the capability, and most of it conforms.
+  - **Selection and shape.** `parseTriggerGroupsConfig` takes groups only when `version` is 2 and the
+    list is non-empty, keeps a V2 config whose groups are all unusable as V2 with no group so
+    nothing records, and drops a group without an id
+    (`posthog/src/main/java/com/posthog/internal/replay/PostHogTriggerGroups.kt:52-86`). The V1
+    `linkedFlag` is removed from the decision config while groups are selected
+    (`linkedFlagFreeConfig`, `PostHogRemoteConfig.kt:670-673`), which is "Ignore the V1 gating
+    fields under trigger groups". A leg counts as configured even when none of its entries parse, so
+    an unparseable condition never matches instead of letting the group record everything
+    (`PostHogTriggerGroups.kt:24-31`, `:131-137`).
+  - **Sample-rate coercion.** A string rate is coerced like a JS number, a blank string is `0`, an
+    unparseable one samples in like a missing rate, and a JSON `null` is `0`
+    (`:95-105`); the cached copy rewrites a null rate to `0` so a restart cannot turn "samples out"
+    into "samples in" (`normalizeTriggerGroupNullSampleRates`, `:108-123`).
+  - **Union, minimum and sampling.** `evaluate` records a group only when it is activated *and*
+    sampled, takes the union across groups, and keeps the **lowest** `minDurationMs` among activated
+    groups (`PostHogTriggerGroupsEvaluator.kt:208-245`). Sampling decisions are keyed on
+    `(sessionId, groupId, sampleRate)` in memory, so a restart re-derives the same decision (`:25-27`).
+  - **Remembered screen (mobile).** The `urls` patterns are matched against a `$screen` event's
+    `$screen_name` (`:154-156`, `:186-203`); every `$screen` is remembered even while replay is off
+    (`rememberScreen`, `:104-113`, called before the gates at
+    `posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:3644`); a
+    new session is checked once (`checkScreenOnNewSessionLocked`, `:173-184`); an event that itself
+    opens a session checks only its own screen (`skipScreenCheck`, `:149-156`); and a load of groups
+    re-arms the check (`onGroupsLoaded`, `:66-70`). Evaluation is skipped entirely while the app has
+    stopped replay (`isTriggerGroupsEvaluationPermitted`, `PostHogReplayIntegration.kt:3694`).
+  - **Debug properties.** `sessionRecordingTriggerGroupsDebugProperties` writes
+    `$sdk_debug_replay_remote_trigger_matching_config` as `v2_trigger_groups`,
+    `$sdk_debug_replay_trigger_groups_count`, and one
+    `{ id, name, matched: true, sampled }` entry per activated group
+    (`PostHogRemoteConfig.kt:1782-1802`); the pending list carries the posthog-js
+    `trigger group "<name>": <condition>` form
+    (`PostHogTriggerGroupsEvaluator.kt:237`) and is omitted once any group records (`:1783-1788`),
+    which is the mobile reading the spec asks for.
+  - **`$snapshot` is not a trigger.** Satisfied through the caller: `enqueueEvent` routes a
+    `$snapshot` to the replay queue and returns (`posthog/src/main/java/com/posthog/PostHog.kt:1544-1547`)
+    before the `sessionReplayHandler?.onEvent` call at `:1579`. The evaluator itself has no name
+    guard, so the rule holds only as long as that routing does.
+  - **Gap: a flag leg sends `$feature_flag_called`.** "The SDK SHALL NOT send `$feature_flag_called`
+    when it evaluates a group's flag leg, for any flag and whatever the SDK's switch for flag-called
+    events says" (`session-replay-trigger-groups/spec.md:680`). 4.3.4 collects
+    `flagLegExposures` alongside the V1 linked-flag exposures and reports each through
+    `featureFlagCalledProvider.onFeatureFlagCalled` (`PostHogRemoteConfig.kt:306-321`), which is
+    [PostHog/posthog-android#1028](https://github.com/PostHog/posthog-android/pull/1028) — written
+    for the requirement as it stood before [#312](https://github.com/PostHog/sdk-specs/pull/312)
+    reversed it two days before this audit. Same cause as [n18](#n18).
+- **Backwards compatibility:** Backward-compatible — removing an SDK-internal event send is not an
+  API or wire change, and the spec accepts that a flag only replay reads then shows no usage.
+- **Remediation:** Land [PostHog/posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061),
+  which removes the flag-leg report along with the V1 linked-flag report. Leave no marker property
+  or substitute event, and do not mark the `feature-flag-called-tracker` dedupe, so the
+  application's own read of the same flag still sends its event.

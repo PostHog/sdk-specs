@@ -1,24 +1,10 @@
-## Narrative alignment
-
-When syncing this delta, update two **Surface variants** entries:
-
-- **flutter:** `reloadFeatureFlags(): Future<PostHogFeatureFlagsLoaded>` (6.0+); before 6.0 it
-  returned `Future<void>`.
-- **Android:** `reloadFeatureFlags(onFeatureFlags: PostHogFeatureFlagsCallback? = null): void`
-  (4.0+); before 4.0 the callback was `PostHogOnFeatureFlags`, which took no arguments.
-
-In **Error handling**, replace the iOS-only bullet with: iOS (4.0+), Android (4.0+) and Flutter
-(6.0+) pass the last known flags with `errorsLoading` to the reload completion, the same
-`PostHogFeatureFlagsLoaded` shape as `onFeatureFlags`. Flutter returns it from the `Future` rather
-than through a callback argument. Leave the canonical signature unchanged.
-
 ## MODIFIED Requirements
 
 ### Requirement: Reload completion failure reporting
 
-An SDK MAY report whether a reload failed through its reload completion (callback argument, resolved value, or equivalent). An SDK that does MUST report failure when that reload's feature flag request fails, and MUST NOT report failure when it succeeds. When reporting failure, the completion MUST carry the last known cached flags, in the SDK's documented completion representation, rather than discarding them. A representation that omits some values (for example, the `PostHogFeatureFlagsLoaded` shape used by posthog-ios 4.0, posthog-android 4.0 and posthog-flutter 6.0 excludes disabled flags) MAY therefore be empty while cached flags are retained. Classification of quota-limited and partial-computation responses is SDK-specific.
+An SDK MAY report whether a reload failed through its reload completion (callback argument, resolved value, or equivalent). An SDK that does MUST report failure when that reload's feature flag request fails, and MUST NOT report failure when it succeeds. When reporting failure, the completion MUST carry the last known cached flags, in the SDK's documented completion representation, rather than discarding them. A representation that omits some values (for example, the `PostHogFeatureFlagsLoaded` shape used by posthog-ios 4.0, posthog-android 4.0, posthog-flutter 6.0 and posthog-react-native 5.0 excludes disabled flags) MAY therefore be empty while cached flags are retained. Classification of quota-limited and partial-computation responses is SDK-specific.
 
-A reload that never issues its feature flag request, because the SDK has no usable distinct id to evaluate for, is not a success. An SDK that reports through the completion SHALL report that reload as a failure carrying the last known flags, rather than resolving it as a load that returned nothing. Other paths that skip the request (a disabled or opted-out SDK) are not settled across SDKs and stay SDK-specific.
+A reload that never issues its feature flag request, because the SDK has no usable distinct id to evaluate for, is not a success. An SDK that skips the request for that reason and reports through the completion SHALL report that reload as a failure carrying the last known flags, rather than resolving it as a load that returned nothing. posthog-android 4.0 does this for a blank distinct id. This does not require an SDK to add such a check: posthog-ios sends the request with the distinct id it has. Other paths that skip the request (a disabled or opted-out SDK, or remote flags turned off) are not settled across SDKs and stay SDK-specific.
 
 #### Scenario: Reload completion reports success with the loaded flags
 - **GIVEN** a fresh SDK acceptance test harness
@@ -60,6 +46,7 @@ A reload that never issues its feature flag request, because the SDK has no usab
 - **AND** the mock PostHog server is reset
 - **GIVEN** the SDK is initialized with token "test-token"
 - **AND** the SDK reports reload failure through its reload completion
+- **AND** the SDK skips feature flag requests when the distinct id is blank
 - **AND** cached feature flags are:
   | key     | value |
   | beta-ui | true  |

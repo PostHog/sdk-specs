@@ -107,10 +107,10 @@ means set whenever the SDK can determine the value. Events: "call" is `$mcp_tool
 | `$session_id` | all | non-empty string | required |
 | `$mcp_resource_name` | call, report | string, the tool name (on a report, the virtual tool's), at most 256 characters | should |
 | `$mcp_tool_description`, `$mcp_tool_category` | call | string, at most 2,048 characters | known |
-| `$mcp_llm_model` | call, report | string, at most 256 characters | known |
-| `$mcp_llm_model_source` | call, report | `"client_metadata"` or `"self_reported"` | with `$mcp_llm_model` |
-| `$mcp_intent` | call, report | non-empty string, at most 2,048 characters | known |
-| `$mcp_intent_source` | call, report | `"context_parameter"`, `"inferred"`, or `"client_metadata"` | with `$mcp_intent` |
+| `$mcp_llm_model` | call, report, `$mcp_task_created` | string, at most 256 characters | known |
+| `$mcp_llm_model_source` | call, report, `$mcp_task_created` | `"client_metadata"` or `"self_reported"` | with `$mcp_llm_model` |
+| `$mcp_intent` | call, report, `$mcp_task_created` | non-empty string, at most 2,048 characters | known |
+| `$mcp_intent_source` | call, report, `$mcp_task_created` | `"context_parameter"`, `"inferred"`, or `"client_metadata"` | with `$mcp_intent` |
 | `$mcp_conversation_id` | call, report, `$exception`, `$mcp_input_required`, `$mcp_task_created`, `$mcp_unknown_tool` | lowercase UUIDv7 | known, except on a call with a client conversation id |
 | `$mcp_session_source` | all | `"host"`, `"client_metadata"`, `"conversation"`, `"transport"`, or `"generated"` | should, from automatic instrumentation |
 | `$mcp_error_type` | failed call | string, low cardinality, at most 256 characters | failed calls |
@@ -214,8 +214,9 @@ handler (in Go, a returned error or a panic). These are not final outcomes and S
   `completed` takes the task's result, `failed` is a failed call with the task's error message, and
   `cancelled` is a failed call with `$mcp_error_type: "cancelled"`. The SDK keeps that context in its
   own memory, never in the task a client can read. Otherwise it SHALL NOT emit `$mcp_tool_call` for
-  the task. Task polling and status requests (`tasks/get`, `tasks/list`, `tasks/result`, and
-  `tasks/update`) SHALL NOT emit `$mcp_tool_call` or per-poll events.
+  the task. Task polling, status, and cancellation requests (`tasks/get`, `tasks/list`,
+  `tasks/result`, `tasks/update`, and `tasks/cancel`) SHALL NOT emit `$mcp_tool_call` or per-poll
+  events.
 - a call naming a tool the server has not registered, whether the framework or the server's own
   dispatcher rejects it. Its name is whatever the agent sent, not one of the server's tools, so it is
   not a tool call; the SDK SHOULD emit `$mcp_unknown_tool` instead. A registered tool that is disabled

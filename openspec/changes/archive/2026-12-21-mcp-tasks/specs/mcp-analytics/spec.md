@@ -20,8 +20,9 @@ handler (in Go, a returned error or a panic). These are not final outcomes and S
   `completed` takes the task's result, `failed` is a failed call with the task's error message, and
   `cancelled` is a failed call with `$mcp_error_type: "cancelled"`. The SDK keeps that context in its
   own memory, never in the task a client can read. Otherwise it SHALL NOT emit `$mcp_tool_call` for
-  the task. Task polling and status requests (`tasks/get`, `tasks/list`, `tasks/result`, and
-  `tasks/update`) SHALL NOT emit `$mcp_tool_call` or per-poll events.
+  the task. Task polling, status, and cancellation requests (`tasks/get`, `tasks/list`,
+  `tasks/result`, `tasks/update`, and `tasks/cancel`) SHALL NOT emit `$mcp_tool_call` or per-poll
+  events.
 - a call naming a tool the server has not registered, whether the framework or the server's own
   dispatcher rejects it. Its name is whatever the agent sent, not one of the server's tools, so it is
   not a tool call; the SDK SHOULD emit `$mcp_unknown_tool` instead. A registered tool that is disabled

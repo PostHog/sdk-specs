@@ -614,11 +614,13 @@ The rule fields depend on the reason code:
 | `experiment_split` with any of those three missing (a malformed split, see `experiment-exposure`) | not sent | not sent |
 | `targeting_match` with rule type `targeted_release` or `percentage_rollout` and a rule ID | sent | not sent |
 | `rollout_miss` with rule type `percentage_rollout` or `experiment` and a rule ID | sent | not sent |
-| `experiment_paused` or `holdout` with rule type `experiment` and a rule ID | sent | not sent |
-| `targeting_match`, `rollout_miss`, `experiment_paused` or `holdout` with no rule ID, no rule type, or a rule type the row above does not allow (for example `targeting_match` with rule type `experiment`) | not sent | not sent |
-| `no_rule_match`, `missing_group_key`, `flag_disabled`, `dependency_error`, `error`, any `failed` record, any other reason code, and a record with no reason code | not sent | not sent |
+| `experiment_paused` with rule type `experiment` and a rule ID | sent | not sent |
+| `targeting_match`, `rollout_miss` or `experiment_paused` with no rule ID, no rule type, or a rule type the row above does not allow (for example `targeting_match` with rule type `experiment`) | not sent | not sent |
+| `holdout`, `no_rule_match`, `missing_group_key`, `flag_disabled`, `dependency_error`, `error`, any `failed` record, any other reason code, and a record with no reason code | not sent | not sent |
 
 In this table a rule ID counts as present only when it is a string in the hyphenated 8-4-4-4-12 hexadecimal UUID form, the form the event schemas require. A rule ID in any other form counts as missing, so its event omits the rule pair. The SDK SHALL take these values only from the record that supplied the value. It SHALL NOT send a field that the table marks "not sent", even when the record carries it.
+
+A holdout belongs to the flag and is checked before its rules, so a `holdout` result names no rule.
 
 A config version 2 record whose reason code is missing or is not one this table names (for example a code a newer server adds) is still a config version 2 result. Its `$feature_flag_called` event SHALL carry `$feature_flag_config_version` 2 and, when the record has a reason code, that code unchanged in `$feature_flag_reason_code`. It SHALL carry no `$feature_flag_rule_id`, `$feature_flag_rule_type` or `$feature_flag_variant_key`, and the read SHALL NOT emit `$experiment_exposure`. The SDK SHALL NOT map the code to another code. Contract 9.0.0 ([posthog-sdk-test-harness#101](https://github.com/PostHog/posthog-sdk-test-harness/pull/101)) accepts these events.
 
@@ -650,11 +652,15 @@ The SDK SHALL NOT add any of these properties for a config version 1 record, a r
 - **THEN** the event has `$feature_flag_reason_code` "targeting_match"
 - **AND** it has no `$feature_flag_reason`
 
-#### Scenario: A holdout names the rule but no variant
-- **GIVEN** the record for "checkout-flow" has value false, reason code `holdout`, config version 2, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
+#### Scenario Outline: A holdout carries no rule identity
+- **GIVEN** the record for "checkout-flow" has value false, reason code `holdout`, config version 2 and <rule fields>
 - **WHEN** a read of "checkout-flow" emits `$feature_flag_called`
-- **THEN** the event has `$feature_flag_reason_code` "holdout", `$feature_flag_rule_type` "experiment" and `$feature_flag_rule_id` "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
-- **AND** it has no `$feature_flag_variant_key`
+- **THEN** the event has `$feature_flag_config_version` 2 and `$feature_flag_reason_code` "holdout"
+- **AND** it has none of `$feature_flag_rule_id`, `$feature_flag_rule_type` and `$feature_flag_variant_key`
+
+  | rule fields |
+  | no rule type or rule id |
+  | rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13", which a holdout record should not have |
 
 #### Scenario: A terminal rollout exclusion names the rule but no variant
 - **GIVEN** the record for "checkout-flow" has value false, reason code `rollout_miss`, config version 2, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
@@ -717,7 +723,7 @@ The SDK SHALL NOT add any of these properties for a config version 1 record, a r
 - **AND** no `$experiment_exposure` event is enqueued
 
 #### Scenario: A forbidden field in the record is not sent
-- **GIVEN** the record for "checkout-flow" has reason code `holdout`, config version 2, rule type `experiment`, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and also a variant key "test"
+- **GIVEN** the record for "checkout-flow" has reason code `experiment_paused`, config version 2, rule type `experiment`, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and also a variant key "test"
 - **WHEN** a read of "checkout-flow" emits `$feature_flag_called`
 - **THEN** the event has `$feature_flag_rule_id` "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
 - **AND** it has no `$feature_flag_variant_key`
@@ -745,7 +751,7 @@ For a `$feature_flag_called` event that carries `$feature_flag_config_version` 2
 
 An absent reason code, rule ID, rule type or variant key SHALL be a key component distinct from every present value. The key SHALL be the same on every read path, so typed and legacy reads of the same flag and outcome dedupe together. The local or remote source, the request ID and the evaluation time SHALL NOT be part of the key. For these events the tracker SHALL add the key only after capture handles the event (accepts it, or the application's before-send hook discards it), and a failed capture (a throw, a full or closed queue, opt-out or a disabled SDK) adds no key, as "Exposure capture is built in one best-effort step" in `experiment-exposure` defines. The key for every other event, including every config version 1 event, does not change, and the tracker's reset, eviction and event-decision rules do not change.
 
-As a result, a repeated read of the same outcome emits no second event, while each of these emits a new event for the same identity, flag and value: another variant of an A/A test, another experiment rule, a holdout after a variant of the same rule, another outcome of the same rule with no variant (for example a holdout, then a paused experiment), a release rule that ships an experiment's winning value, and a flag that moves from config version 1 to config version 2.
+As a result, a repeated read of the same outcome emits no second event, while each of these emits a new event for the same identity, flag and value: another variant of an A/A test, another experiment rule, a holdout after a variant, another outcome of the same rule with no variant (for example a rollout exclusion, then a paused experiment), a release rule that ships an experiment's winning value, and a flag that moves from config version 1 to config version 2. A holdout names no rule, so a change of the flag's rules emits no new event for an identity that stays held out.
 
 #### Scenario: A repeated read of the same outcome emits one event
 - **GIVEN** the record for "checkout-flow" is a complete config version 2 experiment split with value true, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"
@@ -758,15 +764,15 @@ As a result, a repeated read of the same outcome emits no second event, while ea
 - **AND** "pricing-page" is read again
 - **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_variant_key` "test"
 
-#### Scenario: A holdout after a variant of the same rule emits a new event
+#### Scenario: A holdout after a variant emits a new event
 - **GIVEN** a read for distinct id "user-123" emitted `$feature_flag_called` for "checkout-flow" with value false, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "control"
-- **WHEN** a later evaluation puts "user-123" in the holdout of the same rule, with value false
+- **WHEN** a later evaluation for "user-123" reports reason code `holdout` and no rule, with value false
 - **AND** "checkout-flow" is read again
 - **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_reason_code` "holdout" and no `$feature_flag_variant_key`
 
-#### Scenario: A paused experiment after a holdout of the same rule emits a new event
-- **GIVEN** a read for distinct id "user-123" emitted `$feature_flag_called` for "checkout-flow" with value false, reason code `holdout`, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
-- **WHEN** the experiment is paused and the next evaluation for "user-123" reports reason code `experiment_paused` for the same rule, with value false
+#### Scenario: A paused experiment after a holdout emits a new event
+- **GIVEN** a read for distinct id "user-123" emitted `$feature_flag_called` for "checkout-flow" with value false, reason code `holdout` and no rule
+- **WHEN** a later evaluation for "user-123" reports reason code `experiment_paused`, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13", with value false
 - **AND** "checkout-flow" is read again
 - **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_reason_code` "experiment_paused" and `$feature_flag_rule_id` "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
 

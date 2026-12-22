@@ -6,7 +6,7 @@ Feature: Local evaluation of config version 2 flags
   off. Local results send the config version 2 events with locally_evaluated true.
 
   # The mixed feed is fixtures/wire/definitions_feed.json of the rules v2 contract
-  # (contract 13.1.0, posthog-sdk-test-harness 1.43.0), read with its context: distinct id
+  # (contract 14.0.0), read with its context: distinct id
   # "person-example" and person properties {"plan": "pro"}. The "example-display-key"
   # documents come from corpus/v2_local_evaluation.json of the same contract.
   #
@@ -578,6 +578,85 @@ Feature: Local evaluation of config version 2 flags
       When evaluate flags and read is called with JSON arguments:
         """application/json
         {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"person_properties":{"plan":"free"}},"reads":[{"method":"get_flag","key":"example-display-key"}]}
+        """
+      Then the public snapshot outcomes should have these semantics:
+        """application/json
+        {"results":[{"missing":true}]}
+        """
+      And no remote flag evaluation path should have been requested
+
+  Rule: A flag's holdout is checked before its rules
+
+    The holdout excludes 20 percent of people. By the hash of the seed "example-holdout",
+    "person-12" is in it and "person-5" is not, as in family "holdout" of
+    corpus/v2_experiment_evaluation.json. An evaluator that adds the dot of a rule seed
+    after the holdout seed gets both wrong.
+
+    @case:<case_id>
+    Scenario Outline: A held-out person gets the default value before any rule
+      The caller supplies no "color", so the rule of the last example cannot be decided.
+
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":407,"key":"example-display-key","active":true,"version":1,"filters":<config>}],"group_type_mapping":{},"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      When the local flag getter is called with JSON arguments:
+        """application/json
+        {"key":"example-display-key","distinct_id":"person-12","person_properties":{"plan":"free"}}
+        """
+      Then the local flag getter should return JSON "default"
+      And no remote flag evaluation path should have been requested
+      When pending captures are flushed
+      Then exactly 1 received events should be named "$feature_flag_called"
+      And a received event named "$feature_flag_called" should have property "locally_evaluated" equal to JSON true
+      And a received event named "$feature_flag_called" should have property "$feature_flag_reason_code" equal to JSON "holdout"
+      And no received event named "$feature_flag_called" should have property "$feature_flag_rule_id"
+      And no received event named "$feature_flag_called" should have property "$feature_flag_rule_type"
+      And no received event named "$feature_flag_called" should have property "$feature_flag_variant_key"
+      And exactly 0 received events should be named "$experiment_exposure"
+
+      Examples:
+        | case_id                           | config                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+        | held-out-without-rules            | {"version":2,"return_type":"string","default_value":"default","holdout":{"seed":"example-holdout","exclusion_percentage":20},"rules":[]}                                                                                                                                                                                                                                                                                                                                                              |
+        | held-out-before-targeted-release  | {"version":2,"return_type":"string","default_value":"default","holdout":{"seed":"example-holdout","exclusion_percentage":20},"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":"targeted"}]}                                                                                                                                                                                                                                 |
+        | held-out-before-paused-experiment | {"version":2,"return_type":"string","default_value":"default","holdout":{"seed":"example-holdout","exclusion_percentage":20},"rules":[{"id":"33333333-3333-4333-8333-333333333333","rule_type":"experiment","targeting":{"properties":[]},"paused":true,"rollout_percentage":100,"on_rollout_miss":"continue","assignment_algorithm":"sha1_60_v1","seed":"example-split","assign_by":"person","variants":[{"key":"control","weight":50,"value":"blue"},{"key":"test","weight":50,"value":"green"}]}]} |
+        | held-out-before-missing-property  | {"version":2,"return_type":"string","default_value":"default","holdout":{"seed":"example-holdout","exclusion_percentage":20},"rules":[{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"color","type":"person","operator":"exact","value":["blue"],"negation":false}]},"value":"second"}]}                                                                                                                                               |
+
+    Scenario: A person outside the holdout gets the result of the rules
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":407,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"default","holdout":{"seed":"example-holdout","exclusion_percentage":20},"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":"targeted"}]}}],"group_type_mapping":{},"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      When the local flag getter is called with JSON arguments:
+        """application/json
+        {"key":"example-display-key","distinct_id":"person-5","person_properties":{"plan":"free"}}
+        """
+      Then the local flag getter should return JSON "targeted"
+      And no remote flag evaluation path should have been requested
+
+    Scenario: A holdout on a rule makes the whole flag unsupported
+      The first rule targets everyone, so an SDK that evaluated what it reads would return
+      "targeted".
+
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":407,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"default","rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":"targeted"},{"id":"33333333-3333-4333-8333-333333333333","rule_type":"experiment","targeting":{"properties":[]},"paused":false,"rollout_percentage":100,"on_rollout_miss":"continue","assignment_algorithm":"sha1_60_v1","seed":"example-split","assign_by":"person","variants":[{"key":"control","weight":50,"value":"blue"},{"key":"test","weight":50,"value":"green"}],"holdout":{"seed":"example-holdout","exclusion_percentage":20}}]}}],"group_type_mapping":{},"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      When evaluate flags and read is called with JSON arguments:
+        """application/json
+        {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"person_properties":{"plan":"pro"}},"reads":[{"method":"get_flag","key":"example-display-key"}]}
         """
       Then the public snapshot outcomes should have these semantics:
         """application/json

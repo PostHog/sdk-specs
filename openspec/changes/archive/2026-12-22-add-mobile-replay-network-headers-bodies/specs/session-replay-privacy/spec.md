@@ -435,9 +435,9 @@ The SDK MUST run mandatory filtering and cleaning before invoking `maskCapturedN
    dropped under `session-replay-network-timing` ("Own ingestion requests") and non-`http(s)` or
    WebSocket requests excluded under `session-replay-network-timing` ("Recorded URL") — MUST NOT
    reach `maskCapturedNetworkRequest`.
-2. User credentials (`user:password@` and `user@`) MUST already be stripped from the request URL
-   under `session-replay-network-timing` ("Recorded URL") before `maskCapturedNetworkRequest` sees
-   the record.
+2. User credentials (`user:password@` and `user@`) and the URL fragment (`#fragment`) MUST already
+   be stripped from the request URL under `session-replay-network-timing` ("Recorded URL") before
+   `maskCapturedNetworkRequest` sees the record.
 3. Sensitive request and response headers MUST already be redacted under "Mobile replay redacts
    sensitive headers", body eligibility and host-deny rules MUST already be applied under "Mobile
    replay records only bodies it can read without affecting the app", and over-limit bodies MUST
@@ -539,11 +539,11 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 - **AND** the recorded `requestBody` is `{"author":"Ada"}`
 - **AND** the `auth` keyword heuristic does not redact `author` before or after the callback
 
-#### Scenario: The callback receives the URL after credential removal
+#### Scenario: The callback receives the URL after credential and fragment removal
 - **GIVEN** network capture is enabled with a callback that returns its input
-- **WHEN** the app requests `https://ada:pw123@api.example.com/v1/items`
-- **THEN** the callback input has the URL `https://api.example.com/v1/items`
-- **AND** `pw123` is not present in the callback input or in the recorded item
+- **WHEN** the app requests `https://ada:pw123@api.example.com/v1/items?page=2#frag-secret`
+- **THEN** the callback input has the URL `https://api.example.com/v1/items?page=2`
+- **AND** neither `pw123` nor `frag-secret` is present in the callback input or in the recorded item
 
 #### Scenario: An own-ingestion request does not reach the callback
 - **GIVEN** network, header and body capture are enabled on a hook that sees the SDK's own uploads, with a callback that returns its input

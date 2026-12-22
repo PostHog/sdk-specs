@@ -98,12 +98,13 @@ Feature: Session Replay Privacy
     And the delivered "rrweb/network@1" item for "https://api.example.com/meta" should have "requestBody" equal to "{\"createdAt\":1760000000008}" and "responseBody" equal to "{\"optionId\":\"a2086e30-2564-40d2-b260-074641cd3b89\"}"
 
   Scenario: Custom masking callback replaces the default scrubber and drops records on null or thrown errors
-    Given the SDK is initialized with token "test-token", local network timing enabled, "captureNetworkBodies" set to true, a "maskCapturedNetworkRequest" callback that removes "password" from JSON bodies, returns null for "/login", and throws for "/broken", remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordBody true, and session recording active
-    When the app sends a "POST" request to "https://ada:pw123@api.example.com/books" with JSON body "{\"author\":\"Ada\",\"password\":\"secret\"}" and receives status 200
+    Given the SDK is initialized with token "test-token", local network timing enabled, "captureNetworkBodies" set to true, a "maskCapturedNetworkRequest" callback that records its input URL, removes "password" from JSON bodies, returns null for "/login", and throws for "/broken", remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordBody true, and session recording active
+    When the app sends a "POST" request to "https://ada:pw123@api.example.com/books#frag-secret" with JSON body "{\"author\":\"Ada\",\"password\":\"secret\"}" and receives status 200
     And the app sends "GET" requests to "https://api.example.com/login" and "https://api.example.com/broken" and receives status 200
     And the SDK flushes
-    Then the delivered "$snapshot" events should contain 1 "rrweb/network@1" item with "name" equal to "https://api.example.com/books" and "requestBody" equal to "{\"author\":\"Ada\"}"
-    And no delivered "$snapshot" event should contain "pw123", "secret", "/login", or "/broken"
+    Then the callback input URL for the "/books" request should equal "https://api.example.com/books"
+    And the delivered "$snapshot" events should contain 1 "rrweb/network@1" item with "name" equal to "https://api.example.com/books" and "requestBody" equal to "{\"author\":\"Ada\"}"
+    And no delivered "$snapshot" event should contain "pw123", "frag-secret", "secret", "/login", or "/broken"
 
   # Requirement: React Native captures network headers and bodies in JavaScript
 

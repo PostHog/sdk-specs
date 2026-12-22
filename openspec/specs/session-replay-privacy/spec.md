@@ -60,7 +60,7 @@ Modifier.postHogUnmask()
 6. **Preserve privacy in screenshots.** Native mobile replay always records screenshots; posthog-ios 4.0 and posthog-android 4.0 removed wireframe recording and its `screenshotMode` / `screenshot` options. Screenshot-based recorders must discover sensitive rectangles synchronously with capture where possible and draw masks into the screenshot bitmap/canvas before converting it to base64/PNG/WebP. If a concurrent screen change makes mask rectangles unreliable, implementations should discard that snapshot rather than upload a potentially stale/unmasked image.
 7. **Treat password and sensitive controls specially.** Password/secure text fields remain masked even when broad text masking is disabled. Native implementations inspect secure text traits/input types or obscured text widgets in addition to global masking settings.
 8. **Treat images conservatively when configured.** Mobile screenshot implementations mask image views or render-image objects when image masking is enabled, while allowing platform-specific heuristics for safe bundled assets or symbols.
-9. **Apply mandatory replay network protections.** Browser and mobile network replay capture are opt-in for headers and bodies (on mobile, both the local option and the remote `sessionRecording.networkPayloadCapture` boolean must be `true`, and network timing capture must be active; see "Mobile replay header and body capture is opt-in"). Sensitive-header redaction (including authorization, cookies, API keys, and CSRF tokens), payload-size limits, host body exclusions, URL credential removal on mobile (`session-replay-network-timing`, "Recorded URL"), and PostHog ingestion-path filtering (on mobile, `session-replay-network-timing`, "Own ingestion requests") apply regardless of custom masking and run before a custom callback. A request dropped by mandatory filtering does not reach the callback. These cleaners protect callback inputs and are not reapplied to callback outputs; callbacks are responsible for sensitive data they add or restore. For mobile rules, see "Mobile replay redacts sensitive headers", "Mobile replay records only bodies it can read without affecting the app", "Mobile replay bounds the size of a recorded body", "React Native captures network headers and bodies in JavaScript", and "Mobile replay network records use the browser field names".
+9. **Apply mandatory replay network protections.** Browser and mobile network replay capture are opt-in for headers and bodies (on mobile, both the local option and the remote `sessionRecording.networkPayloadCapture` boolean must be `true`, and network timing capture must be active; see "Mobile replay header and body capture is opt-in"). Sensitive-header redaction (including authorization, cookies, API keys, and CSRF tokens), payload-size limits, host body exclusions, URL credential and `#fragment` removal on mobile (`session-replay-network-timing`, "Recorded URL"), and PostHog ingestion-path filtering (on mobile, `session-replay-network-timing`, "Own ingestion requests") apply regardless of custom masking and run before a custom callback. A request dropped by mandatory filtering does not reach the callback. These cleaners protect callback inputs and are not reapplied to callback outputs; callbacks are responsible for sensitive data they add or restore. For mobile rules, see "Mobile replay redacts sensitive headers", "Mobile replay records only bodies it can read without affecting the app", "Mobile replay bounds the size of a recorded body", "React Native captures network headers and bodies in JavaScript", and "Mobile replay network records use the browser field names".
 10. **Allow custom body scrubbing to replace default body scrubbing.** Without a custom callback, eligible request and response bodies pass through the default body-content scrubber (payment-card numbers, US SSNs, and case-insensitive secret keywords). When a network capture masking callback (for example, `maskCapturedNetworkRequestFn` in posthog-js or `maskCapturedNetworkRequest` on mobile; see "Browser replay network body scrubber replacement" and "Mobile replay network masking callback") is supplied, it replaces that scrubber: default keyword and other body-content heuristics run neither before nor after the callback. The callback is responsible for sanitizing retained bodies and can modify or drop the request; its inputs have already undergone mandatory cleaning and can contain absent bodies, host-deny markers, or size-limit replacement markers. The deprecated posthog-js `maskNetworkRequestFn` is a browser-only URL compatibility shim that also disables default body scrubbing when no modern callback is supplied; use the modern hook to sanitize bodies or disable body capture. The modern callback takes precedence when both hooks are supplied.
 11. **Fail closed for uncertain snapshots.** Mask tree discovery/parsing failures, missing contexts, invalid images, timeout/cancellation, or screen changes should skip the affected replay snapshot or emit no maskable payload rather than crash the app or send known-sensitive unredacted data.
 
@@ -111,7 +111,7 @@ Modifier.postHogUnmask()
 - **public replay controls** — `startSessionRecording`, `stopSessionRecording`, and replay sampling determine whether privacy filtering is active because no replay data is captured while replay is stopped.
 - **autocapture/click capture** — browser `ph-no-capture` is also used by autocapture filtering, so a single class can suppress both replay capture and event-property collection in browser contexts.
 - **framework UI layers** — React Native, SwiftUI, Jetpack Compose, and Flutter wrappers translate declarative mask controls into native markers that lower-level replay recorders can detect.
-- **session-replay-network-timing** — owns mobile replay network request timing, recorded URLs (including user-credential removal), own-ingestion request filtering, and session, `reset()`, `optOut()` and `close()` lifecycle rules that mobile header and body capture builds on.
+- **session-replay-network-timing** — owns mobile replay network request timing, recorded URLs (including user-credential and `#fragment` removal), own-ingestion request filtering, and session, `reset()`, `optOut()` and `close()` lifecycle rules that mobile header and body capture builds on.
 ## Requirements
 ### Requirement: Canonical session-replay-privacy behavior
 
@@ -1106,9 +1106,9 @@ The SDK MUST run mandatory filtering and cleaning before invoking `maskCapturedN
    dropped under `session-replay-network-timing` ("Own ingestion requests") and non-`http(s)` or
    WebSocket requests excluded under `session-replay-network-timing` ("Recorded URL") — MUST NOT
    reach `maskCapturedNetworkRequest`.
-2. User credentials (`user:password@` and `user@`) MUST already be stripped from the request URL
-   under `session-replay-network-timing` ("Recorded URL") before `maskCapturedNetworkRequest` sees
-   the record.
+2. User credentials (`user:password@` and `user@`) and the URL fragment (`#fragment`) MUST already
+   be stripped from the request URL under `session-replay-network-timing` ("Recorded URL") before
+   `maskCapturedNetworkRequest` sees the record.
 3. Sensitive request and response headers MUST already be redacted under "Mobile replay redacts
    sensitive headers", body eligibility and host-deny rules MUST already be applied under "Mobile
    replay records only bodies it can read without affecting the app", and over-limit bodies MUST
@@ -1210,11 +1210,11 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 - **AND** the recorded `requestBody` is `{"author":"Ada"}`
 - **AND** the `auth` keyword heuristic does not redact `author` before or after the callback
 
-#### Scenario: The callback receives the URL after credential removal
+#### Scenario: The callback receives the URL after credential and fragment removal
 - **GIVEN** network capture is enabled with a callback that returns its input
-- **WHEN** the app requests `https://ada:pw123@api.example.com/v1/items`
-- **THEN** the callback input has the URL `https://api.example.com/v1/items`
-- **AND** `pw123` is not present in the callback input or in the recorded item
+- **WHEN** the app requests `https://ada:pw123@api.example.com/v1/items?page=2#frag-secret`
+- **THEN** the callback input has the URL `https://api.example.com/v1/items?page=2`
+- **AND** neither `pw123` nor `frag-secret` is present in the callback input or in the recorded item
 
 #### Scenario: An own-ingestion request does not reach the callback
 - **GIVEN** network, header and body capture are enabled on a hook that sees the SDK's own uploads, with a callback that returns its input

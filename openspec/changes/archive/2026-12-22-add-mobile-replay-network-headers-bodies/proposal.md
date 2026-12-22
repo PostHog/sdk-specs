@@ -45,8 +45,9 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
   past the limit.
 - **New requirement: Mobile replay network masking callback.** `maskCapturedNetworkRequest`,
   required on mobile SDKs that implement header or body capture and optional on timing-only mobile
-  SDKs. Mandatory cleaning — including URL credential removal and own-ingestion filtering from
-  `session-replay-network-timing` ("Recorded URL" and "Own ingestion requests"), sensitive-header
+  SDKs. Mandatory cleaning — including URL credential and `#fragment` removal and own-ingestion
+  filtering from `session-replay-network-timing` ("Recorded URL" and "Own ingestion requests"),
+  sensitive-header
   redaction, body eligibility and host-deny rules, and the body size limit — runs first and is not
   reapplied after the callback. Without a callback, the default body scrubber checks `posthog-js`
   payment-card (brand prefixes + Luhn) and US SSN (excluded groups + identifier-neighbor guard)
@@ -71,9 +72,9 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
   `openspec/specs/remote-config/spec.md` (naming project-scoped network payload capture alongside
   replay masking as preserved across `reset()`).
 
-URL credential stripping (`user:password@` and `user@`) and own-ingestion request filtering are
-owned by `session-replay-network-timing` ("Recorded URL" and "Own ingestion requests") and are
-cross-referenced rather than duplicated here.
+URL credential (`user:password@` and `user@`) and `#fragment` stripping and own-ingestion request
+filtering are owned by `session-replay-network-timing` ("Recorded URL" and "Own ingestion
+requests") and are cross-referenced rather than duplicated here.
 
 Where mobile differs from `posthog-js`, the difference is deliberate and listed in `design.md` (D1
 to D12). The requirement "Browser replay network body scrubber replacement" stays browser-scoped.

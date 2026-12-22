@@ -6,8 +6,9 @@ Scoping report and cross-SDK plan with the per-SDK findings, backend facts and s
 
 Stacked on `session-replay-network-timing` (`2026-12-15-add-mobile-replay-network-timing`,
 [PostHog/sdk-specs#319](https://github.com/PostHog/sdk-specs/pull/319)), which defines the mobile
-`rrweb/network@1` timing item, capture gates, request start and duration, URL credential removal
-("Recorded URL"), own-ingestion filtering ("Own ingestion requests"), and session, `reset()`,
+`rrweb/network@1` timing item, capture gates, request start and duration, URL credential and
+`#fragment` removal ("Recorded URL"), own-ingestion filtering ("Own ingestion requests"), and
+session, `reset()`,
 `optOut()` and `close()` lifecycle rules.
 
 References were fetched and read from remote default branches on 2026-12-22:
@@ -58,7 +59,7 @@ Decided on 2026-12-15 and refreshed on 2026-12-22.
 | D8 | Streamed responses & emission timing (Q1) | Copy only as the app reads; skip `text/event-stream`; hold record emission (using EOF/close/error as `duration` end) until EOF, close/cancel or read error; discard partial copy on early close/cancel/error; emit nothing if unread/unclosed; emit bodyless (`Content-Length: 0`)/skipped responses per normal timing rules | Refuses chunked responses and aborts body read at 500 ms | Ordinary API responses often have no declared length. Reading ahead could hang the app; holding until EOF/close/error aligns with `session-replay-network-timing` ("Request start and duration") and `PostHog/posthog-android#1090` |
 | D9 | React Native | Capture in JavaScript — turning native network recording off on iOS and Android — whenever header capture is enabled, body capture is enabled, **or `maskCapturedNetworkRequest` is supplied** | n/a | The callback is a JavaScript function that native network threads cannot call synchronously, and native iOS capture does not see response bodies of React Native delegate-based `URLSession` tasks (`Libraries/Network/RCTHTTPRequestHandler.mm:97-103`, react-native 0.79.6) |
 | D10 | Names | `captureNetworkHeaders`, `captureNetworkBodies`, `maskCapturedNetworkRequest` | `recordHeaders`, `recordBody`, `maskCapturedNetworkRequestFn` | Matches `captureNetworkTelemetry`, and the options use mobile boolean AND semantics rather than the browser merge rule |
-| D11 | URL credentials & own ingestion (Q2) | Owned by `session-replay-network-timing` ("Recorded URL" and "Own ingestion requests"); cross-referenced before `maskCapturedNetworkRequest` | URL credentials not stripped; own-ingestion paths ignored | Deduplicates against `PostHog/sdk-specs#319` while ensuring own-ingestion drops and URL credential stripping happen before the callback sees a record |
+| D11 | URL credentials, fragments & own ingestion (Q2) | Owned by `session-replay-network-timing` ("Recorded URL" and "Own ingestion requests"); cross-referenced before `maskCapturedNetworkRequest` | URL credentials not stripped; browser `PerformanceResourceTiming.name` omits fragments; own-ingestion paths ignored | Deduplicates against `PostHog/sdk-specs#319` while ensuring own-ingestion drops and URL credential and `#fragment` stripping happen before the callback sees a record |
 | D12 | Spec home | Extend `session-replay-privacy` and cross-reference from `session-replay-network-timing` ("Network timing wire format") | n/a | Header/body redaction, scrubbing and masking callbacks belong in `session-replay-privacy`, building on the timing item defined in `session-replay-network-timing` |
 
 ## Decisions already fixed by the reference
@@ -66,10 +67,10 @@ Decided on 2026-12-15 and refreshed on 2026-12-22.
 - The header denylist, the redaction value `redacted`, the payment-card/SSN and keyword scrubbers
   and their markers, the host-denied marker, the over-limit marker and the callback contract are
   copied from `posthog-js`.
-- Mandatory cleaning (including URL credential removal and own-ingestion filtering from
-  `session-replay-network-timing`, sensitive-header redaction, body eligibility and host-deny rules,
-  and the 1,000,000-byte size limit) runs before `maskCapturedNetworkRequest` and is not reapplied
-  after it.
+- Mandatory cleaning (including URL credential and `#fragment` removal and own-ingestion filtering
+  from `session-replay-network-timing`, sensitive-header redaction, body eligibility and host-deny
+  rules, and the 1,000,000-byte size limit) runs before `maskCapturedNetworkRequest` and is not
+  reapplied after it.
 
 ## Risks / Trade-offs
 

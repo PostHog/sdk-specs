@@ -94,6 +94,7 @@ Client SDKs with extra persisted modules also clear those user-scoped caches dur
 - **Anonymous id when `reuseAnonymousId == true`.**
 - **Explicitly-preserved keys** in SDKs that expose `propertiesToKeep`.
 - **Platform install/version bookkeeping** in some mobile SDKs.
+- **The learned AI event cap** in client SDKs, which belongs to the project, not the user (see capture-ai).
 
 ### Lifecycle effect
 

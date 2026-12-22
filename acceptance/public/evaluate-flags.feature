@@ -144,8 +144,7 @@ Feature: Evaluate Flags
     And an event named "order completed" is captured for distinct id "user-123" with the evaluation snapshot
     Then the captured event should have property "$feature/beta-ui" equal to false
     And the captured event should have property "$feature/checkout" equal to "blue"
-    And the captured event property "$active_feature_flags" should contain "checkout"
-    And the captured event property "$active_feature_flags" should not contain "beta-ui"
+    And the captured event should not include property "$active_feature_flags"
     And exactly one remote feature flag evaluation request should have been sent
 
   @server

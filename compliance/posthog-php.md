@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `1d5fe4255c7990e8c2c09613c600fda590baf3cb`
 **Summary:** 11 ✅ · 11 🟡 · 8 ❌ · 33 ➖ · 0 ❓
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`lib/Client.php:631`, `lib/FeatureFlagEvaluations.php:183` at `38e37fa0f`).
+
 Note on repo layout: posthog-php is a single-package, server-only SDK (`composer.json` name
 `posthog/posthog-php`, PSR-4 root `lib/` → namespace `PostHog\`). Key files: `lib/Client.php`
 (the main instance API: `capture`, `identify`, `alias`, `captureException`, the deprecated

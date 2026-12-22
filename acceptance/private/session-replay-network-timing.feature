@@ -141,6 +141,31 @@ Feature: Session Replay Network Timing
     Then no delivered "$snapshot" event should contain an "rrweb/network@1" item for "https://api.example.com/first"
     And the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/second"
 
+  Scenario: A request starts while session replay is explicitly stopped
+    Given the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
+    And the app calls "stopSessionRecording()"
+    When the app starts an in-flight "GET" request to "https://api.example.com/private?token=abc" through the hooked HTTP client
+    And the app calls "startSessionRecording()" so session recording becomes active before that request completes
+    And the in-flight request to "https://api.example.com/private?token=abc" completes with status 200
+    And the app sends a "GET" request to "https://api.example.com/after-restart" through the hooked HTTP client and receives status 200
+    And the SDK flushes
+    Then session recording should be active
+    And no delivered "$snapshot" event should contain an "rrweb/network@1" item for "https://api.example.com/private?token=abc"
+    And no delivered "$snapshot" event should contain "token=abc"
+    And the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/after-restart"
+
+  Scenario: Session replay is explicitly stopped while a request is running
+    Given the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
+    And the app starts an in-flight "GET" request to "https://api.example.com/private?token=abc" through the hooked HTTP client
+    When the app calls "stopSessionRecording()" and then "startSessionRecording()" while "https://api.example.com/private?token=abc" is still running
+    And the in-flight request to "https://api.example.com/private?token=abc" completes with status 200
+    And the app sends a "GET" request to "https://api.example.com/after-restart" through the hooked HTTP client and receives status 200
+    And the SDK flushes
+    Then session recording should be active
+    And no delivered "$snapshot" event should contain an "rrweb/network@1" item for "https://api.example.com/private?token=abc"
+    And no delivered "$snapshot" event should contain "token=abc"
+    And the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/after-restart"
+
   Scenario: Request starting while the user is opted out is not recorded when optIn runs before completion
     Given the SDK is initialized with token "test-token", the user opted out, local network timing set to true, and remote config "capturePerformance" set to true
     When the app starts an in-flight "GET" request to "https://api.example.com/started-opted-out" through the hooked HTTP client
@@ -442,6 +467,16 @@ Feature: Session Replay Network Timing
     Then the recorded request item for "https://api.example.com/no-visible-end" should have "timestamp" equal to 1760000000000
     And the recorded request item should omit the "duration" field and not set it to 0 or null
 
+  Scenario: The wall clock steps back while a request is running
+    Given the SDK clock is fixed at epoch time 1760000000000 ms
+    And the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
+    When the app starts a "GET" request to "https://api.example.com/ping" through the hooked HTTP client at wall-clock epoch time 1760000000000 ms
+    And 300 ms of real elapsed time passes while the device wall clock steps backward by 350 ms (50 ms before the start time) so the request completes with status 200 at wall-clock epoch time 1759999999950 ms
+    And the SDK flushes
+    Then the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/ping" with "responseStatus" equal to 200 and "timestamp" equal to 1760000000000
+    And the recorded request item should have "duration" equal to 0 (when derived from the wall clock) or 300 (when derived from a monotonic clock), and never -50 or negative
+    And when the outer "rrweb/network@1" event is stamped with the request end, its "timestamp" should be greater than or equal to the recorded request item "timestamp"
+
   # Requirement: Requests without a response
 
   Scenario: Connection failure before any response omits responseStatus and transferSize
@@ -480,6 +515,17 @@ Feature: Session Replay Network Timing
     And the SDK flushes
     Then the recorded request item for "https://api.example.com/large" should have "responseStatus" equal to 200 and "duration" equal to 300
     And the recorded request item should omit "transferSize" and not set it to 1000500, 10500, 500, 0, or null
+
+  Scenario: The app closes or cancels the response body before it is complete, where the SDK offers it
+    Given an SDK whose HTTP hook observes the response body, where the SDK offers it
+    And the SDK clock is fixed at epoch time 1760000000000 ms
+    And the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
+    When the app sends a "POST" request with a 500-byte body to "https://api.example.com/large" at epoch time 1760000000000 ms
+    And the response headers arrive 100 ms later at epoch time 1760000000100 ms with status 200 and header "Content-Length" set to "1000000"
+    And the app reads 10 bytes and closes or cancels the response body before it is complete 250 ms after request start at epoch time 1760000000250 ms
+    And the SDK flushes
+    Then the recorded request item for "https://api.example.com/large" should have "responseStatus" equal to 200, "timestamp" equal to 1760000000000, and "duration" equal to 250
+    And the recorded request item should omit "transferSize" and not set it to 1000500, 1000000, 510, 500, 10, 0, or null
 
   Scenario: Failure after a followed 302 redirect records original URL and omits responseStatus and transferSize
     Given "https://api.example.com/old" responds with status 302 redirecting to unreachable "https://down.example.com/new"
@@ -541,6 +587,14 @@ Feature: Session Replay Network Timing
     And the server responds with status 200, header "Content-Length" set to "2048", and no response body
     And the SDK flushes
     Then the recorded request item for "https://api.example.com/archive.tar" should have "method" equal to "HEAD" and "responseStatus" equal to 200
+    And the recorded request item should omit "transferSize" and not set it to 2048, 0, or null
+
+  Scenario: An uncached 304 response with Content-Length omits transferSize
+    Given the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
+    When the app sends a "GET" request with no body to "https://api.example.com/conditional" through the hooked HTTP client
+    And the origin server responds with an uncached status 304 response carrying header "Content-Length" set to "2048" and no response body
+    And the SDK flushes
+    Then the recorded request item for "https://api.example.com/conditional" should have "responseStatus" equal to 304
     And the recorded request item should omit "transferSize" and not set it to 2048, 0, or null
 
   Scenario: HTTP client cache hit reports transferSize zero, where the SDK offers it
@@ -849,6 +903,15 @@ Feature: Session Replay Network Timing
     Then neither project A nor project B should receive a "$snapshot" event containing an "rrweb/network@1" item for "https://api.example.com/waiting-in-batch"
     And project A should receive the already-captured "$snapshot" event for "https://api.example.com/captured-first"
     And project B should receive a "$snapshot" event containing 1 "rrweb/network@1" item for "https://api.example.com/project-b-after-close"
+
+  Scenario: A request waits in a batch when stopSessionRecording() is called, where the SDK offers it
+    Given an SDK that batches completed replay records before capturing a "$snapshot" event, where the SDK offers it
+    And the SDK is initialized with token "test-token", no hold on the replay buffer, local network timing set to true, remote config "capturePerformance" set to true, and session recording active in session "session-a"
+    And a "GET" request to "https://api.example.com/waiting-in-batch" completes while session recording is active and its item is placed in the waiting replay batch
+    When the app calls "stopSessionRecording()" before the SDK captures a "$snapshot" event from that waiting batch
+    And the SDK flushes
+    Then the waiting replay batch should be finalized and delivered in the stopped session "session-a"
+    And the delivered "$snapshot" events in session "session-a" should contain 1 "rrweb/network@1" item for "https://api.example.com/waiting-in-batch"
 
   Scenario: Completed request awaiting late recording at reset is dropped from both users, where the SDK offers it
     Given an SDK that can record a completed request late after capture was paused, where the SDK offers it

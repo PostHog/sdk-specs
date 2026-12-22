@@ -14,7 +14,7 @@ Each request item SHALL use these fields:
 | `method` | string | The HTTP method |
 | `responseStatus` | integer | The HTTP status code. Omitted when there is no response (see "Requests without a response") |
 | `timestamp` | integer | Request start, in epoch milliseconds (see "Request start and duration") |
-| `duration` | integer | Milliseconds from request start to request end. Omitted when the SDK cannot see the end (see "Request start and duration") |
+| `duration` | integer | Non-negative milliseconds (`>= 0`) from request start to request end. Omitted when the SDK cannot see the end (see "Request start and duration") |
 | `initiatorType` | string | Always `"fetch"` |
 | `entryType` | string | Always `"resource"` |
 | `transferSize` | integer | Size in bytes (see "Transfer size") |
@@ -33,12 +33,13 @@ records use the browser field names" and "Mobile replay network masking callback
 `requestHeaders`, `responseHeaders`, `requestBody` and `responseBody` to an item that this capability
 records, rewrite the item, or drop it.
 
-Reference: posthog-android `origin/main` `08300a34e`
-(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:87-101` builds the item, the payload
-and the plugin event, stamped with the request end;
+Reference: posthog-android `origin/main` `0175fcc83`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:209-238` builds the item, the payload
+and the plugin event, stamped with `maxOf(start, end)` at `:211-212`, `:238`;
 `posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1225-1234`
-builds the `$snapshot` event. `posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:10-33`
-builds it when the replay handler does not take the record). posthog-ios `origin/main` `bbdafdaad`
+builds the `$snapshot` event; `PostHogOkHttpInterceptor.kt:245-255` captures the `$snapshot` event
+directly through `lifecycleToken.instance.capture(...)` when the replay handler does not take the
+record). posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/NetworkSample.swift:28-46` builds the item and omits empty fields;
 `PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:197-207` builds the payload
 and the event, stamped with the request start;
@@ -55,13 +56,15 @@ the status in `status` (`packages/browser-common/src/replay/network-plugin.ts:49
 Covering test: posthog-ios `PostHogTests/NetworkSampleTest.swift:29-52` (all fields) and `:74-91`
 (empty fields omitted); `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (plugin name,
 through a manual wrapper). posthog-android
-`posthog/src/test/java/com/posthog/PostHogOkHttpInterceptorTest.kt:188-216` (plugin name) and
+`posthog/src/test/java/com/posthog/PostHogOkHttpInterceptorTest.kt:225-253` (plugin name and replay
+handler batching), `:354-366` (`timestamp` and `duration`), `:473-515` (`transferSize`), `:615-624`
+(`name`), `:1054-1070` (event timestamp stamped with request end) and
 `posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1369`
-(`$snapshot_source`). No posthog-android test asserts an item field. posthog-flutter
+(`$snapshot_source`). posthog-flutter
 `example/ios/RunnerTests/RunnerTests.swift:203-255` and
 `posthog_flutter/android/src/test/kotlin/com/posthog/flutter/SnapshotSenderTest.kt:31-70` (item fields,
-omitted status and size, and on Android the shifted start and the end event timestamp). No native SDK
-test asserts the event timestamp.
+omitted status and size, and on Android the shifted start and the end event timestamp). posthog-ios does
+not assert the event timestamp in unit tests.
 
 #### Scenario: A completed request is recorded
 - **GIVEN** network timing capture is on and session replay is active

@@ -60,7 +60,7 @@ Modifier.postHogUnmask()
 6. **Preserve privacy in screenshots.** Native mobile replay always records screenshots; posthog-ios 4.0 and posthog-android 4.0 removed wireframe recording and its `screenshotMode` / `screenshot` options. Screenshot-based recorders must discover sensitive rectangles synchronously with capture where possible and draw masks into the screenshot bitmap/canvas before converting it to base64/PNG/WebP. If a concurrent screen change makes mask rectangles unreliable, implementations should discard that snapshot rather than upload a potentially stale/unmasked image.
 7. **Treat password and sensitive controls specially.** Password/secure text fields remain masked even when broad text masking is disabled. Native implementations inspect secure text traits/input types or obscured text widgets in addition to global masking settings.
 8. **Treat images conservatively when configured.** Mobile screenshot implementations mask image views or render-image objects when image masking is enabled, while allowing platform-specific heuristics for safe bundled assets or symbols.
-9. **Apply mandatory replay network protections.** Browser and mobile network replay capture are opt-in for headers and bodies (on mobile, both the local option and the remote `sessionRecording.networkPayloadCapture` boolean must be `true`, and network timing capture must be active; see "Mobile replay header and body capture is opt-in"). Sensitive-header redaction (including authorization, cookies, API keys, and CSRF tokens), payload-size limits, host body exclusions, URL credential and `#fragment` removal on mobile (`session-replay-network-timing`, "Recorded URL"), and PostHog ingestion-path filtering (on mobile, `session-replay-network-timing`, "Own ingestion requests") apply regardless of custom masking and run before a custom callback. A request dropped by mandatory filtering does not reach the callback. These cleaners protect callback inputs and are not reapplied to callback outputs; callbacks are responsible for sensitive data they add or restore. For mobile rules, see "Mobile replay redacts sensitive headers", "Mobile replay records only bodies it can read without affecting the app", "Mobile replay bounds the size of a recorded body", "React Native captures network headers and bodies in JavaScript", and "Mobile replay network records use the browser field names".
+9. **Apply mandatory replay network protections.** Browser and mobile network replay capture are opt-in for headers and bodies (on mobile, both the local option and the remote `sessionRecording.networkPayloadCapture` boolean must be `true`, network timing capture must be active, and session replay must stay continuously active from request start until emission, excluding background capture pauses and automatic session rotation; wrapper SDKs mirror replay-active state pushed from native with a monotonic generation token, treat unknown as off, and re-check synchronously on native before queueing; see "Mobile replay header and body capture is opt-in"). Sensitive-header redaction (including authorization, cookies, API keys, CSRF tokens, and on mobile `location`, `appcheck`, and `jwt`), payload-size limits, host body exclusions, protobuf/ConnectRPC/gRPC and best-effort non-whitespace ASCII control-character body exclusions on mobile, URL credential and `#fragment` removal on mobile (`session-replay-network-timing`, "Recorded URL"), and PostHog ingestion-path filtering (on mobile, `session-replay-network-timing`, "Own ingestion requests") apply regardless of custom masking and run before a custom callback, without delaying the app's HTTP request, response delivery, `read()`, or `close()`. A request dropped by mandatory filtering does not reach the callback. These content cleaners protect callback inputs and are not reapplied to callback outputs (callbacks are responsible for sensitive data they add or restore); runtime capture and lifecycle gates are checked both before invoking the callback and after it returns before queueing or emitting. For mobile rules, see "Mobile replay redacts sensitive headers", "Mobile replay records only bodies it can read without affecting the app", "Mobile replay bounds the size of a recorded body", "React Native captures network headers and bodies in JavaScript", and "Mobile replay network records use the browser field names".
 10. **Allow custom body scrubbing to replace default body scrubbing.** Without a custom callback, eligible request and response bodies pass through the default body-content scrubber (payment-card numbers, US SSNs, and case-insensitive secret keywords). When a network capture masking callback (for example, `maskCapturedNetworkRequestFn` in posthog-js or `maskCapturedNetworkRequest` on mobile; see "Browser replay network body scrubber replacement" and "Mobile replay network masking callback") is supplied, it replaces that scrubber: default keyword and other body-content heuristics run neither before nor after the callback. The callback is responsible for sanitizing retained bodies and can modify or drop the request; its inputs have already undergone mandatory cleaning and can contain absent bodies, host-deny markers, or size-limit replacement markers. The deprecated posthog-js `maskNetworkRequestFn` is a browser-only URL compatibility shim that also disables default body scrubbing when no modern callback is supplied; use the modern hook to sanitize bodies or disable body capture. The modern callback takes precedence when both hooks are supplied.
 11. **Fail closed for uncertain snapshots.** Mask tree discovery/parsing failures, missing contexts, invalid images, timeout/cancellation, or screen changes should skip the affected replay snapshot or emit no maskable payload rather than crash the app or send known-sensitive unredacted data.
 
@@ -85,9 +85,9 @@ Modifier.postHogUnmask()
 
 - **Setup:** replay privacy configuration is installed when session replay starts or the replay recorder is initialized.
 - **Capture:** every DOM event, screenshot, or replay network event is filtered/redacted before serialization.
-- **Remote-config update:** browser replay can update masking and network-capture options from remote config while preserving local overrides. Mobile replay applies the cached `masking.mobile` and `networkPayloadCapture` flags at install and re-resolves them on each remote config endpoint update, including mid-session (dropping frames not yet handed to the upload queue when a resolved UI masking flag gets stricter, and omitting headers or bodies from in-flight network records if the matching `networkPayloadCapture` flag turns off before `maskCapturedNetworkRequest` or emission).
+- **Remote-config update:** browser replay can update masking and network-capture options from remote config while preserving local overrides. Mobile replay applies the cached `masking.mobile` and `networkPayloadCapture` flags at install and re-resolves them on each remote config endpoint update, including mid-session (dropping frames not yet handed to the upload queue when a resolved UI masking flag gets stricter, and omitting headers or bodies from in-flight network records if the matching `networkPayloadCapture` flag turns off before `maskCapturedNetworkRequest` or after it returns before queueing or emission).
 - **View updates:** explicit mask/unmask modifiers update marker state as UI nodes mount, change, or unmount.
-- **Teardown:** stopping replay stops further capture; marker state on app views remains framework-owned unless removed by the modifier/component lifecycle.
+- **Teardown:** stopping replay stops further capture (and on mobile discards any in-flight partial body copy and omits headers and bodies for any request that was inactive at start or stopped before emission, even if replay restarts); marker state on app views remains framework-owned unless removed by the modifier/component lifecycle.
 
 ## Error handling
 
@@ -101,7 +101,7 @@ Modifier.postHogUnmask()
 
 - Masks must be computed against the same UI state that is serialized or screenshotted. If the UI changes during capture and the implementation can detect that race, it should discard the snapshot.
 - Explicit unmask markers take precedence over explicit mask markers and global category masks where a platform exposes both concepts.
-- Mandatory replay-network header redaction, payload-size limiting, and ingestion-path filtering happen before custom user masking callbacks. Default body-content scrubbing and custom callbacks are alternative strategies, not sequential stages.
+- Mandatory replay-network header redaction, payload-size limiting, and ingestion-path filtering happen before custom user masking callbacks. Default body-content scrubbing and custom callbacks are alternative strategies, not sequential stages. On mobile, post-copy redaction, strict text decoding and control-character checking, scrubbing, `maskCapturedNetworkRequest`, and record serialization run off the app's HTTP request/response path (a serial SDK background queue/executor on multi-threaded native SDKs, or a later event-loop macrotask on single-threaded JS/Dart runtimes, backed by an in-memory-only bounded pending queue of at most 32 records and 16,000,000 copied body bytes, including any record currently executing post-copy steps or `maskCapturedNetworkRequest`), and runtime capture and lifecycle gates are re-checked both before and after `maskCapturedNetworkRequest`.
 - Password/secure input masking takes precedence over disabled broad text masking.
 
 ## Interactions
@@ -705,9 +705,47 @@ remote config is available, cached or fetched, both settings are off.
 
 The SDK SHALL check the resolved header and body settings when a request starts (so it does not read
 or copy a body while body capture is off) and SHALL re-check them before invoking
-`maskCapturedNetworkRequest` or emitting the record. If a remote config update turns header capture
-or body capture off while a request or response-body read is in flight, the SDK MUST omit the
-affected headers or bodies before `maskCapturedNetworkRequest` runs and from the emitted record.
+`maskCapturedNetworkRequest` and again after it returns before queueing or emitting the record. If a
+remote config update turns header capture or body capture off while a request or response-body read
+is in flight (or while `maskCapturedNetworkRequest` is queued or running), the SDK MUST omit the
+affected headers or bodies before `maskCapturedNetworkRequest` runs (when already off at that point)
+and from the emitted record.
+
+Headers and bodies SHALL be recorded only when session replay was active at request start and stayed
+continuously active (excluding background capture pauses per `session-replay-network-timing`,
+"Capture gates") until the record is emitted. Automatic session rotation while session replay
+remains continuously enabled (per `session-replay-network-timing`, "Delivery and session") is not
+replay becoming inactive; only replay actually stopping or being disabled counts as inactive. If
+session replay was inactive at request start or became inactive at any point before emission — even
+if replay restarts before response completion or emission — the SDK MUST NOT read or copy body bytes
+while inactive or after replay stops, MUST discard any partial body copy, and MUST omit
+`requestHeaders`, `responseHeaders`, `requestBody` and `responseBody` before
+`maskCapturedNetworkRequest` runs and from any emitted record. Timing-only fields still follow
+`session-replay-network-timing`.
+
+In wrapper or hybrid SDKs that capture headers or bodies in a managed runtime (`posthog-react-native`,
+`posthog-flutter`), `isSessionReplayActive()` (and any native-owned remote gates) crosses an
+asynchronous bridge or method channel (`posthog-react-native`
+`packages/react-native/src/posthog-rn.ts:3973-3990` at `posthog-js` `716704661`; `posthog-flutter`
+`posthog_flutter/lib/src/posthog_flutter_io.dart:1372-1384` at `43b46e88`). The managed layer MUST
+NOT delay outgoing requests or responses waiting on an asynchronous bridge or channel call. Instead,
+the native SDK pushes replay-active and native-owned remote gate changes to a local synchronous
+in-memory mirror in the managed layer, paired with a monotonic replay-activation generation token so
+native detects a stop and restart across a bridge hop. The managed layer MUST treat unknown or
+uninitialized mirrored state as `false` (off) so no body is read or copied until state is known
+active, MUST re-check that mirror (and continuous-active state) before invoking
+`maskCapturedNetworkRequest` and after it returns, and passes finished records (with the captured
+replay-activation generation token and lifecycle generation token per `session-replay-network-timing`,
+"Delivery and session") to the native SDK. On receipt, before queueing `$snapshot`, the native SDK
+MUST synchronously re-check its gates: it MUST drop the entire record when
+`isSessionReplayActive()`, active session, opt-out, or remote `capturePerformance` fails, or when
+`reset()`, `optOut()`, or `close()` occurred after the request started (even if `optIn()`, a new
+session, or a new `setup()` made `isSessionReplayActive()` true again before native processed the
+bridge message). Header or body stripping applies only when the request's lifecycle stayed valid
+and `isSessionReplayActive()` and `capturePerformance` remain active, while the corresponding
+native-owned `networkPayloadCapture` toggle is off or only replay stopped and restarted across a
+bridge hop (replay-activation generation mismatch): in that case, the native SDK MUST strip
+`requestHeaders`/`responseHeaders` and/or `requestBody`/`responseBody`.
 
 `sessionRecording.networkPayloadCapture` is project-scoped config, not user-scoped state. `reset()`
 MUST NOT clear the cached or active `networkPayloadCapture` values; sessions after `reset()` keep
@@ -720,10 +758,11 @@ option is off, the remote `capturePerformance` network timing value is off, or s
 active — the SDK MUST NOT record headers or bodies and MUST NOT read or copy a body. The
 `posthog-ios` manual async wrappers (`postHogData`, `postHogUpload`, `postHogDownload`) MUST check
 all three network timing gates (local `captureNetworkTelemetry`, remote `capturePerformance`, and
-active session replay) in addition to the header or body opt-in before recording headers or bodies
-or reading/copying a body (the timing-gate exception in `session-replay-network-timing`, "Capture
-gates", applies to timing-only fields only), while `maskCapturedNetworkRequest` (when supplied)
-still runs on any timing-only record those manual wrappers emit.
+active session replay, including continuous active replay from start to emission) in addition to the
+header or body opt-in before recording headers or bodies or reading/copying a body (the timing-gate
+exception in `session-replay-network-timing`, "Capture gates", applies to timing-only fields only),
+while `maskCapturedNetworkRequest` (when supplied) still runs on any timing-only record those manual
+wrappers emit.
 
 Reference: the two settings and their remote keys come from `posthog-js` `origin/main` `716704661`
 (`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:767-790`,
@@ -733,7 +772,7 @@ Reference: the two settings and their remote keys come from `posthog-js` `origin
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:8-30`). The remote key is served to
 every SDK (`posthog/models/remote_config.py:161` and
 `rust/feature-flags/src/handler/session_recording.rs:86-89`, `PostHog/posthog` `origin/master`
-`91bf421c399`). Mobile differs from the browser on purpose in four ways:
+`91bf421c399`). Mobile differs from the browser on purpose in six ways:
 
 - Both sides must be `true`. In the browser a remote `true` is enough unless the local option is
   `false`. Mobile network timing already requires both local and remote to be on (`posthog-ios`
@@ -748,6 +787,12 @@ every SDK (`posthog/models/remote_config.py:161` and
   alone (`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:787`).
 - The options are named `captureNetworkHeaders` and `captureNetworkBodies`, next to
   `captureNetworkTelemetry`. The browser names are `recordHeaders` and `recordBody`.
+- Session replay must stay continuously active from request start until emission (excluding
+  background capture pauses); `posthog-android` at `0175fcc83`
+  (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:46-52,145-163`) currently checks
+  `isSessionReplayActive()` only at completion.
+- Wrapper SDKs mirror replay-active state (and native-owned remote gates) locally and treat unknown
+  state as off, then re-check synchronously on native before queueing `$snapshot`.
 
 #### Scenario: Nothing is recorded by default
 - **GIVEN** a mobile SDK that records network requests into session replay, with `captureNetworkHeaders` and `captureNetworkBodies` not set
@@ -808,20 +853,56 @@ every SDK (`posthog/models/remote_config.py:161` and
 - **AND** a request with `Content-Type: application/json` starts and completes while session replay is active in the new session, before a newer remote config arrives
 - **THEN** the recorded request in the new session includes `requestHeaders` with `content-type: application/json`
 
+#### Scenario: A request sent while replay is stopped omits headers and bodies even if replay restarts
+- **GIVEN** `captureNetworkHeaders` and `captureNetworkBodies` are `true`, network timing capture is on, and remote `recordHeaders` and `recordBody` are `true`
+- **AND** session replay is stopped
+- **WHEN** the app sends a `POST` request with `Content-Type: application/json` and a JSON body
+- **AND** session replay restarts before the `200` JSON response finishes
+- **THEN** the SDK does not read or copy either body
+- **AND** any emitted record has no `requestHeaders`, `responseHeaders`, `requestBody` or `responseBody`
+
+#### Scenario: Stopping replay mid-stream discards a partial body copy even if replay restarts
+- **GIVEN** `captureNetworkHeaders` and `captureNetworkBodies` are `true`, network timing capture is on, remote `recordHeaders` and `recordBody` are `true`, and session replay is active
+- **AND** a `200` JSON response arrives in two chunks and the app reads the first chunk
+- **WHEN** session replay stops after the first chunk and restarts before the app reads the second chunk and reaches EOF
+- **THEN** the SDK discards the partial copy and stops copying while replay is inactive and after it stops
+- **AND** any emitted record has no `requestHeaders`, `responseHeaders`, `requestBody` or `responseBody`
+
+#### Scenario: A wrapper SDK treats unknown mirrored replay state as off and re-checks natively before queueing
+- **GIVEN** a wrapper SDK (`posthog-react-native` or `posthog-flutter`) initialized with `captureNetworkHeaders` and `captureNetworkBodies` set to `true`, local network timing on, remote `capturePerformance: true`, and remote `sessionRecording.networkPayloadCapture: { "recordHeaders": true, "recordBody": true }`
+- **AND** its managed-layer local mirror of replay-active state is initially unknown (before the first native state push arrives)
+- **WHEN** the app sends a `POST` request to `https://api.example.com/startup` with `Content-Type: application/json` and a JSON body while the mirror is unknown
+- **THEN** any emitted `rrweb/network@1` item for `https://api.example.com/startup` omits `requestHeaders`, `responseHeaders`, `requestBody` and `responseBody`
+- **WHEN** the initial native state push sets the mirror to active and a second `POST` request to `https://api.example.com/active` completes while native replay stays active
+- **THEN** one `rrweb/network@1` item is emitted for `https://api.example.com/active` with `requestHeaders` and `requestBody`/`responseBody`
+- **WHEN** a third `POST` request to `https://api.example.com/restarted` completes while the mirror still reports the prior active generation, then native stops and restarts session replay before receiving that record across the bridge
+- **THEN** any emitted `rrweb/network@1` item for `https://api.example.com/restarted` omits `requestHeaders`, `responseHeaders`, `requestBody` and `responseBody`
+- **WHEN** a fourth `POST` request to `https://api.example.com/dropped` completes while the mirror still reports active, and native session replay stops before the native SDK receives the record across the bridge
+- **THEN** the native SDK synchronously re-checks `isSessionReplayActive()` and drops the record instead of queueing `$snapshot`
+
 ### Requirement: Mobile replay redacts sensitive headers
 
 Where a mobile SDK records network headers into session replay, it SHALL replace the value of every
 sensitive request and response header with the exact string `redacted` before the headers are passed
-to `maskCapturedNetworkRequest`, queued, stored or sent. The header name stays (normalized to lower
+to `maskCapturedNetworkRequest`, added to the replay (`$snapshot`) queue, written to disk or passed
+across an SDK boundary. The header name stays (normalized to lower
 case per "Mobile replay network records use the browser field names"). This applies whether or not a
 callback is supplied, regardless of the header value (including an empty string, whitespace, or
 multiple values for that header name, which collapse to a single `redacted` value).
 
 A header is sensitive when its name, compared without regard to case, is one of `authorization`,
 `x-forwarded-for`, `cookie`, `set-cookie`, `x-api-key`, `x-real-ip`, `remote-addr`, `forwarded`,
-`proxy-authorization`, `x-csrf-token`, `x-csrftoken`, `x-xsrf-token`, or contains one of `auth`,
-`token`, `secret`, `session`, `api-key`, `apikey`, `api_key`, `credential`, `password`, `passwd`,
-`cookie`, `csrf`, `xsrf`.
+`proxy-authorization`, `x-csrf-token`, `x-csrftoken`, `x-xsrf-token`, `location`, or contains one of
+`auth`, `token`, `secret`, `session`, `api-key`, `apikey`, `api_key`, `credential`, `password`,
+`passwd`, `cookie`, `csrf`, `xsrf`, `appcheck`, `jwt`.
+
+The 13 exact names and 15 substrings keep `Content-Location` and `X-*-Location` headers (such as
+`X-User-Location` or `X-Geo-Location`, unless the header name also matches a sensitive substring
+such as `X-Session-Location`) unredacted while redacting unfollowed `3xx` `Location`
+redirect targets (which can carry OAuth codes or fragments such as `#access_token=...`),
+`X-Firebase-AppCheck` tokens, and `X-JWT*` headers. Redacting exact `location` also redacts
+`201 Created` `Location` headers (tracked as a trade-off in
+`openspec/changes/archive/2026-12-22-add-mobile-replay-network-headers-bodies/design.md`).
 
 The SDK records the headers it can read from the request and response objects of its capture hook.
 Headers that the platform network stack adds after that hook are not recorded. When the HTTP client
@@ -833,7 +914,9 @@ under the same rules. When a request fails before any response arrives (see
 
 Reference: `packages/browser-common/src/replay/network-config.ts:88-157`, tests
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:90-116,372-388,406-433,511-527`,
-`posthog-js` `origin/main` `716704661`.
+`posthog-js` `origin/main` `716704661` (which currently lists 12 unique exact names — `authorization`
+appears twice at lines 89 and 91 — and 13 substrings). Adding exact `location` and substrings
+`appcheck` and `jwt` is new mobile behavior, tracked as a follow-up for `posthog-js`.
 
 #### Scenario: A known sensitive header is redacted in both directions
 - **GIVEN** header capture is enabled with no callback
@@ -871,6 +954,14 @@ Reference: `packages/browser-common/src/replay/network-config.ts:88-157`, tests
 - **WHEN** the app requests `https://api.example.com/old` and the HTTP client follows the redirect
 - **THEN** one request is recorded with `responseHeaders` containing `x-hop: final`
 
+#### Scenario: Mobile-specific sensitive headers are redacted without over-redacting location variants
+- **GIVEN** header capture is enabled with no callback
+- **AND** a request has `X-Firebase-AppCheck: appcheck-tok`, `X-JWT: jwt-val`, `X-JWT-Assertion: assertion-val`, `X-User-Location: home` and `Content-Type: application/json`
+- **AND** its unfollowed `302` response has `Location: myapp://callback?code=abc#access_token=xyz`, `Content-Location: /v1/item` and `X-Geo-Location: EU`
+- **WHEN** the request is recorded into replay
+- **THEN** the recorded request headers `x-firebase-appcheck`, `x-jwt` and `x-jwt-assertion` and the recorded response header `location` all have the value `redacted`
+- **AND** `x-user-location` is `home`, `content-type` is `application/json`, `content-location` is `/v1/item` and `x-geo-location` is `EU`
+
 ### Requirement: Mobile replay records only bodies it can read without affecting the app
 
 Where a mobile SDK records network bodies into session replay, it SHALL record a body only when it
@@ -887,8 +978,12 @@ For each request body and each response body, the SDK SHALL apply the following 
      request, a `1xx`, `204` or `304` response, a request or response declaring `Content-Length: 0`,
      or a request that failed before any response arrived);
    - the `Content-Type` header value contains `image/`, `video/`, `audio/`, `font/`,
-     `application/octet-stream`, `application/pdf`, `application/zip` or `application/wasm`,
-     compared without regard to case (including when parameters such as `; charset=utf-8` follow);
+     `application/octet-stream`, `application/pdf`, `application/zip`, `application/wasm`,
+     `application/proto`, `+proto`, `application/x-protobuf`, `application/protobuf`,
+     `application/x-google-protobuf`, `application/vnd.google.protobuf` or `application/grpc`,
+     compared without regard to case (including when parameters such as `; charset=utf-8` or
+     suffixes such as `application/connect+proto`, `application/grpc+proto` and
+     `application/grpc-web` follow);
    - for a request, the body is a one-shot or streamed source that reading would consume;
    - for a response, the `Content-Type` header value contains `text/event-stream`, compared without
      regard to case;
@@ -915,8 +1010,11 @@ For each request body and each response body, the SDK SHALL apply the following 
    marker is recorded; else the SDK decodes the copied bytes strictly using the text charset
    declared in `Content-Type` when supported by the platform (defaulting to UTF-8). If the bytes are
    not valid text in that encoding (for example, raw protobuf bytes, binary payloads without a
-   `Content-Type`, or binary file parts in `multipart/form-data`), the SDK MUST omit the body key
-   and MUST NOT emit lossy `U+FFFD` replacement characters, Latin-1 mojibake or base64.
+   `Content-Type`, or binary file parts in `multipart/form-data`), or if the decoded string contains
+   any ASCII control character other than `\t` (`U+0009`), `\n` (`U+000A`) and `\r` (`U+000D`) —
+   specifically `U+0000`–`U+0008`, `U+000B`–`U+000C`, `U+000E`–`U+001F` or `U+007F` — the SDK MUST
+   omit the body key and MUST NOT emit lossy `U+FFFD` replacement characters, Latin-1 mojibake or
+   base64.
 
 A response reaching step 4 (including one with a missing, negative such as `-1`, or non-numeric
 `Content-Length`) is copied passively. The SDK MUST NOT read a response body ahead of the app or
@@ -936,16 +1034,23 @@ the SDK copies bytes only as the app reads them and follows these emission rules
   `session-replay-network-timing`. An existing zero-copy timing wrapper used under
   `session-replay-network-timing` (such as `posthog-android`'s `PostHogNetworkTimingResponseBody`,
   `posthog/src/main/java/com/posthog/internal/PostHogNetworkTimingResponseBody.kt`, wired at
-  `posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:70-89,311-327` at `0175fcc83`) is
-  permitted on non-bodyless, non-`text/event-stream` responses; truly bodyless responses (`HEAD`,
-  `1xx`, `204`, `304`, `Content-Length: 0`) and `text/event-stream` responses MUST NOT be wrapped
-  even for timing. A step 2 (denied host) or step 3 (declared `Content-Length > 1,000,000`) response
-  wrapped only for timing keeps its placeholder marker when the response finishes, closes early or
-  fails mid-body, because the marker comes from the URL host or headers without copying partial body
-  bytes.
+  `posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:70-89,311-327` at `0175fcc83`,
+  whose `hasBodyToRead` does not inspect `Content-Type`) is permitted on non-bodyless responses,
+  including `text/event-stream`; `session-replay-privacy` only forbids copying or buffering body bytes
+  and adding a body-capture wrapper on `text/event-stream` (omitting `responseBody`), leaving
+  zero-copy timing wrappers to `session-replay-network-timing`. Truly bodyless responses (`HEAD`,
+  `1xx`, `204`, `304`, `Content-Length: 0`) MUST NOT be wrapped even for timing. A step 2 (denied
+  host) or step 3 (declared `Content-Length > 1,000,000`) response wrapped only for timing keeps its
+  placeholder marker when the response finishes, closes early or fails mid-body, because the marker
+  comes from the URL host or headers without copying partial body bytes. When a step 1, 2 or 3
+  response is wrapped in a zero-copy timing wrapper under `session-replay-network-timing` and closes
+  early or fails mid-body before completion, `transferSize` is omitted per
+  `session-replay-network-timing` ("Transfer size"), while step 2 and step 3 responses keep their
+  placeholder `responseBody` marker.
 - **Early close, cancel or read error:** If the app closes or cancels a step 4 response before the
   response body finishes, or a read error cuts off the response body, the SDK discards the partial
-  copy and omits `responseBody` from the emitted record.
+  copy and omits both `transferSize` (per `session-replay-network-timing`, "Transfer size") and
+  `responseBody` from the emitted record.
 - **Unread response stream:** If the app never reads or closes an eligible response stream that the
   SDK wrapped in step 4, no record is emitted for that request.
 
@@ -974,10 +1079,18 @@ matches `posthog-js`'s `XMLHttpRequest` path
 (`packages/browser-common/src/replay/network-plugin.ts:305-312`; `fetch` at `:789-792,991-1001`
 writes the deny marker even when no request body was sent). Strict text decoding (omitting undecoded
 `Content-Encoding` and invalid UTF-8 bytes rather than lossy `TextDecoder` replacement at
-`packages/browser-common/src/replay/network-plugin.ts:757`), the `text/event-stream` rule, copying
-only as the app reads, and the stream emission rules above are new mobile behavior: the browser
-refuses chunked responses (`packages/browser-common/src/replay/network-plugin.ts:576-605`) and stops
-a cloned body read after 500 ms (`packages/browser-common/src/replay/network-plugin.ts:612`).
+`packages/browser-common/src/replay/network-plugin.ts:757`), excluding protobuf, ConnectRPC and gRPC
+content types (`application/proto`, `+proto`, `application/x-protobuf`, `application/protobuf`,
+`application/x-google-protobuf`, `application/vnd.google.protobuf` and `application/grpc`),
+rejecting decoded strings containing ASCII control characters other than `\t`, `\n` and `\r`
+(`U+0000`–`U+0008`, `U+000B`–`U+000C`, `U+000E`–`U+001F` and `U+007F`) as a best-effort heuristic
+for unlabelled binary payloads (see
+`openspec/changes/archive/2026-12-22-add-mobile-replay-network-headers-bodies/design.md` for the
+single-field/fields-4–15 protobuf edge case), the `text/event-stream` rule, copying only as the app
+reads, and the stream emission rules above are new mobile behavior: the browser refuses chunked
+responses
+(`packages/browser-common/src/replay/network-plugin.ts:576-605`) and stops a cloned body read after
+500 ms (`packages/browser-common/src/replay/network-plugin.ts:612`).
 
 #### Scenario: A binary body is not recorded
 - **GIVEN** body capture is enabled
@@ -1019,6 +1132,15 @@ a cloned body read after 500 ms (`packages/browser-common/src/replay/network-plu
 - **WHEN** the request completes
 - **THEN** one replay network record is emitted with neither `requestBody` nor `responseBody`
 
+#### Scenario: Protobuf, gRPC and control-character bodies are omitted
+- **GIVEN** body capture is enabled with no callback
+- **WHEN** the app sends requests and receives `200` responses with non-empty, valid-UTF-8, control-char-free body `"hello-proto"` for `Content-Type: application/x-protobuf`, `application/protobuf`, `application/x-google-protobuf`, `application/vnd.google.protobuf`, `application/grpc+proto`, `application/grpc-web` and `application/grpc`, and the 45-byte single-field token body `"\n+dGhpc2lzYXJlZnJlc2h0b2tlbnZhbHVlZm9yYWRh-_Q"` for `application/proto` and `application/connect+proto`
+- **AND** the app sends a `POST` request with no `Content-Type` whose body is a valid-UTF-8 two-field protobuf login message (`0x0a 0x0f "ada@example.com" 0x12 0x15 "hunter2-correct-horse"`)
+- **AND** the app receives a `200` `application/json` response containing RFC 8259-valid pretty-printed JSON `"{\r\n\t\"note\": \"café\"\n}"`
+- **THEN** none of the protobuf, ConnectRPC or gRPC body strings appears in any emitted record, and those bodies are omitted without copying or buffering body bytes
+- **AND** the two-field protobuf login body with no `Content-Type` is omitted because it contains control characters in `U+000E`–`U+001F`
+- **AND** the JSON response containing literal `\r`, `\n`, `\t` and non-ASCII UTF-8 is recorded
+
 #### Scenario: A response with no declared length is held until the body finishes
 - **GIVEN** body capture is enabled with a callback that returns its input
 - **AND** a request starting at `T` receives a `200` JSON response with no `Content-Length` in two chunks (`{"ok":` at `T + 100` ms and `true}` with end-of-stream at `T + 350` ms)
@@ -1030,10 +1152,10 @@ a cloned body read after 500 ms (`packages/browser-common/src/replay/network-plu
 
 #### Scenario: A response the app closes early emits without a response body
 - **GIVEN** body capture is enabled
-- **AND** a `200` JSON response arrives in two chunks
-- **WHEN** the app reads the first chunk and closes or cancels the response stream before EOF
+- **AND** a `200` JSON response declares `Content-Length: 100` and arrives in two chunks
+- **WHEN** the app reads only the first chunk (`10` bytes) and closes or cancels the response stream before EOF
 - **THEN** one replay network record is emitted with the request's URL, method, status and timing
-- **AND** it has no `responseBody`
+- **AND** it has no `transferSize` and no `responseBody`
 
 #### Scenario: An unread response stream emits no record
 - **GIVEN** body capture is enabled on a hook that copies response bytes as the app reads the stream
@@ -1088,8 +1210,8 @@ wrapper, per "Mobile replay records only bodies it can read without affecting th
 bytes and stops copying (discarding its capture buffer) as soon as the running total passes
 `1,000,000` bytes. The app still receives the complete body. If a response whose copy passed
 `1,000,000` bytes then finishes at EOF, `responseBody` is the marker; if it instead closes early or
-fails with a read error before EOF, `responseBody` is omitted per "Mobile replay records only bodies
-it can read without affecting the app".
+fails with a read error before EOF, `transferSize` and `responseBody` are omitted per "Mobile
+replay records only bodies it can read without affecting the app".
 
 This limit runs before `maskCapturedNetworkRequest` and applies whether or not a callback is
 supplied.
@@ -1150,16 +1272,27 @@ The SDK MUST run mandatory filtering and cleaning before invoking `maskCapturedN
 2. User credentials (`user:password@` and `user@`) and the URL fragment (`#fragment`) MUST already
    be stripped from the request URL under `session-replay-network-timing` ("Recorded URL") before
    `maskCapturedNetworkRequest` sees the record.
-3. The pre-emission re-check of resolved header and body settings MUST already have omitted any
-   headers or bodies whose setting turned off under "Mobile replay header and body capture is
-   opt-in", sensitive request and response headers MUST already be redacted under "Mobile replay
-   redacts sensitive headers", body eligibility and host-deny rules MUST already be applied under
-   "Mobile replay records only bodies it can read without affecting the app", and over-limit bodies
-   MUST already be replaced with the size marker under "Mobile replay bounds the size of a recorded
-   body".
+3. The pre-emission re-check of resolved header and body settings and continuous active session
+   replay MUST already have omitted any headers or bodies whose setting turned off or when session
+   replay was inactive at request start or stopped at any point before emission (even if restarted
+   before emission) under "Mobile replay header and body capture is opt-in", sensitive request and
+   response headers MUST already be redacted under "Mobile replay redacts sensitive headers", body
+   eligibility and host-deny rules MUST already be applied under "Mobile replay records only bodies
+   it can read without affecting the app", and over-limit bodies MUST already be replaced with the
+   size marker under "Mobile replay bounds the size of a recorded body".
 
-The SDK MUST NOT reapply those cleaners after `maskCapturedNetworkRequest`: the callback is
-responsible for any data it adds or restores.
+The SDK MUST NOT reapply those content cleaners (URL credential and fragment stripping,
+sensitive-header redaction, body eligibility, host deny, or size limit) after
+`maskCapturedNetworkRequest`: the callback is responsible for any data it adds or restores.
+
+By contrast, runtime capture and lifecycle gates — resolved header and body settings, continuous
+active session replay, `isSessionReplayActive()`, opt-out, `reset()`, and `close()` — are not
+content cleaners and MUST be checked both before invoking `maskCapturedNetworkRequest` and again
+after it returns, before queueing or emitting `$snapshot`. If `recordHeaders` or `recordBody`
+turned off or session replay stopped and restarted while the callback was queued or running, the SDK
+MUST strip the affected `requestHeaders`/`responseHeaders` and/or `requestBody`/`responseBody` from
+the returned record; if session replay is stopped, network timing capture is off, or `optOut()`,
+`reset()`, or `close()` invalidated the request, the SDK MUST drop the record.
 
 When `maskCapturedNetworkRequest` is not supplied, the SDK MUST apply the default body-content
 scrubber to each captured body string (skipping absent bodies, `<hostname> is in deny list` markers,
@@ -1197,10 +1330,37 @@ NOT escape to the app or affect its HTTP request, and subsequent requests MUST c
 processed normally. The SDK logs the callback failure at most once per recorder instance and MUST
 NOT log the record or its contents.
 
-`maskCapturedNetworkRequest` and every rule above MUST run before the record is queued, written to
-disk or passed across an SDK boundary. In a wrapper or hybrid SDK (`posthog-flutter`,
-`posthog-react-native`), they MUST run in the managed layer that captured the request before the
-record crosses the native bridge.
+`maskCapturedNetworkRequest` and every rule above MUST run before the record is added to the replay
+(`$snapshot`) queue, written to disk or passed across an SDK boundary. In a wrapper or hybrid SDK
+(`posthog-flutter`, `posthog-react-native`), they MUST run in the managed layer that captured the
+request before the record crosses the native bridge.
+
+After capturing request/response timestamps, the session attribution and lifecycle snapshot (per
+`session-replay-network-timing`, "Delivery and session"), and bounded body bytes on the HTTP hook
+(so automatic session rotation during a slow callback does not misattribute the request to a later
+session), header redaction, strict text decoding and control-character checking, default body
+scrubbing, `maskCapturedNetworkRequest`, and record serialization MUST NOT block or delay the app's
+HTTP request, response delivery, `read()`, or `close()`:
+
+- On multi-threaded native SDKs (`posthog-ios`, `posthog-android`), those post-copy steps MUST run
+  asynchronously on a serial SDK background queue or single-thread executor (invoking
+  `maskCapturedNetworkRequest` at most one record at a time per SDK instance, off the main and HTTP
+  caller threads).
+- On single-threaded JavaScript or Dart runtimes (`posthog-react-native`, `posthog-flutter`), those
+  post-copy steps MUST be scheduled on a later event-loop task (a macrotask or `Timer.run`, never a
+  microtask) after returning the response, `read()`, or `close()` result to the caller; once that
+  later task runs, synchronous work inside `maskCapturedNetworkRequest` shares the single JS or Dart
+  thread.
+
+The SDK MUST bound the pending post-copy queue to at most `32` records and at most `16,000,000`
+copied body bytes (or a tighter SDK-documented cap), including any record currently executing
+post-copy steps or `maskCapturedNetworkRequest`. The pending post-copy queue is in memory only and
+MUST NOT be persisted to disk. When enqueuing a newly completed request would exceed either bound,
+the SDK MUST drop that newest pending network record (discarding its copied body bytes) without
+blocking the app's HTTP thread or affecting already-queued records. (`posthog-android` at
+`0175fcc83` currently builds the timing record synchronously inside `read()` and `close()` at
+`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:78-79` and
+`posthog/src/main/java/com/posthog/internal/PostHogNetworkTimingResponseBody.kt:49-63`.)
 
 Reference: callback contract `packages/types/src/posthog-config.ts:955-963` and
 `packages/browser-common/src/replay/network-config.ts:309-369`, tests
@@ -1300,6 +1460,39 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 - **WHEN** the record is passed across the bridge to the native SDK to be queued
 - **THEN** the payload passed across the bridge has no `requestBody`
 
+#### Scenario: A slow masking callback on a multi-threaded native SDK does not delay the app response and re-checks gates on return
+- **GIVEN** a multi-threaded native SDK with body capture enabled and a `maskCapturedNetworkRequest` callback that blocks on a per-request test gate
+- **AND** request 1 (`https://api.example.com/slow-ok`) receives a `200` `1,000,000`-byte UTF-8 JSON response
+- **WHEN** the app reads request 1 to EOF and closes the stream while gate 1 is held, then flushes before releasing gate 1
+- **THEN** the app's `read()` and `close()` calls return without waiting for gate 1, and no item is delivered for `https://api.example.com/slow-ok` before gate 1 is released
+- **WHEN** gate 1 is released and the SDK flushes
+- **THEN** one `rrweb/network@1` item is delivered for `https://api.example.com/slow-ok` with its `responseBody`
+- **WHEN** request 2 (`https://api.example.com/slow-stopped`) enters the callback blocked on gate 2, `stopSessionRecording()` is called while gate 2 is held, gate 2 is released, and the SDK flushes
+- **THEN** no `rrweb/network@1` item is delivered for `https://api.example.com/slow-stopped`
+- **WHEN** request 3 (`https://api.example.com/slow-restarted`) enters the callback blocked on gate 3, `stopSessionRecording()` and then `startSessionRecording()` are called while gate 3 is held, gate 3 is released, and the SDK flushes
+- **THEN** any emitted `rrweb/network@1` item for `https://api.example.com/slow-restarted` omits `requestHeaders`, `responseHeaders`, `requestBody` and `responseBody`
+
+#### Scenario: Pending post-copy queue drops record-count overflow requests without blocking the app
+- **GIVEN** a multi-threaded native SDK with body capture enabled and a `maskCapturedNetworkRequest` callback blocked on a test gate
+- **WHEN** the app completes `33` eligible requests with small JSON responses while request 1 is blocked inside `maskCapturedNetworkRequest`
+- **THEN** all `33` app requests complete without waiting for the callback
+- **WHEN** the test gate is released and the SDK flushes
+- **THEN** at most `32` requests (request 1 plus up to `31` waiting) are delivered, and the overflow request(s) past the `32`-record cap are dropped
+
+#### Scenario: Pending post-copy queue drops byte-cap overflow requests without blocking the app
+- **GIVEN** a multi-threaded native SDK with body capture enabled and a `maskCapturedNetworkRequest` callback blocked on a test gate
+- **WHEN** the app completes `17` eligible requests each with a `1,000,000`-byte UTF-8 JSON response while request 1 is blocked inside `maskCapturedNetworkRequest`
+- **THEN** all `17` app requests complete without waiting for the callback
+- **WHEN** the test gate is released and the SDK flushes
+- **THEN** at most `16` requests (request 1 plus up to `15` waiting, totaling at most `16,000,000` copied body bytes) are delivered, and the overflow request(s) past the byte cap are dropped
+
+#### Scenario: A single-threaded runtime defers masking to a later event-loop task after read and close return
+- **GIVEN** a single-threaded JavaScript or Dart runtime with body capture enabled and a `maskCapturedNetworkRequest` callback that appends `"callback"` to an event log
+- **WHEN** the app reads a `200` JSON response to EOF (appending `"read-eof"`), closes it (appending `"close"`), and logs `"await-resume"` on the microtask turn immediately following response delivery
+- **THEN** `"read-eof"`, `"close"` and `"await-resume"` all appear in the event log before `"callback"`
+- **WHEN** the deferred event-loop task completes and the SDK flushes
+- **THEN** one `rrweb/network@1` item is delivered for the request
+
 ### Requirement: React Native captures network headers and bodies in JavaScript
 
 The React Native SDK SHALL capture request and response headers and bodies (and timing-only records
@@ -1314,14 +1507,17 @@ setup: whenever local `captureNetworkHeaders` is `true`, local `captureNetworkBo
 SDK MUST turn native network request recording off once at `setup()` on both iOS and Android, so
 that each JavaScript request (including `fetch` implemented on top of `XMLHttpRequest`) is recorded
 once without cross-bridge handoff races and `maskCapturedNetworkRequest` is never bypassed. While
-JavaScript owns network capture and remote `recordHeaders` or `recordBody` is off (or not yet
-loaded), JavaScript emits timing-only records (subject to `session-replay-network-timing`'s gates
-and `maskCapturedNetworkRequest` when supplied) and attaches headers and/or bodies synchronously
-once the matching remote setting is `true`. When local `captureNetworkHeaders` and
-`captureNetworkBodies` are both `false` (or unset) and `maskCapturedNetworkRequest` is not supplied,
-native network request recording operates under `session-replay-network-timing`. Requests that do
-not go through the JavaScript HTTP primitives, such as native image loads and native modules, are
-not recorded while the JavaScript layer owns network capture.
+JavaScript owns network capture, it follows the local replay-active mirror (`unknown = off`) and
+native synchronous re-check rules in "Mobile replay header and body capture is opt-in" so outgoing
+requests and responses never wait on an async bridge call. While remote `recordHeaders` or
+`recordBody` is off (or not yet loaded), JavaScript emits timing-only records (subject to
+`session-replay-network-timing`'s gates and `maskCapturedNetworkRequest` when supplied) and attaches
+headers and/or bodies synchronously once the matching remote setting is `true`. When local
+`captureNetworkHeaders` and `captureNetworkBodies` are both `false` (or unset) and
+`maskCapturedNetworkRequest` is not supplied, native network request recording operates under
+`session-replay-network-timing`. Requests that do not go through the JavaScript HTTP primitives,
+such as native image loads and native modules, are not recorded while the JavaScript layer owns
+network capture.
 
 This is new mobile behavior with no reference implementation. `maskCapturedNetworkRequest` is a
 JavaScript function that a native network thread cannot call synchronously, native `setup()` is

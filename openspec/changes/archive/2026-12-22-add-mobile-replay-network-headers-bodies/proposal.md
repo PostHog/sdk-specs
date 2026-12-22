@@ -21,29 +21,45 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
   off by default. Each needs both a local option (`captureNetworkHeaders`, `captureNetworkBodies`)
   and the remote `sessionRecording.networkPayloadCapture.recordHeaders` / `recordBody` value to be
   the boolean `true`, checked at request start and re-checked before invoking
-  `maskCapturedNetworkRequest` or emitting the record. Only attached to requests the SDK already
-  records under `session-replay-network-timing` (with `posthog-ios` manual async wrappers checking
-  all three timing gates before capturing headers or bodies). `networkPayloadCapture` is
-  project-scoped config, ignores `/flags` responses, and survives `reset()`.
-- **New requirement: Mobile replay redacts sensitive headers.** The `posthog-js` exact-name list and
-  substring list, compared without regard to case, on both request and response headers before any
-  callback.
+  `maskCapturedNetworkRequest` and again after it returns before queueing or emitting the record.
+  Session replay must stay continuously active from request start until emission (excluding
+  background capture pauses and automatic session rotation while replay remains enabled), discarding
+  any partial copy and omitting headers and bodies if replay was inactive at start or stopped before
+  emission even if it restarts. Wrapper SDKs (`posthog-react-native`, `posthog-flutter`) mirror
+  replay-active state (and native-owned remote gates) pushed from native with a monotonic
+  replay-activation generation token, treat unknown as off, and re-check synchronously on native
+  before queueing `$snapshot` (dropping when timing/replay/session/opt-out fails or when
+  `reset()`, `optOut()`, or `close()` invalidated the request, even if replay is active again;
+  stripping headers or bodies when lifecycle stayed valid and only the payload toggle is off or the
+  replay-activation generation changed). Only attached to requests the
+  SDK already records under `session-replay-network-timing` (with `posthog-ios` manual async
+  wrappers checking all three timing gates before capturing headers or bodies).
+  `networkPayloadCapture` is project-scoped config, ignores `/flags` responses, and survives
+  `reset()`.
+- **New requirement: Mobile replay redacts sensitive headers.** The `posthog-js` exact-name list
+  plus `location` (13 exact names) and substring list plus `appcheck` and `jwt` (15 substrings),
+  compared without regard to case, on both request and response headers before any callback (keeping
+  `Content-Location` and `X-*-Location` unredacted unless matching a sensitive substring).
 - **New requirement: Mobile replay records only bodies it can read without affecting the app.**
   Deterministic precedence matching `posthog-js`'s `XMLHttpRequest` path (omitting absent bodies
   first, whereas browser `fetch` writes the deny marker on a bodyless request to a denied host):
-  absent, bodyless (including request or response `Content-Length: 0`), binary,
+  absent, bodyless (including request or response `Content-Length: 0`), binary (including
+  `application/proto`, `+proto`, `application/x-protobuf`, `application/protobuf`,
+  `application/x-google-protobuf`, `application/vnd.google.protobuf` and `application/grpc`),
   `text/event-stream`, one-shot/streamed request bodies, and undecoded `Content-Encoding` bodies are
   omitted without copying body bytes or adding a body-capture wrapper; denied hosts get
   `<hostname> is in deny list` without copying; declared `Content-Length > 1,000,000` gets the size
   marker without copying (while permitting existing zero-copy timing wrappers under
-  `session-replay-network-timing` on non-bodyless, non-SSE responses); otherwise copied bytes are
-  bounded to 1,000,000 bytes and decoded strictly as text (UTF-8 or declared charset, omitting
-  invalid byte sequences). When copying an eligible response body as the app reads it, the SDK holds
-  record emission (and `duration` end) until the body finishes (EOF, client completion, or all
-  uncompressed `Content-Length` bytes read — never compressed wire `Content-Length`), is
-  closed/cancelled, or fails with a read error, discards partial copies on early close, cancellation
-  or error while forwarding original transport errors unchanged, and emits nothing if an eligible
-  response stream is never read or closed. Errors introduced by capture never reach the app.
+  `session-replay-network-timing` on non-bodyless responses, including `text/event-stream`);
+  otherwise copied bytes are bounded to 1,000,000 bytes and decoded strictly as text (UTF-8 or
+  declared charset, omitting invalid byte sequences and, as a best-effort heuristic for unlabelled
+  binary payloads, decoded strings containing ASCII control characters other than `\t`, `\n` and
+  `\r`). When copying an eligible response body as the app reads it, the SDK holds record emission (and `duration` end) until the
+  body finishes (EOF, client completion, or all uncompressed `Content-Length` bytes read — never
+  compressed wire `Content-Length`), is closed/cancelled, or fails with a read error, discards
+  partial copies on early close, cancellation or error (omitting both `transferSize` and
+  `responseBody`) while forwarding original transport errors unchanged, and emits nothing if an
+  eligible response stream is never read or closed. Errors introduced by capture never reach the app.
 - **New requirement: Mobile replay bounds the size of a recorded body.** 1,000,000 raw bytes per
   eligible, non-denied body. An over-limit body is replaced by
   `[SessionReplay] Body too large to record (> 1000000 bytes)`, never truncated, and never buffered
@@ -52,13 +68,21 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
   required on mobile SDKs that implement header or body capture and optional on timing-only mobile
   SDKs. Mandatory cleaning — including URL credential and `#fragment` removal and own-ingestion
   filtering from `session-replay-network-timing` ("Recorded URL" and "Own ingestion requests"),
-  pre-emission setting re-checks, sensitive-header redaction, body eligibility and host-deny rules,
-  and the body size limit — runs first and is not reapplied after the callback. Without a callback,
+  sensitive-header redaction, body eligibility and host-deny rules, and the body size limit — runs
+  first and is not reapplied after the callback. Without a callback,
   the default body scrubber checks `posthog-js` payment-card (brand prefixes including Mastercard
   `2221–2720` + Luhn) and US SSN (excluded groups + identifier-neighbor guard) patterns first, and
   otherwise matches the 11 secret keywords without regard to case (preserving host-deny and
   size-limit placeholder markers); a supplied callback replaces the scrubber. Returning null or
-  throwing drops the record. All rules and the callback run in the layer that captured the request.
+  throwing drops the record. Content cleaners are not reapplied after the callback, whereas runtime
+  capture and lifecycle gates are checked both before invoking the callback and after it returns
+  before queueing or emitting. All rules and the callback run in the layer that captured the
+  request, off the app's HTTP request, response delivery, `read()` and `close()` paths (serial SDK
+  background queue/executor on multi-threaded native SDKs, later event-loop macrotask on
+  single-threaded JS/Dart runtimes, with session attribution and lifecycle snapshot captured on the
+  HTTP hook and an in-memory-only bounded pending queue of at most 32 records and 16,000,000 copied
+  body bytes, including any record currently executing post-copy steps or
+  `maskCapturedNetworkRequest`).
 - **New requirement: React Native captures network headers and bodies in JavaScript.** Keyed
   statically on local configuration: whenever local `captureNetworkHeaders` is `true`, local
   `captureNetworkBodies` is `true`, or `maskCapturedNetworkRequest` is supplied, JavaScript owns
@@ -69,22 +93,24 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
 - **New requirement: Mobile replay network records use the browser field names.** `requestHeaders`,
   `responseHeaders`, `requestBody` and `responseBody` on the `rrweb/network@1` request item, with
   lower-case header names and `, `-joined multi-value headers.
-- **Modified requirement in `session-replay-network-timing`: Network timing wire format.** Points to
-  `session-replay-privacy` when mobile header or body capture is enabled or a network capture
-  masking callback is set, and clarifies the timing-only scenario condition.
+- **Modified requirements in `session-replay-network-timing`: Network timing wire format and
+  Transfer size.** Points to `session-replay-privacy` when mobile header or body capture is enabled
+  or a network capture masking callback is set, clarifies the timing-only scenario condition, and
+  documents omitting `transferSize` when a hooked response stream is closed or cancelled before its
+  body completes.
 - **Hand edits at archive** (no requirement changes there):
   `openspec/specs/session-replay-privacy/spec.md` (Public signature block, Behavior items 9 and 10,
-  Lifecycle behavior, and Interactions), `openspec/specs/session-replay-network-timing/spec.md`
-  (Purpose and Interactions), `openspec/specs/reset/spec.md` and
-  `openspec/specs/remote-config/spec.md` (naming project-scoped network payload capture alongside
-  replay masking as preserved across `reset()`).
+  Lifecycle behavior, Concurrency & ordering guarantees, and Interactions),
+  `openspec/specs/session-replay-network-timing/spec.md` (Purpose and Interactions),
+  `openspec/specs/reset/spec.md` and `openspec/specs/remote-config/spec.md` (naming project-scoped
+  network payload capture alongside replay masking as preserved across `reset()`).
 
 URL credential (`user:password@` and `user@`) and `#fragment` stripping and own-ingestion request
 filtering are owned by `session-replay-network-timing` ("Recorded URL" and "Own ingestion
 requests") and are cross-referenced rather than duplicated here.
 
 Where mobile differs from `posthog-js`, the difference is deliberate and listed in `design.md` (D1
-to D12). The requirement "Browser replay network body scrubber replacement" stays browser-scoped.
+to D15). The requirement "Browser replay network body scrubber replacement" stays browser-scoped.
 
 Out of scope: SDK implementation, the capture mechanism each platform uses, the project settings
 support matrix and warning copy in the PostHog app, and SDK docs.
@@ -98,9 +124,11 @@ _None._
 ### Modified Capabilities
 
 - `session-replay-privacy`: seven added requirements; hand edits to Public signature(s), Behavior
-  items 9 and 10, Lifecycle behavior, and Interactions at archive.
+  items 9 and 10, Lifecycle behavior, Concurrency & ordering guarantees, and Interactions at
+  archive.
 - `session-replay-network-timing`: `Network timing wire format` updated to cross-reference
-  `session-replay-privacy`; hand edits to Purpose and Interactions at archive.
+  `session-replay-privacy`, and `Transfer size` updated to omit `transferSize` on early close or
+  cancel; hand edits to Purpose and Interactions at archive.
 - `reset` and `remote-config` (hand edits at archive, no requirement changes): name project-scoped
   network payload capture alongside replay masking as preserved across `reset()`.
 

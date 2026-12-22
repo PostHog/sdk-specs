@@ -21,8 +21,12 @@ does not record network requests is not required to add this capability.
 An API that the app calls by hand, with values that the app measured, is out of scope, because the SDK
 does not see the request. posthog-unity has only such an API (`RecordNetworkRequest`,
 `com.posthog.unity/Runtime/PostHogSDK.cs:1103` at `origin/main` `c6b7a6ab6`), so this spec sets no rule
-for it. The posthog-ios manual wrappers are in scope, because the SDK sends and measures the request
-itself.
+for it. posthog-flutter also exposes `Posthog().captureNetworkRequest`
+(`posthog_flutter/lib/src/posthog.dart:1429-1436` at `origin/main` `43b46e886`) for apps and adapters to
+pass measured values: direct app calls with app-measured times and sizes are out of scope for how those
+values are measured (though the method itself checks the gates and removes `user:password@`), whereas
+Flutter's own HTTP hooks (`posthog_dio` and `posthog_http`) are in scope. The posthog-ios manual wrappers
+are in scope, because the SDK sends and measures the request itself.
 
 Browser SDKs are out of scope. posthog-js records the browser's `PerformanceResourceTiming` entries,
 which have another shape. Server SDKs are out of scope.
@@ -46,6 +50,12 @@ OkHttpClient.Builder()
 ```ts
 // posthog-react-native: on the replay config, iOS only
 sessionReplayConfig: { captureNetworkTelemetry: true }
+```
+
+```dart
+// posthog-flutter: on the replay config, plus a hook from posthog_dio or posthog_http
+config.sessionReplayConfig.captureNetworkTelemetry = true;
+dio.addPostHog(); // or PostHogHttpClient(), or PostHogHttpOverrides.install()
 ```
 
 The remote value is `capturePerformance` in the remote config, a boolean or an object with
@@ -178,8 +188,8 @@ This capability covers timing only. It SHALL NOT add request or response headers
 Another capability can add fields to an item that this capability already records, change the item, or
 drop it.
 
-Reference: posthog-android `origin/main` `3954b17f7`
-(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:88-102` builds the item, the payload
+Reference: posthog-android `origin/main` `08300a34e`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:87-101` builds the item, the payload
 and the plugin event, stamped with the request end;
 `posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1225-1234`
 builds the `$snapshot` event. `posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:10-33`
@@ -187,7 +197,12 @@ builds it when the replay handler does not take the record). posthog-ios `origin
 (`PostHog/Replay/NetworkSample.swift:28-46` builds the item and omits empty fields;
 `PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:197-207` builds the payload
 and the event, stamped with the request start;
-`PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` builds the `$snapshot` event). posthog-js
+`PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` builds the `$snapshot` event).
+posthog-flutter `origin/main` `43b46e886`
+(`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:1376-1400`
+builds the item, the payload and the `$snapshot` event, stamped with the request start;
+`posthog_flutter/android/src/main/kotlin/com/posthog/flutter/SnapshotSender.kt:90-140` shifts the Dart
+wall-clock start onto the replay clock and stamps the plugin event with the request end). posthog-js
 is not the reference for this shape: it records the browser's `PerformanceResourceTiming` entry, with
 the status in `status` (`packages/browser-common/src/replay/network-plugin.ts:495-553` at
 `origin/main` `a2666eb79`).
@@ -195,10 +210,13 @@ the status in `status` (`packages/browser-common/src/replay/network-plugin.ts:49
 Covering test: posthog-ios `PostHogTests/NetworkSampleTest.swift:29-52` (all fields) and `:74-91`
 (empty fields omitted); `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (plugin name,
 through a manual wrapper). posthog-android
-`posthog/src/test/java/com/posthog/PostHogOkHttpInterceptorTest.kt:185-214` (plugin name) and
+`posthog/src/test/java/com/posthog/PostHogOkHttpInterceptorTest.kt:188-216` (plugin name) and
 `posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1369`
-(`$snapshot_source`). No posthog-android test asserts an item field. No test asserts the event
-timestamp.
+(`$snapshot_source`). No posthog-android test asserts an item field. posthog-flutter
+`example/ios/RunnerTests/RunnerTests.swift:203-255` and
+`posthog_flutter/android/src/test/kotlin/com/posthog/flutter/SnapshotSenderTest.kt:31-70` (item fields,
+omitted status and size, and on Android the shifted start and the end event timestamp). No native SDK
+test asserts the event timestamp.
 
 #### Scenario: A completed request is recorded
 - **GIVEN** network timing capture is on and session replay is active
@@ -257,8 +275,8 @@ when no value is stored or when a wrapper keeps the value itself. If the user is
 MAY record such a request, as posthog-js does (see the next paragraph). A request that started before an
 earlier `close()` stays out of the recording in both cases (see "Delivery and session").
 
-Reference for the late read: posthog-android `origin/main` `3954b17f7`
-(`posthog/src/main/java/com/posthog/PostHog.kt:2000-2024`) waits for its storage before it resolves the stored
+Reference for the late read: posthog-android `origin/main` `08300a34e`
+(`posthog/src/main/java/com/posthog/PostHog.kt:2003-2027`) waits for its storage before it resolves the stored
 value.
 
 This opt-out rule is decided for this spec, not taken from posthog-js. posthog-js records requests that
@@ -280,18 +298,30 @@ completion, and `:140-143` when it records the stored sample;
 load; the default is at `PostHog/Replay/PostHogSessionReplayConfig.swift:66-70`). Its hook is not
 installed while the user is opted out (`PostHog/PostHogSDK.swift:397-401`, `:3907`), and a stop removes the
 stored samples (`PostHogSessionReplayNetworkPlugin.swift:51-61`, `URLSessionInterceptor.swift:164-168`).
-posthog-android `origin/main` `3954b17f7`
-(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:62-69` checks the three gates once,
+posthog-android `origin/main` `08300a34e`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:66-68` checks the three gates once,
 at completion; the default is at `:20-25`). Both SDKs resolve the opt-out state from the stored value or the
 configuration (`PostHog/PostHogSDK.swift:330-337`,
-`posthog/src/main/java/com/posthog/PostHog.kt:2006-2023`). The posthog-js rule is at
+`posthog/src/main/java/com/posthog/PostHog.kt:2009-2026`). posthog-flutter `origin/main` `43b46e886`
+(`posthog_flutter/lib/src/posthog_config.dart:761` defaults `captureNetworkTelemetry` to `true` and
+checks it on the Dart side at `posthog_flutter/lib/src/posthog_flutter_io.dart:1351-1353`;
+`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:170-173,1373`
+checks `isSessionReplayNetworkTimingEnabledRemotely()`, added in posthog-ios `4aba3ff32b`, and
+`isSessionReplayActive()`;
+`posthog_flutter/android/src/main/kotlin/com/posthog/flutter/PosthogFlutterPlugin.kt:568-572,596` checks
+the Android remote getter and `isSessionReplayActive()`, once at completion). The posthog-js rule is at
 `packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:765-788`
 (`origin/main` `a2666eb79`).
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayManualModeTest.swift:398-410` and
 `:451-498` (plugins start and stop with recording and with a remote config reload, through a test
-plugin). No test in either SDK asserts that a request is not recorded while a gate is closed, or when it
-started while the user was opted out.
+plugin). posthog-android `posthog/src/test/java/com/posthog/PostHogOkHttpInterceptorTest.kt:250-314`
+(not recorded when no remote config is loaded or before setup). posthog-flutter
+`posthog_flutter/test/capture_network_request_test.dart:127-141` (local option off),
+`example/ios/RunnerTests/RunnerTests.swift:192-201,257-261` and
+`posthog_flutter/android/src/test/kotlin/com/posthog/flutter/PosthogFlutterPluginTest.kt:106-118,179-190`
+(native gate closed or before setup). No test in these SDKs asserts that a request is not recorded when
+it started while the user was opted out.
 
 Exception, posthog-ios manual wrappers: the `URLSession` helpers that the app calls by name
 (`postHogData`, `postHogUpload`, `postHogDownload`) check only gate 3. All of them go through one function
@@ -299,11 +329,19 @@ Exception, posthog-ios manual wrappers: the `URLSession` helpers that the app ca
 exception is accepted as it is. It covers only these helpers, and only gates 1 and 2. The opt-out rule
 above still applies to them.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: the interceptor does not read the opt-out
-state before it sends the request (`PostHogOkHttpInterceptor.kt:41-49`), and it checks the gates only
-after the response (`:62-69`). So when a request starts while the user is opted out, and `optIn()` starts
+Known divergence, posthog-android `origin/main` `08300a34e`: the interceptor does not read the opt-out
+state before it sends the request (`PostHogOkHttpInterceptor.kt:40-48`), and it checks the gates only
+after the response (`:66-68`). So when a request starts while the user is opted out, and `optIn()` starts
 replay before the request completes, the SDK records it. The same holds for a request that started before
 `setup()`, when the user was opted out at `setup()` and opts in before the request completes.
+
+Known divergence, posthog-flutter `origin/main` `43b46e886`: none of its three hooks
+(`posthog_dio/lib/src/posthog_dio_adapter.dart:48-76`,
+`posthog_http/lib/src/posthog_http_client.dart:22-33`,
+`posthog_http/lib/src/posthog_http_overrides.dart:85-106,330-346`) reads the opt-out state when a request
+starts, and the native gate runs only after the request ends. So a request that starts while the user is
+opted out (or before `setup()` when the user is opted out at `setup()`) is recorded when `optIn()` starts
+replay before the request completes.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers do not read the opt-out
 state. They read the session id at the start (`URLSessionExtension.swift:28`), and the SDK drops the
@@ -452,40 +490,35 @@ value or turn it off. Requests after `reset()` use the same value until a newer 
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:76-94` reads the value;
 `PostHog/Replay/PostHogReplayIntegration.swift:424-441` applies the cached config when recording starts;
-`PostHog/PostHogRemoteConfig.swift:1468-1471` and `PostHog/PostHogStorage.swift:536` keep it across
-`reset()`). posthog-js `origin/main` `a2666eb79`
+`PostHog/PostHogRemoteConfig.swift:264-270` writes the config only from the remote config endpoint;
+`:1468-1471` and `PostHog/PostHogStorage.swift:536` keep it across `reset()`). posthog-android
+`origin/main` `08300a34e` (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:33-38` is off
+before setup or config; `posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:179-180`
+defaults `captureNetworkTiming` to `false`, `:781-795` reads a boolean or a map with a boolean
+`network_timing`, caches `Boolean` and `Map` values including `false`, and removes the cache entry for
+`null` or other types so off survives a relaunch, `:797-801` preloads the cached value on startup,
+`:933-1144` does not touch `captureNetworkTiming` on a `/flags` response, and `:2142-2153` together with
+`posthog/src/main/java/com/posthog/PostHog.kt:3074` keeps the in-memory and cached value across
+`reset()`). posthog-flutter `origin/main` `43b46e886` delegates to the embedded native SDK
+(`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:171`,
+`posthog_flutter/android/src/main/kotlin/com/posthog/flutter/PosthogFlutterPlugin.kt:568-572`; apps
+resolving a posthog-android release older than `038fefd99` in Flutter's `[4.4.0,5.0.0)` range get the
+older Android reading until they upgrade posthog-android). posthog-js `origin/main` `a2666eb79`
 (`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:171-176` reads a boolean
 and an object with a boolean `network_timing` the same way, and an unset value is off at `:765-788`;
 `packages/browser/src/posthog-core.ts:4103-4109` and `:4141-4143` keep the replay config, which holds the
-value, across `reset()`). posthog-android `origin/main` `3954b17f7` restores the cached value at
-`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfig.kt:791-802`. On a flags response,
-posthog-android applies the cached value again and ignores the key (`:1111-1113`). js-core copies only the
-replay off switch from it (posthog-js `packages/core/src/posthog-core.ts:1042-1060` at `a2666eb79`).
-posthog-ios writes the config only from the remote config endpoint
-(`PostHog/PostHogRemoteConfig.swift:264-270`).
+value, across `reset()`; `packages/core/src/posthog-core.ts:1042-1060` copies only the replay off switch
+from a flags response).
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:60-145` (no config, missing
-key, `true`, `false`, object, empty object, object without the key). posthog-js
-`packages/browser/src/__tests__/extensions/replay/lazy-sessionrecording.test.ts:822-854` (the rows with only
-a remote value). For the cached value, posthog-android
-`posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:1509-1524`. For a flags response with
-no `capturePerformance`, `:1750-1787` in the same file, and for one that carries it, `:1955-1986`. For
-`reset()`, posthog-ios `PostHogTests/PostHogRemoteConfigTest.swift:1148-1164`.
-
-Known divergence, posthog-android `origin/main` `3954b17f7`: when a replay config is cached and no
-`capturePerformance` value is, it records before a remote config loads (`PostHogOkHttpInterceptor.kt:33-39`,
-`PostHogRemoteConfig.kt:177-178`). Without a cached replay config, replay is not active before a config
-loads (`PostHogRemoteConfig.kt:145`, `:1270-1292`,
-`posthog/src/main/java/com/posthog/PostHog.kt:3477-3482`). The test `PostHogRemoteConfigTest.kt:1729-1745`
-covers only the default value. posthog-android also reads `capturePerformance: true` as off
-(`PostHogRemoteConfig.kt:771-774`), and it keeps the previous value when the remote config holds `null` or
-another type there (`:785-787`). A missing key is off, as this requirement asks, because the field defaults
-to `false` (`posthog/src/main/java/com/posthog/internal/PostHogRemoteConfigResponse.kt:18`). It does not
-keep the off value `false` for the next launch: `false` removes the cached value (`:761-764`), a launch
-restores only a cached object (`:791-800`), and the default is on. So when the config holds `false`, it
-records at every launch until the config arrives. `reset()` turns the value off (`:2068`) until the next
-flags response restores it from the cache (`PostHogRemoteConfigTest.kt:1767-1783`), so it records nothing in
-between. posthog-android needs a follow-up to match this requirement.
+key, `true`, `false`, object, empty object, object without the key) and
+`PostHogTests/PostHogRemoteConfigTest.swift:1148-1164` (`reset()`). posthog-android
+`posthog/src/test/java/com/posthog/PostHogOkHttpInterceptorTest.kt:250-276`,
+`posthog/src/test/java/com/posthog/internal/PostHogRemoteConfigTest.kt:934-953`, `:1414-1462`,
+`:1512-1531`, `:1589-1613`, `:1732-1969` and `:2046-2114`, and
+`posthog-android/src/test/java/com/posthog/android/internal/PostHogSharedPreferencesTests.kt:126-301`.
+posthog-js `packages/browser/src/__tests__/extensions/replay/lazy-sessionrecording.test.ts:822-854` (the
+rows with only a remote value).
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: it reads both values with `as? Bool`
 (`PostHogSessionReplayNetworkPlugin.swift:83`, `:87-88`). In Swift that cast also accepts the JSON number
@@ -621,22 +654,28 @@ Reference: posthog-ios `origin/main` `bbdafdaad` ends at the complete response
 the duration). It omits `duration` for a task that has no completion handler (`:150-162`). React Native
 sends its requests on ios in this way, through a session with a delegate (facebook/react-native v0.79.6
 `packages/react-native/Libraries/Network/RCTHTTPRequestHandler.mm:97`, `:103`, with the end at `:173`). So
-the items of posthog-react-native have no `duration` there. posthog-android `origin/main` `3954b17f7` ends
-at the response headers (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:73-74`, `:93-94`).
-posthog-js ends at the complete response too (`packages/browser-common/src/replay/network-plugin.ts:522` at
-`origin/main` `a2666eb79`).
+the items of posthog-react-native have no `duration` there. posthog-android `origin/main` `08300a34e` ends
+at the response headers (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:72-73`, `:92-93`).
+posthog-flutter `origin/main` `43b46e886` takes the start in Dart before the client sends the request and
+ends when the response headers arrive in all three hooks
+(`posthog_dio/lib/src/posthog_dio_adapter.dart:48-55,76,137-144`,
+`posthog_http/lib/src/posthog_http_client.dart:23-32`,
+`posthog_http/lib/src/posthog_http_overrides.dart:85-106,330-344,372-386`). posthog-js ends at the
+complete response too (`packages/browser-common/src/replay/network-plugin.ts:522` at `origin/main`
+`a2666eb79`).
 
-Covering test: none. posthog-ios `PostHogTests/NetworkSampleTest.swift:29-52` covers only how a given
-start and duration are written.
+Covering test: posthog-flutter `posthog_dio/test/posthog_dio_adapter_test.dart:488-514` (records when the
+response headers arrive, before the response body finishes). posthog-ios
+`PostHogTests/NetworkSampleTest.swift:29-52` covers only how a given start and duration are written.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: it takes both times from the OkHttp response
-(`PostHogOkHttpInterceptor.kt:73-74`). The start is `sentRequestAtMillis`, which OkHttp sets after the
+Known divergence, posthog-android `origin/main` `08300a34e`: it takes both times from the OkHttp response
+(`PostHogOkHttpInterceptor.kt:72-73`). The start is `sentRequestAtMillis`, which OkHttp sets after the
 connection setup (`CallServerInterceptor.kt:35` at OkHttp 4.12.1), so it is late and the duration is too
 short. After a redirect both times belong to the last hop, not to the app's request.
 
 On a cache hit that needs no network, OkHttp copies the times of the earlier request that filled the cache
 (`CacheInterceptor.kt:78-85`, `Response.kt:338-339` at OkHttp 4.12.1). The item carries these old times,
-and so does its rrweb event, which is stamped with the end (`PostHogOkHttpInterceptor.kt:102`). PostHog
+and so does its rrweb event, which is stamped with the end (`PostHogOkHttpInterceptor.kt:101`). PostHog
 drops a whole replay message when one of its events is 7 or more days off (PostHog/posthog
 `nodejs/src/ingestion/pipelines/sessionreplay/parse-message-step.ts:22`, `:303-306` at `91bf421c3`). So
 one old cache hit can also lose the other records in that message.
@@ -702,14 +741,20 @@ Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:77-98` records a task that completes with an
 error, `:109-113` leaves the status out when there is no HTTP response). When a request fails after a followed
 redirect, `URLSession` gives the task no response, so posthog-ios leaves the status out there too. This was
-checked with a `URLSession` data task on macOS, not on ios.
+checked with a `URLSession` data task on macOS, not on ios. posthog-flutter `origin/main` `43b46e886`
+catches send, open, close and cancel errors in all three hooks and records the item without
+`responseStatus` (`posthog_dio/lib/src/posthog_dio_adapter.dart:51,56-63,119-127`,
+`posthog_http/lib/src/posthog_http_client.dart:28-31`,
+`posthog_http/lib/src/posthog_http_overrides.dart:92-97,107-110,381-395`).
 
-Covering test: none for a failed request. posthog-ios `PostHogTests/NetworkSampleTest.swift:74-91`
-covers the omitted field.
+Covering test: posthog-flutter `posthog_dio/test/posthog_dio_adapter_test.dart:236-345`,
+`posthog_http/test/posthog_http_client_test.dart:137-164` and
+`posthog_http/test/posthog_http_overrides_test.dart:523-588,606-708,824-836`. posthog-ios
+`PostHogTests/NetworkSampleTest.swift:74-91` covers the omitted field.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: an exception from the HTTP call leaves
+Known divergence, posthog-android `origin/main` `08300a34e`: an exception from the HTTP call leaves
 the interceptor before the capture step, so a failed request is not recorded
-(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:41-49`).
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:40-48`).
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: when a request fails after the response headers
 arrived, the `URLSession` hook keeps the status, but it sends the announced size as `transferSize`
@@ -771,22 +816,39 @@ and `frontend/src/scenes/session-recordings/apm/playerInspector/ItemPerformanceE
 
 Reference: posthog-ios `origin/main` `bbdafdaad`
 (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:122-126` sets the size only when it is
-greater than 0). posthog-android `origin/main` `3954b17f7`
-(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:75-86` sends `0` on a cache hit).
+greater than 0). posthog-android `origin/main` `08300a34e`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:74-85` sends `0` on a cache hit).
+posthog-flutter `origin/main` `43b46e886` omits `transferSize` when it is `null` or not greater than `0`
+(`posthog_flutter/lib/src/posthog_flutter_io.dart:1361-1362`,
+`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:1388-1390`,
+`posthog_flutter/android/src/main/kotlin/com/posthog/flutter/SnapshotSender.kt:132-134`) and counts the
+response body of `HEAD` and `304` as `0` (`posthog_dio/lib/src/posthog_dio_adapter.dart:168-170`,
+`posthog_http/lib/src/posthog_http_client.dart:62-65`,
+`posthog_http/lib/src/posthog_http_overrides.dart:410-412`).
 
-Covering test: none for this rule. posthog-ios `PostHogTests/NetworkSampleTest.swift:93-106` shows
-that the sample type itself keeps a `0`, so only the interceptor applies the rule.
+Covering test: posthog-flutter `posthog_flutter/test/capture_network_request_test.dart:85-113`,
+`posthog_dio/test/posthog_dio_adapter_test.dart:532-627`,
+`posthog_http/test/posthog_http_client_test.dart:194-286` and
+`posthog_http/test/posthog_http_overrides_test.dart:868-970`. posthog-ios
+`PostHogTests/NetworkSampleTest.swift:93-106` shows that the sample type itself keeps a `0`, so only the
+interceptor applies the rule.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: it also sends `0` for a response that is
-empty and did not come from the cache (`:83-86`), and for a response that the server sent in full after
+Known divergence, posthog-android `origin/main` `08300a34e`: it also sends `0` for a response that is
+empty and did not come from the cache (`:82-85`), and for a response that the server sent in full after
 it rejected the cached copy. OkHttp sets `cacheResponse` in that case too, and the interceptor checks
-only that field (`:79-82`).
+only that field (`:78-81`).
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: it sends a sum when one size is unknown.
-OkHttp reports an unknown length as -1, and the interceptor adds it (`PostHogOkHttpInterceptor.kt:75-86`).
+Known divergence, posthog-android `origin/main` `08300a34e`: it sends a sum when one size is unknown.
+OkHttp reports an unknown length as -1, and the interceptor adds it (`PostHogOkHttpInterceptor.kt:74-85`).
 A 100-byte request body with a response of unknown length gives 99. A request body of unknown length with
 a 2,048-byte response gives 2047. A response that OkHttp decompresses has an unknown length too
 (`BridgeInterceptor.kt:90-103` at OkHttp 4.12.1), so this is common.
+
+Known divergence, posthog-flutter `origin/main` `43b46e886`: when one body size is known and the other is
+unknown (`null` or `-1`), all three hooks count the unknown side as `0` and send the known size alone
+(`posthog_dio/lib/src/posthog_dio_adapter.dart:162-163`,
+`posthog_http/lib/src/posthog_http_client.dart:66-67`,
+`posthog_http/lib/src/posthog_http_overrides.dart:413-414`).
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: it also sends a sum when one size is unknown.
 `expectedContentLength` is -1 when the length is unknown, and the interceptor adds it
@@ -853,11 +915,13 @@ the browser.
 When the HTTP client follows redirects for the app, the SDK SHALL record one item for the app's
 request, with the original URL and the status of the final response.
 
-Reference: posthog-android `origin/main` `3954b17f7`
-(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:42-46` and `:70-72` read the URL from
+Reference: posthog-android `origin/main` `08300a34e`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:41-45` and `:69-71` read the URL from
 the request that the app sent, and the status from the final response). posthog-ios `origin/main`
 `bbdafdaad` (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:44-63` reads the URL from
-`originalRequest`, `:109-113` the status from the task's final response).
+`originalRequest`, `:109-113` the status from the task's final response). posthog-flutter `origin/main`
+`43b46e886` (`posthog_flutter/lib/src/posthog_flutter_io.dart:1356,1368-1369` removes `userInfo`, whether
+`user:password@` or `user@`, before calling native).
 
 The scheme rule matches posthog-js when it records only the timing. It then reads the browser's performance
 entries (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `:149-178` at `origin/main`
@@ -870,12 +934,14 @@ posthog-js records no WebSocket connection either. It has no hook for one. A bro
 for a request that has an initiator type (Fetch standard, "fetch response handover"), and the WebSockets
 standard sets none (https://websockets.spec.whatwg.org/, "establish a WebSocket connection").
 
-Covering test: none for the scheme, a WebSocket connection, redirects, the query string or the user name and
-password. One posthog-ios test expects the opposite of the scheme rule
-(`PostHogTests/PostHogReplayCaptureTouchesTest.swift:728` sends a `data:` URL and expects an item).
+Covering test: posthog-flutter `posthog_flutter/test/capture_network_request_test.dart:72-83` (user name
+and password removed) and `posthog_http/test/posthog_http_overrides_test.dart:807-822` (one sample on a
+followed redirect). None for the scheme or a WebSocket connection. One posthog-ios test expects the
+opposite of the scheme rule (`PostHogTests/PostHogReplayCaptureTouchesTest.swift:728` sends a `data:` URL
+and expects an item).
 
-The removal of the user name and the password is decided for this spec, not taken from a reference. The
-posthog-js cleaning step does not remove them
+posthog-flutter implements the removal of the user name and the password, while posthog-ios,
+posthog-android and posthog-js do not. The posthog-js cleaning step does not remove them
 (`packages/browser-common/src/replay/network-config.ts:309-310` at `origin/main` `a2666eb79`).
 posthog-unity, which is out of scope, removes them in its manual API, together with the query string and
 the fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-151` at `origin/main`
@@ -884,8 +950,8 @@ the fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-1
 posthog-js lets the app rewrite or drop an item with `maskCapturedNetworkRequestFn`
 (`packages/browser-common/src/replay/network-config.ts:312-368` at `origin/main` `a2666eb79`).
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: it records the URL with the user name and the
-password (`PostHogOkHttpInterceptor.kt:70`).
+Known divergence, posthog-android `origin/main` `08300a34e`: it records the URL with the user name and the
+password (`PostHogOkHttpInterceptor.kt:69`).
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: it records the URL with the user name and the
 password (`URLSessionInterceptor.swift:44-63`; the manual wrappers do the same at
@@ -903,13 +969,26 @@ requests to the PostHog host (`PostHogSessionReplayNetworkPlugin.swift:99`). The
 the scheme either (`URLSessionExtension.swift:257`). posthog-ios needs a follow-up, which must also move the
 test above to an `http` URL.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: the OkHttp interceptor records a WebSocket
+Known divergence, posthog-android `origin/main` `08300a34e`: the OkHttp interceptor records a WebSocket
 connection. OkHttp changes a `ws:` or `wss:` URL to `http:` or `https:` (`okhttp3/Request.kt:173-184` at
 OkHttp 4.12.1) and runs the interceptors of the app for the upgrade request
 (`okhttp3/internal/connection/RealCall.kt:178`). The interceptor does not look for an upgrade
-(`PostHogOkHttpInterceptor.kt:62-72`). So the item gets the whole URL, which can hold a token, and the status
+(`PostHogOkHttpInterceptor.kt:61-71`). So the item gets the whole URL, which can hold a token, and the status
 101. The OkHttp part was checked with a test interceptor on the JVM. posthog-android needs a follow-up: skip a
 request with the header `Upgrade: websocket`.
+
+Known divergence, posthog-flutter `origin/main` `43b46e886`: all three hooks strip the URL fragment
+(`posthog_dio/lib/src/posthog_dio_adapter.dart:148`,
+`posthog_http/lib/src/posthog_http_client.dart:49`,
+`posthog_http/lib/src/posthog_http_overrides.dart:116,315,400`).
+
+Known divergence, posthog-flutter `origin/main` `43b46e886`: none of the three hooks checks the URL scheme
+or skips a WebSocket upgrade (`posthog_dio/lib/src/posthog_dio_adapter.dart:54-63,140-156`,
+`posthog_http/lib/src/posthog_http_client.dart:27-33`,
+`posthog_http/lib/src/posthog_http_overrides.dart:85-110,372-406`). A URL with another scheme that the
+client refuses is recorded in `catch` as a failed request with that URL, and `WebSocket.connect` under
+`PostHogHttpOverrides.install()` runs an `http` or `https` upgrade through `HttpClient` and is recorded
+with status 101.
 
 #### Scenario: A request with another scheme is not recorded
 - **GIVEN** an HTTP client that can load a `data:` URL, such as `URLSession`
@@ -994,8 +1073,11 @@ mobile SDK calls the conversations endpoint, so it is not in the list. A mobile 
 the path here first. posthog-js matches its paths without the host, so it is not the reference for the host
 check. Only when the app sets `rewriteRequestPath`, it also matches the rewritten endpoints, by protocol,
 host and path (`packages/browser/src/utils/request-router.ts:142-151`, called at
-`network-config.ts:168-170`). posthog-android `origin/main` `3954b17f7` has no filter: the app adds the
-interceptor to its own client (`docs/getting-started.md:53-67`).
+`network-config.ts:168-170`). posthog-android `origin/main` `08300a34e` has no filter: the app adds the
+interceptor to its own client (`docs/getting-started.md:53-67`). posthog-flutter `origin/main` `43b46e886`
+sends its uploads from the embedded native SDKs (with native iOS `URLSession` capture turned off at
+`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:402`), so its
+Dart hooks do not see them.
 
 Covering test: posthog-ios `PostHogTests/PostHogSessionReplayPluginTest.swift:147-237`. posthog-js
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:204-213`.
@@ -1006,7 +1088,7 @@ request path does not start with it, the filter compares the whole path
 `https://proxy.example.com/ph`, it also drops an app request to `/batch`, `/e/`, `/i/` or the snapshot
 endpoint outside `/ph`. posthog-ios needs a follow-up.
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: an app can set the internal option
+Known divergence, posthog-android `origin/main` `08300a34e`: an app can set the internal option
 `PostHogConfig.httpClient` to a client that has the interceptor
 (`posthog/src/main/java/com/posthog/PostHogConfig.kt:406-407`). The SDK then sends its uploads with that
 client (`posthog/src/main/java/com/posthog/internal/PostHogApi.kt:86-87`). They go through the hook, and
@@ -1113,7 +1195,7 @@ The SDK MAY send one `$snapshot` event for each request, or put several requests
 other replay records, in one `$snapshot` event. In both cases each item SHALL keep its own
 `timestamp`.
 
-Reference: posthog-android `origin/main` `3954b17f7` uses the completion
+Reference: posthog-android `origin/main` `08300a34e` uses the completion
 (`posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1126-1140` reads the
 session when it buffers the record) and sends the request with the pending touches (`:1101-1122`).
 posthog-ios `origin/main` `bbdafdaad` uses the start
@@ -1134,9 +1216,11 @@ config has replay on (posthog-ios `PostHogReplayIntegration.swift:507-512`, post
 `PostHogReplayIntegration.kt:1215-1245`). They send a network request at once, with the touches that wait, so
 it waits in a batch only for a moment.
 
-For two hooks, posthog-flutter `origin/main` `4521cd2e6` is the reference. It turns the native ios capture
-off (`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:365-366`),
-so only a hook in its managed layer can record a request there.
+posthog-flutter `origin/main` `43b46e886` turns the native iOS capture off
+(`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:402`), so only
+a hook in its managed layer can record a request there, and sends one `$snapshot` event per request in the
+session at completion (`PosthogFlutterPlugin.swift:1391-1398`,
+`posthog_flutter/android/src/main/kotlin/com/posthog/flutter/SnapshotSender.kt:98,135-139`).
 
 Covering test: posthog-android
 `posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1664-1675` and
@@ -1147,16 +1231,28 @@ posthog-ios `PostHogReplayCaptureTouchesTest.swift:484-497` (an explicit stop se
 (`reset()`) and posthog-android `PostHogReplayIntegrationTest.kt:1413-1431` (a session change), `:1433-1450`
 (an explicit stop sends it), `:1778-1794` (`close()`).
 
-Known divergence, posthog-android `origin/main` `3954b17f7`: it reads the session when it buffers the record
+Known divergence, posthog-android `origin/main` `08300a34e`: it reads the session when it buffers the record
 (`PostHogReplayIntegration.kt:1126-1140`), and the event gets the distinct id that is current then
 (`:1225-1234`). The fallback path does the same
 (`posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:20-33`). Nothing shows that the request
 started before a `reset()`, an `optOut()` or a `close()`. So a request of user A that completes after
-`reset()` is recorded under user B, in the session of user B. This happens once the next flags response
-turns the remote value on again (see "Remote network timing value"). A request that was running at
-`optOut()` is recorded in the new session when `optIn()` starts replay before it completes. `close()` does
-not mark the requests that are running either (`posthog/src/main/java/com/posthog/PostHog.kt:800-844`). So a
-request that runs across `close()` and a `setup()` with another project is recorded in that other project.
+`reset()` is recorded under user B, in the session of user B, as soon as replay is active for user B. A
+request that was running at `optOut()` is recorded in the new session when `optIn()` starts replay before it
+completes. `close()` does not mark the requests that are running either
+(`posthog/src/main/java/com/posthog/PostHog.kt:803-847`). So a request that runs across `close()` and a
+`setup()` with another project is recorded in that other project.
+
+Known divergence, posthog-flutter `origin/main` `43b46e886`: none of the three hooks notices `reset()`,
+`optOut()` or `close()` while a request runs (`posthog_dio/lib/src/posthog_dio_adapter.dart:48-76`,
+`posthog_http/lib/src/posthog_http_client.dart:22-33`,
+`posthog_http/lib/src/posthog_http_overrides.dart:85-106,330-346`), and the native plugin attaches the
+session that is current when the request completes. So a request that started before `reset()`, `optOut()`
+or `close()` is recorded in the new session or project if replay is active again when it completes.
+
+Known divergence, posthog-flutter `origin/main` `43b46e886`: installing `PostHogHttpOverrides.install()`
+together with `PostHogHttpClient` or `dio.addPostHog()` (with Dio's default `IOHttpClientAdapter`) records
+each request twice (`posthog_http/lib/src/posthog_http_overrides.dart:36-39`, covered as documented
+behavior at `posthog_http/test/posthog_http_overrides_test.dart:972-982`).
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers record a request that was
 running at `optOut()` in the case that "Capture gates" describes, where the session stays the same after

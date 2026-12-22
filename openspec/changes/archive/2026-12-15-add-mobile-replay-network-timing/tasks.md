@@ -1,8 +1,8 @@
 ## 1. Spec delta
 
-- [x] 1.1 Re-read posthog-ios, posthog-android and posthog-js at the fetched `origin/main` and cite `file:line` for each requirement
+- [x] 1.1 Re-read posthog-ios, posthog-android, posthog-flutter and posthog-js at the fetched `origin/main` and cite `file:line` for each requirement
 - [x] 1.2 Write the `session-replay-network-timing` delta, with a reference and a covering test (or "none") under each requirement
-- [x] 1.3 List the known divergences, the pending Flutter behavior and the overlap with the headers and bodies draft in `design.md`
+- [x] 1.3 List the known divergences, the Flutter implementation and the overlap with the headers and bodies draft in `design.md`
 
 ## 2. Validation
 
@@ -19,3 +19,4 @@
 - [x] 3.6 Say in `openspec/specs/reset/spec.md` and `openspec/specs/opt-in/spec.md` that a network request that is not in an event yet is dropped
 - [x] 3.7 Archive the change under `openspec/changes/archive/YYYY-MM-DD-add-mobile-replay-network-timing/`
 - [x] 3.8 Run `openspec validate --specs --strict --no-interactive` again
+- [x] 3.9 Add `acceptance/private/session-replay-network-timing.feature` (unmigrated `@private @client`) and refresh references in `proposal.md` and `design.md` at `sdk-specs` `fd4ecaa9`, `posthog-android` `08300a34e` and `posthog-flutter` `43b46e886`

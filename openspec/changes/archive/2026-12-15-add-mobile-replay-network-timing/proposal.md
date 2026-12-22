@@ -1,15 +1,16 @@
 ## Why
 
-posthog-ios and posthog-android record the network requests of an app in session replay, with timing
-only: URL, method, status, start, duration and size. posthog-flutter is about to add the same
-(PostHog/posthog-flutter#779, #782, #785, #786, #787, not merged). No capability in
-`openspec/specs/` covers this. `remote-config` lists `capturePerformance` as "boolean or object" with
-no rule for reading it, and `session-replay-privacy` covers browser headers and bodies only.
+posthog-ios, posthog-android and posthog-flutter (added in PostHog/posthog-flutter#779, #782, #785,
+#786 and #787) record the network requests of an app in session replay, with timing only: URL,
+method, status, start, duration and size. No capability in `openspec/specs/` covers this.
+`remote-config` lists `capturePerformance` as "boolean or object" with no rule for reading it, and
+`session-replay-privacy` covers browser headers and bodies only.
 
-Without a contract the two native SDKs already differ. The same project setting gives different
-results: posthog-android records before the remote config loads and reads `capturePerformance: true`
-as off, and posthog-ios does the opposite in both cases. A failed request is recorded on iOS and not
-on Android. Flutter inherits the remote config difference, because each platform asks its native SDK.
+Without a contract the three SDKs already differ. posthog-android now matches posthog-ios on
+`capturePerformance` (PostHog/posthog-android#1092), while the three SDKs still differ elsewhere: a
+failed request is recorded on iOS and Flutter and not on Android, `transferSize` and request start
+differ across all three, and Flutter's hooks strip URL fragments and do not drop requests across
+`optOut()`, `reset()` or `close()`.
 
 ## What Changes
 
@@ -48,7 +49,9 @@ on Android. Flutter inherits the remote config difference, because each platform
 
 Out of scope: request and response headers and bodies, masking callbacks, tracing headers, which HTTP
 clients each SDK supports, browser network capture, and an API that the app calls by hand with its own
-values (`RecordNetworkRequest` in posthog-unity).
+measured values (`RecordNetworkRequest` in posthog-unity, and direct app calls to
+`Posthog().captureNetworkRequest` in posthog-flutter, while Flutter's `posthog_dio` and `posthog_http`
+hooks are in scope).
 
 ## Capabilities
 
@@ -77,18 +80,25 @@ No requirement changes, so there is no delta for these. All three got hand edits
   outside the path prefix of the PostHog host (V25), and requests with a scheme other than `http` and
   `https` (V27). Two differences are accepted: the manual wrappers skip the local option and the remote
   value (V9), and a task without a completion handler is recorded late or not at all (V11).
-- **posthog-android:** needs a follow-up for the remote value (before load, after a relaunch with `false`,
-  boolean `true`, `null` or another type, after `reset()`), requests that started while the user was opted
-  out, requests that were running at `reset()`, `optOut()` or `close()`, failed requests, `transferSize`, the
-  request start (before the connection setup, after a redirect and on a cache hit), the user name and password
-  in a URL, a WebSocket connection, and its own uploads when the app gives it a client with the interceptor
-  (V1 to V8, V13, V14, V16, V20, V22, V23 and V29).
-- **posthog-flutter:** the pending stack matches on the main path. On Android it inherits the remote value
-  rule from posthog-android. On both platforms its hooks do not notice an opt-out at the start of a request,
-  or a `reset()`, an `optOut()` or a `close()` while it runs. When only one body size is known, they send that
-  size alone. They record a request with another scheme, which Dart refuses, as a failed request. They also
-  record a WebSocket connection. The `HttpOverrides` hook loses the fragment, and together with a client
-  adapter it records a request twice.
+- **posthog-android:** PostHog/posthog-android#1092 (`038fefd99`) aligned `capturePerformance`
+  reading, `false` cache persistence and `reset()` retention. Needs a follow-up for requests that
+  started while the user was opted out, requests that were running at `reset()`, `optOut()` or
+  `close()`, failed requests, `transferSize`, the request start (before the connection setup, after a
+  redirect and on a cache hit), the user name and password in a URL, a WebSocket connection, and its
+  own uploads when the app passes a client with the interceptor (V4 to V8, V14, V16, V20, V22, V23
+  and V29).
+- **posthog-flutter:** shipped at `43b46e886` (`posthog_flutter`, `posthog_dio` and `posthog_http`).
+  It matches on the main path, removes `user:password@`, omits `responseStatus` on failure, and
+  ignores `Content-Length` on `HEAD` and `304`. Needs a follow-up when only one body size is known,
+  where the hooks send that size alone (V30), for URL fragments, which all three hooks strip (V31),
+  for URL schemes and WebSockets, where no hook checks the scheme so non-`http`/`https` URLs that the
+  client refuses are recorded as failed requests and `WebSocket.connect` under
+  `PostHogHttpOverrides` is recorded with status 101 (V32), for opt-out at the start and requests
+  running across `reset()`, `optOut()` or `close()`, which none of the hooks drops (V33), and for
+  `PostHogHttpOverrides` installed together with `PostHogHttpClient` or `dio.addPostHog()`, which
+  records a request twice (V34). Apps on Android that resolve a `posthog-android` release older than
+  PostHog/posthog-android#1092 within `[4.4.0,5.0.0)` inherit the old Android remote-value behavior
+  until `posthog-android` ships that fix.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. Its items have no `duration`, because React Native sends its requests on ios without a
   completion handler (V11). It reads the cached remote value once, when it sets up the native SDK (V12). A

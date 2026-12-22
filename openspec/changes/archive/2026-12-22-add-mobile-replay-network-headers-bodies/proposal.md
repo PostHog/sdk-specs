@@ -1,0 +1,128 @@
+## Why
+
+Mobile session replay records network timing only (see `session-replay-network-timing`).
+`posthog-ios`, `posthog-android`, `posthog-flutter`, `posthog-react-native` and `posthog-kmp` send
+the URL, method, status, start time, duration and transfer size of a request, and never a header or
+a body. Browser replay records both behind an opt-in, with a sensitive-header denylist, a body size
+limit, a default body scrubber and a masking callback.
+
+The backend already sends `sessionRecording.networkPayloadCapture` to every SDK
+(`posthog/models/remote_config.py` in `PostHog/posthog`), and the replay player already renders
+`requestHeaders`, `responseHeaders`, `requestBody` and `responseBody` from a mobile
+`rrweb/network@1` event (`frontend/src/scenes/session-recordings/apm/performance-event-utils.ts` and
+`frontend/src/scenes/session-recordings/apm/playerInspector/ItemPerformanceEvent.tsx`). What is
+missing is the contract: `session-replay-privacy` states the network protections for the browser
+only, and it does not state the header denylist, the size limit or the wire keys at all. Without it,
+each mobile SDK would choose its own rules for the most sensitive data replay can capture.
+
+## What Changes
+
+- **New requirement: Mobile replay header and body capture is opt-in.** Two independent settings,
+  off by default. Each needs both a local option (`captureNetworkHeaders`, `captureNetworkBodies`)
+  and the remote `sessionRecording.networkPayloadCapture.recordHeaders` / `recordBody` value to be
+  the boolean `true`. Only attached to requests the SDK already records under
+  `session-replay-network-timing`. `networkPayloadCapture` is project-scoped config and survives
+  `reset()`.
+- **New requirement: Mobile replay redacts sensitive headers.** The `posthog-js` exact-name list and
+  substring list, compared without regard to case, on both request and response headers before any
+  callback.
+- **New requirement: Mobile replay records only bodies it can read without affecting the app.** No
+  binary bodies, no one-shot or streamed request bodies, no `text/event-stream` responses, and a
+  host deny list marker. When copying an eligible response body as the app reads it, the SDK holds
+  record emission until the body reaches EOF, is closed or cancelled, or fails with a read error,
+  discards partial copies on early close, cancellation or error, emits nothing if an eligible
+  response stream is never read or closed, and emits bodyless or body-skipped responses without
+  copying under `session-replay-network-timing` rules. A failed copy never reaches the app.
+- **New requirement: Mobile replay bounds the size of a recorded body.** 1,000,000 bytes per body.
+  An over-limit body is replaced by `[SessionReplay] Body too large to record (> 1000000 bytes)`,
+  never truncated, and never buffered past the limit.
+- **New requirement: Mobile replay network masking callback.** `maskCapturedNetworkRequest`. Same
+  contract as the browser callback: mandatory cleaning — including URL credential removal and
+  own-ingestion filtering from `session-replay-network-timing` ("Recorded URL" and "Own ingestion
+  requests"), sensitive-header redaction, body eligibility and host-deny rules, and the body size
+  limit — runs first and is not reapplied after the callback. Without a callback, the default body
+  scrubber matches keywords without regard to case as well as payment-card and US SSN patterns; a
+  supplied callback replaces the scrubber. Returning null or throwing drops the record. All rules
+  and the callback run in the layer that captured the request.
+- **New requirement: React Native captures network headers and bodies in JavaScript.** Native
+  network recording is turned off on both iOS and Android while JavaScript header or body capture is
+  enabled, so each request is recorded once.
+- **New requirement: Mobile replay network records use the browser field names.** `requestHeaders`,
+  `responseHeaders`, `requestBody` and `responseBody` on the `rrweb/network@1` request item, with
+  lower-case header names and `, `-joined multi-value headers.
+- **Modified requirement in `session-replay-network-timing`: Network timing wire format.** Points to
+  `session-replay-privacy` when mobile header or body capture is enabled or a network capture
+  masking callback is set, and clarifies the timing-only scenario condition.
+- **Hand edits at archive** (no requirement changes there):
+  `openspec/specs/session-replay-privacy/spec.md` (Public signature block and Behavior items 9 and
+  10), `openspec/specs/session-replay-network-timing/spec.md` (Purpose and Interactions),
+  `openspec/specs/reset/spec.md` and `openspec/specs/remote-config/spec.md` (naming project-scoped
+  network payload capture alongside replay masking as preserved across `reset()`).
+
+URL credential stripping (`user:password@` and `user@`) and own-ingestion request filtering are
+owned by `session-replay-network-timing` ("Recorded URL" and "Own ingestion requests") and are
+cross-referenced rather than duplicated here.
+
+Where mobile differs from `posthog-js`, the difference is deliberate and listed in `design.md` (D1
+to D12). The requirement "Browser replay network body scrubber replacement" stays browser-scoped.
+
+Out of scope: SDK implementation, the capture mechanism each platform uses, the project settings
+support matrix and warning copy in the PostHog app, and SDK docs.
+
+## Capabilities
+
+### New Capabilities
+
+_None._
+
+### Modified Capabilities
+
+- `session-replay-privacy`: seven added requirements; hand edits to Public signature(s) and
+  Behavior items 9 and 10 at archive.
+- `session-replay-network-timing`: `Network timing wire format` updated to cross-reference
+  `session-replay-privacy`; hand edits to Purpose and Interactions at archive.
+- `reset` and `remote-config` (hand edits at archive, no requirement changes): name project-scoped
+  network payload capture alongside replay masking as preserved across `reset()`.
+
+## Impact
+
+- **posthog-android:** Read `sessionRecording.networkPayloadCapture`, expose
+  `captureNetworkHeaders`, `captureNetworkBodies` and `maskCapturedNetworkRequest` on
+  `PostHogSessionReplayConfig` (bridged to `PostHogOkHttpInterceptor`), expose internal getters and
+  replay event injection for wrapper SDKs, and capture headers and bounded request/response bodies
+  in `PostHogOkHttpInterceptor` (OkHttp only, as today).
+- **posthog-ios:** Read `sessionRecording.networkPayloadCapture`, expose `captureNetworkHeaders`,
+  `captureNetworkBodies` and `maskCapturedNetworkRequest` on `PostHogSessionReplayConfig`, expose
+  SPI getters and replay event injection for wrapper SDKs, capture headers and bodies on
+  instrumented `URLSession` completion-handler tasks and manual async helpers, and add an opt-in
+  zero-swizzling `PostHogURLSessionDelegate` base class plus forwarding hooks (`didReceive` /
+  `didComplete`) for custom `URLSession` delegates and Alamofire `EventMonitor` (with opt-in
+  single-class `delegateClass` swizzling as an optional follow-up).
+- **posthog-flutter:** Network timing is already shipped (`6.5.0+`, with `posthog_dio` and
+  `posthog_http`). Extends Dart `PostHogSessionReplayConfig` and the three Dart capture points
+  (`posthog_dio`, `PostHogHttpClient` and `PostHogHttpOverrides`), reading resolved remote
+  `networkPayloadCapture` flags from the native SDKs and running all redaction, bounded stream copy,
+  size-limit, scrubbing and callback rules in Dart before crossing the method channel.
+- **posthog-react-native (in `posthog-js`):** Android network timing
+  ([PostHog/posthog-js#6313](https://github.com/PostHog/posthog-js/pull/6313)) has landed alongside
+  iOS timing. Captures headers and bodies in JavaScript by wrapping `XMLHttpRequest` and `fetch`,
+  applies all rules and `maskCapturedNetworkRequest` there, injects finished records into native
+  replay, and turns native network recording off on both iOS and Android while either setting is
+  enabled. Native-only traffic is not recorded while JavaScript owns network capture.
+- **posthog-kmp:** Included as a wrapper SDK: exposes `captureNetworkHeaders`,
+  `captureNetworkBodies` and `maskCapturedNetworkRequest` on common `SessionReplayConfig` and wires
+  them to `posthog-android`, `posthog-ios` and `posthog-js` (JS/Wasm).
+- **posthog-unity, posthog-godot, posthog-unreal:** Out of scope (`posthog-unity` has only a manual
+  `RecordNetworkRequest` helper and no `/config` remote config loader yet, matching
+  `session-replay-network-timing`; `posthog-godot` has no session replay; `posthog-unreal` is
+  desktop-only with no network telemetry).
+- **posthog-js browser:** No change.
+- **PostHog app and docs:** Updating the settings support matrix
+  (`frontend/src/lib/components/SupportedPlatforms/featureSupport.tsx` in `PostHog/posthog`),
+  settings warning copy, and per-SDK blind-spot documentation are follow-ups outside this repo. The
+  replay player hides recorded headers while the project toggle is off.
+- **Behavior on upgrade:** No header or body is recorded until the app sets a local option and the
+  project toggle is on. A project that already has the toggle on for the web sees no change from
+  mobile apps that only upgrade.
+- **Acceptance adapters:** No scenarios were added to `acceptance/`. Driving an HTTP client inside
+  the SDK under test has no harness binding yet, so the scenarios are spec-level only.

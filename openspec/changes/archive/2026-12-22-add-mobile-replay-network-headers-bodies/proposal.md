@@ -20,25 +20,30 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
 - **New requirement: Mobile replay header and body capture is opt-in.** Two independent settings,
   off by default. Each needs both a local option (`captureNetworkHeaders`, `captureNetworkBodies`)
   and the remote `sessionRecording.networkPayloadCapture.recordHeaders` / `recordBody` value to be
-  the boolean `true`, checked at request start and re-checked before record emission. Only attached
-  to requests the SDK already records under `session-replay-network-timing`. `networkPayloadCapture`
-  is project-scoped config, ignores `/flags` responses, and survives `reset()`.
+  the boolean `true`, checked at request start and re-checked before invoking
+  `maskCapturedNetworkRequest` or emitting the record. Only attached to requests the SDK already
+  records under `session-replay-network-timing` (with `posthog-ios` manual async wrappers checking
+  all three timing gates before capturing headers or bodies). `networkPayloadCapture` is
+  project-scoped config, ignores `/flags` responses, and survives `reset()`.
 - **New requirement: Mobile replay redacts sensitive headers.** The `posthog-js` exact-name list and
   substring list, compared without regard to case, on both request and response headers before any
   callback.
 - **New requirement: Mobile replay records only bodies it can read without affecting the app.**
   Deterministic precedence matching `posthog-js`'s `XMLHttpRequest` path (omitting absent bodies
   first, whereas browser `fetch` writes the deny marker on a bodyless request to a denied host):
-  absent, bodyless (including `Content-Length: 0`), binary, `text/event-stream`, one-shot/streamed
-  request bodies, and undecoded `Content-Encoding` bodies are omitted without copying or wrapping;
-  denied hosts get `<hostname> is in deny list` without copying; declared
-  `Content-Length > 1,000,000` gets the size marker without copying; otherwise copied bytes are
+  absent, bodyless (including request or response `Content-Length: 0`), binary,
+  `text/event-stream`, one-shot/streamed request bodies, and undecoded `Content-Encoding` bodies are
+  omitted without copying body bytes or adding a body-capture wrapper; denied hosts get
+  `<hostname> is in deny list` without copying; declared `Content-Length > 1,000,000` gets the size
+  marker without copying (while permitting existing zero-copy timing wrappers under
+  `session-replay-network-timing` on non-bodyless, non-SSE responses); otherwise copied bytes are
   bounded to 1,000,000 bytes and decoded strictly as text (UTF-8 or declared charset, omitting
   invalid byte sequences). When copying an eligible response body as the app reads it, the SDK holds
-  record emission (and `duration` end) until the body finishes (EOF or all declared
-  `Content-Length` bytes read), is closed/cancelled, or fails with a read error, discards partial
-  copies on early close, cancellation or error, and emits nothing if an eligible response stream is
-  never read or closed. A failed copy never reaches the app.
+  record emission (and `duration` end) until the body finishes (EOF, client completion, or all
+  uncompressed `Content-Length` bytes read — never compressed wire `Content-Length`), is
+  closed/cancelled, or fails with a read error, discards partial copies on early close, cancellation
+  or error while forwarding original transport errors unchanged, and emits nothing if an eligible
+  response stream is never read or closed. Errors introduced by capture never reach the app.
 - **New requirement: Mobile replay bounds the size of a recorded body.** 1,000,000 raw bytes per
   eligible, non-denied body. An over-limit body is replaced by
   `[SessionReplay] Body too large to record (> 1000000 bytes)`, never truncated, and never buffered
@@ -47,18 +52,20 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
   required on mobile SDKs that implement header or body capture and optional on timing-only mobile
   SDKs. Mandatory cleaning — including URL credential and `#fragment` removal and own-ingestion
   filtering from `session-replay-network-timing` ("Recorded URL" and "Own ingestion requests"),
-  sensitive-header
-  redaction, body eligibility and host-deny rules, and the body size limit — runs first and is not
-  reapplied after the callback. Without a callback, the default body scrubber checks `posthog-js`
-  payment-card (brand prefixes + Luhn) and US SSN (excluded groups + identifier-neighbor guard)
-  patterns first, and otherwise matches the 11 secret keywords without regard to case; a supplied
-  callback replaces the scrubber. Returning null or throwing drops the record. All rules and the
-  callback run in the layer that captured the request.
-- **New requirement: React Native captures network headers and bodies in JavaScript.** JavaScript
-  owns network request capture — turning native network recording off on both iOS and Android —
-  whenever header capture resolves to enabled, body capture resolves to enabled, or
-  `maskCapturedNetworkRequest` is supplied, so each request is recorded once and the callback is
-  never bypassed.
+  pre-emission setting re-checks, sensitive-header redaction, body eligibility and host-deny rules,
+  and the body size limit — runs first and is not reapplied after the callback. Without a callback,
+  the default body scrubber checks `posthog-js` payment-card (brand prefixes including Mastercard
+  `2221–2720` + Luhn) and US SSN (excluded groups + identifier-neighbor guard) patterns first, and
+  otherwise matches the 11 secret keywords without regard to case (preserving host-deny and
+  size-limit placeholder markers); a supplied callback replaces the scrubber. Returning null or
+  throwing drops the record. All rules and the callback run in the layer that captured the request.
+- **New requirement: React Native captures network headers and bodies in JavaScript.** Keyed
+  statically on local configuration: whenever local `captureNetworkHeaders` is `true`, local
+  `captureNetworkBodies` is `true`, or `maskCapturedNetworkRequest` is supplied, JavaScript owns
+  network request capture and turns native network recording off once at `setup()` on both iOS and
+  Android, emitting timing-only records while remote toggles are off and attaching headers/bodies
+  synchronously when enabled so each request is recorded once without cross-bridge races and the
+  callback is never bypassed.
 - **New requirement: Mobile replay network records use the browser field names.** `requestHeaders`,
   `responseHeaders`, `requestBody` and `responseBody` on the `rrweb/network@1` request item, with
   lower-case header names and `, `-joined multi-value headers.
@@ -118,11 +125,11 @@ _None._
   size-limit, scrubbing and callback rules in Dart before crossing the method channel.
 - **posthog-react-native (in `posthog-js`):** Android network timing
   ([PostHog/posthog-js#6313](https://github.com/PostHog/posthog-js/pull/6313)) is open alongside
-  shipped iOS timing. Captures headers and bodies (and timing-only records when
-  `maskCapturedNetworkRequest` is supplied) in JavaScript by wrapping `XMLHttpRequest` and `fetch`,
-  applies all rules and `maskCapturedNetworkRequest` there, injects finished records into native
-  replay, and turns native network recording off on both iOS and Android while JavaScript owns
-  network capture. Native-only traffic is not recorded while JavaScript owns network capture.
+  shipped iOS timing. Whenever local `captureNetworkHeaders` is `true`, local `captureNetworkBodies`
+  is `true`, or `maskCapturedNetworkRequest` is supplied, turns native network recording off once at
+  `setup()` on both iOS and Android and captures in JavaScript by wrapping `XMLHttpRequest` and
+  `fetch`, applying all rules and `maskCapturedNetworkRequest` there and injecting finished records
+  into native replay. Native-only traffic is not recorded while JavaScript owns network capture.
 - **posthog-kmp:** Included as a wrapper SDK: exposes `captureNetworkHeaders`,
   `captureNetworkBodies` and `maskCapturedNetworkRequest` on common `SessionReplayConfig` and wires
   them to `posthog-android`, `posthog-ios` and `posthog-js` (JS/Wasm).

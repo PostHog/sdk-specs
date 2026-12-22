@@ -6,8 +6,8 @@ Where a mobile SDK records network requests into session replay, it SHALL record
 response headers, and request and response bodies, only when the matching setting resolves to
 enabled (see `session-replay-network-timing`). Headers and bodies are two independent settings.
 
-None of the mobile SDKs in scope (`posthog-ios` at `e9a0df47cb`, `posthog-android` at `08300a34`,
-`posthog-flutter` at `43b46e88`, `posthog-react-native` in `posthog-js` at `8307c0dbc`, and
+None of the mobile SDKs in scope (`posthog-ios` at `e9a0df47cb`, `posthog-android` at `0175fcc83`,
+`posthog-flutter` at `43b46e88`, `posthog-react-native` in `posthog-js` at `716704661`, and
 `posthog-kmp` at `1099925`) exposes these options or reads
 `sessionRecording.networkPayloadCapture` yet. `posthog-unity` has only a manual
 `RecordNetworkRequest` helper and no remote config loader, so it is out of scope here for the same
@@ -33,9 +33,10 @@ NOT change the remote values, even when it carries `sessionRecording.networkPayl
 remote config is available, cached or fetched, both settings are off.
 
 The SDK SHALL check the resolved header and body settings when a request starts (so it does not read
-or copy a body while body capture is off) and SHALL re-check them before emitting the record. If a
-remote config update turns header capture or body capture off while a request or response-body read
-is in flight, the SDK MUST omit the affected headers or bodies from the emitted record.
+or copy a body while body capture is off) and SHALL re-check them before invoking
+`maskCapturedNetworkRequest` or emitting the record. If a remote config update turns header capture
+or body capture off while a request or response-body read is in flight, the SDK MUST omit the
+affected headers or bodies before `maskCapturedNetworkRequest` runs and from the emitted record.
 
 `sessionRecording.networkPayloadCapture` is project-scoped config, not user-scoped state. `reset()`
 MUST NOT clear the cached or active `networkPayloadCapture` values; sessions after `reset()` keep
@@ -45,9 +46,15 @@ Headers and bodies attach only to network requests that the SDK already records 
 `session-replay-network-timing` ("Capture gates", "Recorded URL", "Own ingestion requests" and
 "Delivery and session"). When network request recording is off — because the local network timing
 option is off, the remote `capturePerformance` network timing value is off, or session replay is not
-active — the SDK MUST NOT record headers or bodies and MUST NOT read or copy a body.
+active — the SDK MUST NOT record headers or bodies and MUST NOT read or copy a body. The
+`posthog-ios` manual async wrappers (`postHogData`, `postHogUpload`, `postHogDownload`) MUST check
+all three network timing gates (local `captureNetworkTelemetry`, remote `capturePerformance`, and
+active session replay) in addition to the header or body opt-in before recording headers or bodies
+or reading/copying a body (the timing-gate exception in `session-replay-network-timing`, "Capture
+gates", applies to timing-only fields only), while `maskCapturedNetworkRequest` (when supplied)
+still runs on any timing-only record those manual wrappers emit.
 
-Reference: the two settings and their remote keys come from `posthog-js` `origin/main` `8307c0dbc`
+Reference: the two settings and their remote keys come from `posthog-js` `origin/main` `716704661`
 (`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:767-790`,
 `packages/browser-common/src/replay/network-config.ts:46-47,300-305`,
 `packages/types/src/posthog-config.ts:868,875`; tests
@@ -61,8 +68,8 @@ every SDK (`posthog/models/remote_config.py:161` and
   `false`. Mobile network timing already requires both local and remote to be on (`posthog-ios`
   `PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:76-94,182-185` at
   `e9a0df47cb`, `posthog-android`
-  `posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:66-68` at `08300a34`, React Native
-  `packages/react-native/src/posthog-rn.ts:4888` at `posthog-js` `8307c0dbc`).
+  `posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:124-130` at `0175fcc83`, React
+  Native `packages/react-native/src/posthog-rn.ts:4888` at `posthog-js` `716704661`).
 - Only the boolean `true` counts. The browser also accepts per-direction objects and content-type
   lists (`packages/browser-common/src/types/network-recording.ts:6-7`, test
   `packages/browser/src/__tests__/extensions/replay/external/network-plugin.test.ts:254-281`).
@@ -155,7 +162,7 @@ under the same rules. When a request fails before any response arrives (see
 
 Reference: `packages/browser-common/src/replay/network-config.ts:88-157`, tests
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:90-116,372-388,406-433,511-527`,
-`posthog-js` `origin/main` `8307c0dbc`.
+`posthog-js` `origin/main` `716704661`.
 
 #### Scenario: A known sensitive header is redacted in both directions
 - **GIVEN** header capture is enabled with no callback
@@ -202,11 +209,12 @@ bodies) and on the final response of a followed redirect SHALL be evaluated unde
 
 For each request body and each response body, the SDK SHALL apply the following checks in order:
 
-1. **Absent, bodyless or excluded (omit key without copying or wrapping):** The SDK MUST omit the
-   body key and MUST NOT copy or wrap the body when:
+1. **Absent, bodyless or excluded (omit key without copying or buffering body bytes):** The SDK MUST
+   omit the body key, MUST NOT copy or buffer body bytes, and MUST NOT add a body-capture wrapper
+   when:
    - no body is present (such as a `GET` or `HEAD` request with no payload, a response to a `HEAD`
-     request, a `1xx`, `204` or `304` response, a response declaring `Content-Length: 0`, or a
-     request that failed before any response arrived);
+     request, a `1xx`, `204` or `304` response, a request or response declaring `Content-Length: 0`,
+     or a request that failed before any response arrived);
    - the `Content-Type` header value contains `image/`, `video/`, `audio/`, `font/`,
      `application/octet-stream`, `application/pdf`, `application/zip` or `application/wasm`,
      compared without regard to case (including when parameters such as `; charset=utf-8` follow);
@@ -216,16 +224,20 @@ For each request body and each response body, the SDK SHALL apply the following 
    - the message carries a `Content-Encoding` header value other than `identity` (such as `gzip`,
      `deflate`, `br` or `zstd`, compared without regard to case) that the HTTP client did not
      transparently decompress before the capture hook observes the bytes.
-2. **Host deny list (`<hostname> is in deny list` without copying or wrapping):** Otherwise, when
-   the request URL's lower-case host name ends with one of `.lr-ingest.io`, `.ingest.sentry.io`,
-   `.clarity.ms`, `google-analytics.com`, `analytics.google.com`, `nr-data.net`, `datadoghq.com`,
-   `datadoghq.eu`, `ddog-gov.com`, `segment.io`, `rudderstack.com`, `amplitude.com`, `mixpanel.com`,
-   `hotjar.com`, `hotjar.io` or `fullstory.com`, the SDK MUST NOT copy or wrap the body and SHALL
-   record `<hostname> is in deny list` (using the lower-case host name).
-3. **Declared size over the limit (size marker without copying or wrapping):** Otherwise, when a
-   valid positive `Content-Length` is greater than `1,000,000`, the SDK MUST NOT copy or wrap the
-   body and SHALL record `[SessionReplay] Body too large to record (> 1000000 bytes)` (see "Mobile
-   replay bounds the size of a recorded body").
+2. **Host deny list (`<hostname> is in deny list` without copying or buffering body bytes):**
+   Otherwise, when the request URL's lower-case host name ends with one of `.lr-ingest.io`,
+   `.ingest.sentry.io`, `.clarity.ms`, `google-analytics.com`, `analytics.google.com`,
+   `nr-data.net`, `datadoghq.com`, `datadoghq.eu`, `ddog-gov.com`, `segment.io`, `rudderstack.com`,
+   `amplitude.com`, `mixpanel.com`, `hotjar.com`, `hotjar.io` or `fullstory.com`, the SDK MUST NOT
+   copy or buffer body bytes, MUST NOT add a body-capture wrapper, and SHALL record
+   `<hostname> is in deny list` (using the lower-case host name).
+3. **Declared size over the limit (size marker without copying or buffering body bytes):**
+   Otherwise, when a valid positive `Content-Length` is greater than `1,000,000`, the SDK MUST NOT
+   copy or buffer body bytes, MUST NOT add a body-capture wrapper, and SHALL record
+   `[SessionReplay] Body too large to record (> 1000000 bytes)` (see "Mobile replay bounds the size
+   of a recorded body"). A declared `Content-Length` at or below `1,000,000` (including a compressed
+   wire `Content-Length` on a transparently decompressed message) still enters step 4's bounded
+   decompressed copy.
 4. **Bounded copy and text decoding:** Otherwise, the SDK copies at most `1,000,000` raw bytes (see
    "Mobile replay bounds the size of a recorded body"). If `0` bytes were copied when the body
    finishes, the body key is omitted. Otherwise, if the total passed `1,000,000` bytes, the size
@@ -241,24 +253,38 @@ wait on the network for it: when the platform delivers a response body increment
 the SDK copies bytes only as the app reads them and follows these emission rules:
 
 - **Hold until completion:** When copying an eligible response stream in step 4, the SDK holds
-  record emission until the response body finishes (reaches end-of-stream, or delivers all bytes of
-  a valid declared `Content-Length`), is closed or cancelled by the app, or fails with a read error,
-  and uses that completion, close/cancel or failure timestamp as the request end for `duration` (see
-  `session-replay-network-timing`, "Request start and duration").
-- **Bodyless or body-skipped responses:** Responses handled by steps 1, 2 or 3 (`HEAD`, `1xx`,
-  `204`, `304`, declared `Content-Length: 0`, binary content types, `text/event-stream`, undecoded
-  `Content-Encoding`, a host on the deny list, or declared `Content-Length > 1,000,000`) do not wrap
-  or copy the response stream and emit per the normal timing rules of
-  `session-replay-network-timing`.
-- **Early close, cancel or read error:** If the app closes or cancels the response before the
+  record emission until the response body finishes (reaches end-of-stream, the HTTP client's
+  completion signal, or delivers all bytes of a valid declared `Content-Length` when
+  `Content-Length` measures the uncompressed bytes visible at the capture hook — never a compressed
+  wire `Content-Length` preserved on a transparently decompressed stream), is closed or cancelled by
+  the app, or fails with a read error, and uses that completion, close/cancel or failure timestamp
+  as the request end for `duration` (see `session-replay-network-timing`, "Request start and
+  duration").
+- **Bodyless or body-skipped responses:** Responses handled by steps 1, 2 or 3 do not copy or buffer
+  body bytes and do not add a body-capture wrapper, emitting per the normal timing rules of
+  `session-replay-network-timing`. An existing zero-copy timing wrapper used under
+  `session-replay-network-timing` (such as `posthog-android`'s `PostHogNetworkTimingResponseBody`,
+  `posthog/src/main/java/com/posthog/internal/PostHogNetworkTimingResponseBody.kt`, wired at
+  `posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:70-89,311-327` at `0175fcc83`) is
+  permitted on non-bodyless, non-`text/event-stream` responses; truly bodyless responses (`HEAD`,
+  `1xx`, `204`, `304`, `Content-Length: 0`) and `text/event-stream` responses MUST NOT be wrapped
+  even for timing. A step 2 (denied host) or step 3 (declared `Content-Length > 1,000,000`) response
+  wrapped only for timing keeps its placeholder marker when the response finishes, closes early or
+  fails mid-body, because the marker comes from the URL host or headers without copying partial body
+  bytes.
+- **Early close, cancel or read error:** If the app closes or cancels a step 4 response before the
   response body finishes, or a read error cuts off the response body, the SDK discards the partial
   copy and omits `responseBody` from the emitted record.
 - **Unread response stream:** If the app never reads or closes an eligible response stream that the
   SDK wrapped in step 4, no record is emitted for that request.
 
-An error while reading, copying or decoding a body MUST NOT reach the app, MUST NOT fail or delay
-the request past the copy itself, MUST omit only that failed body while recording the rest of the
-request as usual, and MUST NOT stop later requests from being recorded.
+An error introduced by replay capture (while inspecting, copying or decoding a body) MUST NOT reach
+the app, MUST NOT fail or delay the request past the copy itself, MUST omit only that failed body
+while recording the rest of the request as usual, and MUST NOT stop later requests from being
+recorded. Conversely, an original transport or response-stream read error from the underlying HTTP
+call MUST NOT be swallowed: the wrapper MUST discard any partial body copy, finalize the replay item
+without `responseBody` (per `session-replay-network-timing`), and forward the original error to the
+app unchanged.
 
 Reference: binary content types and evaluation order
 `packages/browser-common/src/replay/network-plugin.ts:200-209,253,991-1025`, test
@@ -272,7 +298,7 @@ not read at `packages/browser-common/src/replay/network-plugin.ts:988-1001`. The
 runs when recording throws at
 `packages/browser-common/src/replay/network-plugin.ts:957-970,1002-1004`, tests
 `packages/browser/src/__tests__/extensions/replay/external/network-plugin.test.ts:1129-1280`. All
-`posthog-js` `origin/main` `8307c0dbc`. Omitting absent bodies before checking the host deny list
+`posthog-js` `origin/main` `716704661`. Omitting absent bodies before checking the host deny list
 matches `posthog-js`'s `XMLHttpRequest` path
 (`packages/browser-common/src/replay/network-plugin.ts:305-312`; `fetch` at `:789-792,991-1001`
 writes the deny marker even when no request body was sent). Strict text decoding (omitting undecoded
@@ -350,6 +376,14 @@ a cloned body read after 500 ms (`packages/browser-common/src/replay/network-plu
 - **WHEN** request A receives status `204` with no body and request B receives status `200` with `Content-Length: 0`, and the app does not read request B's stream
 - **THEN** replay network records are emitted for both request A and request B, each with no `responseBody`
 
+#### Scenario: A transparently decompressed response waits for end-of-stream rather than compressed Content-Length
+- **GIVEN** body capture is enabled with no callback
+- **AND** a transparently decompressed `200` JSON response declares compressed `Content-Length: 67` and delivers two decompressed chunks (`{"items":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],` of 86 bytes first, followed by `"password":"secret"}` and end-of-stream)
+- **WHEN** the app reads the first chunk
+- **THEN** no replay network record has been emitted yet
+- **WHEN** the app reads the second chunk and reaches end-of-stream
+- **THEN** one replay network record is emitted with `responseBody` equal to `[SessionRecording] Response body redacted as might contain: password`
+
 #### Scenario: A failed body copy does not affect the app
 - **GIVEN** body capture is enabled
 - **AND** copying the response body of request A throws inside the SDK
@@ -357,6 +391,13 @@ a cloned body read after 500 ms (`packages/browser-common/src/replay/network-plu
 - **THEN** the app receives request A's complete response with no error from the SDK
 - **AND** one replay network record is emitted for request A with its URL, method, status and timing and no `responseBody`
 - **AND** request B is recorded with its `responseBody`
+
+#### Scenario: An underlying response-stream error reaches the app unchanged and omits partial body
+- **GIVEN** body capture is enabled
+- **AND** a `200` JSON response delivers a first chunk `{"partial":` and then the connection drops with a stream read error
+- **WHEN** the app reads from the response stream
+- **THEN** the app receives the original stream read error unchanged
+- **AND** one replay network record is emitted with `responseStatus: 200`, no `transferSize` and no `responseBody`
 
 ### Requirement: Mobile replay bounds the size of a recorded body
 
@@ -369,8 +410,8 @@ body.
 
 The SDK MUST NOT buffer more than `1,000,000` bytes of a single body in memory for capture. For an
 eligible, non-denied body, when a valid positive `Content-Length` is greater than `1,000,000`, the
-SDK MUST skip copying that body and record the marker (emitting without wrapping the response
-stream, per "Mobile replay records only bodies it can read without affecting the app"). A
+SDK MUST skip copying that body and record the marker (emitting without adding a body-capture
+wrapper, per "Mobile replay records only bodies it can read without affecting the app"). A
 `Content-Length` of `0` is empty and omitted in step 1 without copying. A missing, negative (such as
 `-1`) or non-numeric `Content-Length` is not over the limit: the SDK copies bytes up to `1,000,000`
 bytes and stops copying (discarding its capture buffer) as soon as the running total passes
@@ -387,7 +428,7 @@ Reference: the limit `packages/browser-common/src/replay/network-config.ts:13-19
 read, `Content-Length` pre-check and marker
 `packages/browser-common/src/replay/network-plugin.ts:620-652,687-778`, tests
 `packages/browser/src/__tests__/extensions/replay/external/network-plugin.test.ts:1282-1429,1431-1480`.
-All `posthog-js` `origin/main` `8307c0dbc`. The browser reads incrementally only when
+All `posthog-js` `origin/main` `716704661`. The browser reads incrementally only when
 `session_recording.streamNetworkBody` is on; always bounding memory during capture is required on
 mobile so an SDK never buffers an oversized payload just to discard it.
 
@@ -438,10 +479,12 @@ The SDK MUST run mandatory filtering and cleaning before invoking `maskCapturedN
 2. User credentials (`user:password@` and `user@`) and the URL fragment (`#fragment`) MUST already
    be stripped from the request URL under `session-replay-network-timing` ("Recorded URL") before
    `maskCapturedNetworkRequest` sees the record.
-3. Sensitive request and response headers MUST already be redacted under "Mobile replay redacts
-   sensitive headers", body eligibility and host-deny rules MUST already be applied under "Mobile
-   replay records only bodies it can read without affecting the app", and over-limit bodies MUST
-   already be replaced with the size marker under "Mobile replay bounds the size of a recorded
+3. The pre-emission re-check of resolved header and body settings MUST already have omitted any
+   headers or bodies whose setting turned off under "Mobile replay header and body capture is
+   opt-in", sensitive request and response headers MUST already be redacted under "Mobile replay
+   redacts sensitive headers", body eligibility and host-deny rules MUST already be applied under
+   "Mobile replay records only bodies it can read without affecting the app", and over-limit bodies
+   MUST already be replaced with the size marker under "Mobile replay bounds the size of a recorded
    body".
 
 The SDK MUST NOT reapply those cleaners after `maskCapturedNetworkRequest`: the callback is
@@ -459,8 +502,9 @@ and `[SessionReplay] Body too large to record (> 1000000 bytes)` markers):
      serve as the non-identifier boundary, matching `posthog-js` backtracking), strip spaces (` `)
      and hyphens (`-`) from the captured run (`group 2`) and test every 13-, 14-, 15- and 16-digit
      contiguous substring. A substring matches when it passes the Luhn check and matches one of the
-     card-network prefix patterns: Visa `4[0-9]{12}(?:[0-9]{3})?`, Mastercard `5[1-5][0-9]{14}`,
-     Discover `6(?:011|5[0-9]{2})[0-9]{12}`, American Express `3[47][0-9]{13}`, Diners Club
+     card-network prefix patterns: Visa `4[0-9]{12}(?:[0-9]{3})?`, Mastercard
+     `(?:5[1-5][0-9]{2}|222[1-9]|22[3-9][0-9]|2[3-6][0-9]{2}|27[01][0-9]|2720)[0-9]{12}`, Discover
+     `6(?:011|5[0-9]{2})[0-9]{12}`, American Express `3[47][0-9]{13}`, Diners Club
      `3(?:0[0-5]|[68][0-9])[0-9]{11}`, or JCB `(?:2131|1800|35[0-9]{3})[0-9]{11}`.
    - **US SSN:** Match `(?!000|666)[0-9]{3}-?(?!00)[0-9]{2}-?(?!0000)[0-9]{4}` where neither the
      character immediately before nor the character immediately after is an ASCII digit (`[0-9]`),
@@ -497,10 +541,12 @@ Case-insensitive default scrubber, payment-card and SSN detectors
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:435-474,529-583`. Throw handling
 and log-once `packages/browser-common/src/replay/network-plugin.ts:1161-1175`, tests
 `packages/browser/src/__tests__/extensions/replay/external/network-plugin.test.ts:772-868,1195-1237`.
-All `posthog-js` `origin/main` `8307c0dbc`. Skipping host-deny and size-limit placeholder markers in
-the scrubber (rather than running `scrubPayloads` over placeholder strings as in
+All `posthog-js` `origin/main` `716704661`. Including Mastercard's `2221–2720` 2-series BIN range
+(in addition to `5[1-5][0-9]{14}` in `packages/core/src/utils/sensitive-values.ts:5`, tracked for
+alignment in `@posthog/core`), skipping host-deny and size-limit placeholder markers in the scrubber
+(rather than running `scrubPayloads` over placeholder strings as in
 `packages/browser-common/src/replay/network-config.ts:369`, which would overwrite a denied subdomain
-like `auth.segment.io is in deny list` with a keyword-redacted marker) and running all cleaning and
+like `auth.segment.io is in deny list` with a keyword-redacted marker), and running all cleaning and
 the callback before crossing a wrapper bridge are deliberate mobile rules. The browser's
 initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile counterpart.
 
@@ -523,6 +569,20 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 - **WHEN** the request is recorded into replay
 - **THEN** the recorded `requestBody` is `[SessionRecording] Request body redacted`
 - **AND** the recorded `responseBody` is `[SessionRecording] Response body redacted`
+
+#### Scenario: The default scrubber redacts Mastercard 2-series numbers with and without spaces
+- **GIVEN** body capture is enabled with no callback
+- **AND** a request body is `{"pan":"2223003122003222"}` and its response body is `{"pan":"2223 0031 2200 3222"}`
+- **WHEN** the request is recorded into replay
+- **THEN** the recorded `requestBody` is `[SessionRecording] Request body redacted`
+- **AND** the recorded `responseBody` is `[SessionRecording] Response body redacted`
+
+#### Scenario: The default scrubber preserves host-deny and size-limit markers
+- **GIVEN** body capture is enabled with no callback
+- **AND** the app posts a JSON body to `https://auth.segment.io/v1/batch` and receives a response to another request on `https://api.example.com/large` declaring `Content-Length: 5000000`
+- **WHEN** both requests are recorded into replay
+- **THEN** the recorded `requestBody` for `https://auth.segment.io/v1/batch` is `auth.segment.io is in deny list`
+- **AND** the recorded `responseBody` for `https://api.example.com/large` is `[SessionReplay] Body too large to record (> 1000000 bytes)`
 
 #### Scenario: The default scrubber keeps timestamps and UUIDs
 - **GIVEN** body capture is enabled with no callback
@@ -572,41 +632,52 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 ### Requirement: React Native captures network headers and bodies in JavaScript
 
 The React Native SDK SHALL capture request and response headers and bodies (and timing-only records
-when `maskCapturedNetworkRequest` is supplied) in the JavaScript runtime, and SHALL apply every
-redaction, eligibility, size-limit, scrubbing and `maskCapturedNetworkRequest` rule there before
-passing a record to the native SDK.
+when JavaScript owns network capture) in the JavaScript runtime, and SHALL apply every redaction,
+eligibility, size-limit, scrubbing and `maskCapturedNetworkRequest` rule there before passing a
+record to the native SDK.
 
-While header capture resolves to enabled, body capture resolves to enabled, or
+JavaScript ownership of network request capture is keyed statically on **local configuration** at
+setup: whenever local `captureNetworkHeaders` is `true`, local `captureNetworkBodies` is `true`, or
 `maskCapturedNetworkRequest` is supplied (see "Mobile replay header and body capture is opt-in" and
-"Mobile replay network masking callback"), the JavaScript layer owns network request records: the
-SDK MUST turn native network request recording off on both iOS and Android, including when a remote
-config update enables header or body capture mid-session, so that each JavaScript request (including
-`fetch` implemented on top of `XMLHttpRequest`) is recorded once and `maskCapturedNetworkRequest` is
-never bypassed. While both settings resolve to off and `maskCapturedNetworkRequest` is not supplied,
+"Mobile replay network masking callback"), the JavaScript layer owns network request records and the
+SDK MUST turn native network request recording off once at `setup()` on both iOS and Android, so
+that each JavaScript request (including `fetch` implemented on top of `XMLHttpRequest`) is recorded
+once without cross-bridge handoff races and `maskCapturedNetworkRequest` is never bypassed. While
+JavaScript owns network capture and remote `recordHeaders` or `recordBody` is off (or not yet
+loaded), JavaScript emits timing-only records (subject to `session-replay-network-timing`'s gates
+and `maskCapturedNetworkRequest` when supplied) and attaches headers and/or bodies synchronously
+once the matching remote setting is `true`. When local `captureNetworkHeaders` and
+`captureNetworkBodies` are both `false` (or unset) and `maskCapturedNetworkRequest` is not supplied,
 native network request recording operates under `session-replay-network-timing`. Requests that do
 not go through the JavaScript HTTP primitives, such as native image loads and native modules, are
 not recorded while the JavaScript layer owns network capture.
 
 This is new mobile behavior with no reference implementation. `maskCapturedNetworkRequest` is a
-JavaScript function that a native network thread cannot call synchronously, and on iOS React Native
-sends requests through a delegate-based `URLSession` task with no completion handler
+JavaScript function that a native network thread cannot call synchronously, native `setup()` is
+one-shot across an asynchronous React Native bridge, and on iOS React Native sends requests through
+a delegate-based `URLSession` task with no completion handler
 (`Libraries/Network/RCTHTTPRequestHandler.mm:97-103`, react-native 0.79.6), where native swizzling
 does not see the response body.
 
 #### Scenario: A request is recorded once with headers and bodies on
-- **GIVEN** a React Native app with network timing, header capture and body capture all resolved to enabled
+- **GIVEN** a React Native app initialized with local `captureNetworkHeaders: true` and `captureNetworkBodies: true`, and network timing, header capture and body capture all resolved to enabled
 - **WHEN** the app sends one `fetch` request with a JSON body and receives a JSON response
 - **THEN** one network request item is recorded into replay for it
 - **AND** the item carries the redacted headers and bodies
 
-#### Scenario: A masking callback runs in JavaScript even when header and body capture are off
-- **GIVEN** a React Native app with network timing capture resolved to enabled, header capture and body capture both resolved to disabled, and `maskCapturedNetworkRequest` returning null for URLs containing `/login` and returning other records unchanged
+#### Scenario: Local opt-in keeps capture in JavaScript across remote toggle changes without bridge races
+- **GIVEN** a React Native app initialized with local `captureNetworkHeaders: true`, network timing capture resolved to enabled, and remote `recordHeaders` initially `false`
+- **WHEN** the app sends a `fetch` request to `https://api.example.com/first` before a remote config update sets `recordHeaders: true`, and then sends a `fetch` request to `https://api.example.com/second` with `Content-Type: application/json`
+- **THEN** native network recording was turned off at `setup()`, one timing-only item is recorded for `https://api.example.com/first` with no `requestHeaders`, and one item is recorded for `https://api.example.com/second` with `requestHeaders`
+
+#### Scenario: A masking callback runs in JavaScript even when local header and body options are off
+- **GIVEN** a React Native app initialized with `captureNetworkHeaders: false`, `captureNetworkBodies: false`, network timing capture resolved to enabled, and `maskCapturedNetworkRequest` returning null for URLs containing `/login` and returning other records unchanged
 - **WHEN** the app sends `fetch` requests to `https://api.example.com/login` and `https://api.example.com/items`
 - **THEN** no network request item is recorded for `https://api.example.com/login`
 - **AND** one network request item is recorded for `https://api.example.com/items`, with no `requestHeaders`, `responseHeaders`, `requestBody` or `responseBody`
 
-#### Scenario: Native recording continues when both settings are off and no callback is set
-- **GIVEN** a React Native app with network timing capture resolved to enabled, header capture and body capture both resolved to disabled, and no `maskCapturedNetworkRequest` callback
+#### Scenario: Native recording continues when local options are off and no callback is set
+- **GIVEN** a React Native app initialized with `captureNetworkHeaders` and `captureNetworkBodies` both `false` (or unset), no `maskCapturedNetworkRequest` callback, and network timing capture resolved to enabled
 - **WHEN** the app sends a request that the native SDK records under `session-replay-network-timing`
 - **THEN** one network request item is recorded into replay for it, with no `requestHeaders`, `responseHeaders`, `requestBody` or `responseBody`
 
@@ -626,7 +697,7 @@ format"), under the camelCase keys `requestHeaders`, `responseHeaders`, `request
   received, or a rule omitted it) SHALL be omitted from the item, not sent as `null`.
 
 Reference: `packages/browser-common/src/replay/network-plugin.ts:537-553,1225` and
-`packages/types/src/session-recording.ts:95-109`, `posthog-js` `origin/main` `8307c0dbc`;
+`packages/types/src/session-recording.ts:95-109`, `posthog-js` `origin/main` `716704661`;
 `packages/browser/src/__tests__/extensions/replay/external/fetch-wrapper-invariants.test.ts:375-413`
 asserts `responseBody` on emitted entries, and
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:90-116,225-299` asserts

@@ -78,6 +78,15 @@ Feature: Session Replay Privacy
     Then the delivered "rrweb/network@1" item for "https://api.example.com/raw" should omit "requestBody" and "responseBody"
     And the delivered "rrweb/network@1" item for "https://api.example.com/partial" should omit "responseBody"
 
+  Scenario: Transparently decompressed response waits for end-of-stream rather than compressed Content-Length and forwards transport stream errors unchanged
+    Given the SDK is initialized with token "test-token", local network timing enabled, "captureNetworkBodies" set to true, no "maskCapturedNetworkRequest" callback, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordBody true, and session recording active
+    When the app sends a "GET" request to "https://api.example.com/gzip-json" that receives transparently decompressed status 200 with compressed header "Content-Length" set to "67", first decompressed chunk "{\"items\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]," of 86 bytes, and second decompressed chunk "\"password\":\"secret\"}" followed by end-of-stream, and reads to end-of-stream
+    And the app sends a "GET" request to "https://api.example.com/drop" that receives status 200, delivers first chunk "{\"partial\":", and then fails mid-body with a connection-reset stream error while the app reads
+    And the SDK flushes
+    Then the delivered "rrweb/network@1" item for "https://api.example.com/gzip-json" should have "responseBody" equal to "[SessionRecording] Response body redacted as might contain: password"
+    And the app read on "https://api.example.com/drop" should receive the original connection-reset stream error unchanged
+    And the delivered "rrweb/network@1" item for "https://api.example.com/drop" should have "responseStatus" equal to 200 and should omit "transferSize" and "responseBody"
+
   # Requirement: Mobile replay bounds the size of a recorded body
 
   Scenario: Bodies up to 1000000 bytes are recorded while bodies over 1000000 bytes are replaced with the size marker
@@ -89,12 +98,18 @@ Feature: Session Replay Privacy
 
   # Requirement: Mobile replay network masking callback
 
-  Scenario: Default body scrubber redacts cards, SSNs, and case-insensitive keywords while preserving timestamps and UUIDs
+  Scenario: Default body scrubber redacts cards, SSNs, and case-insensitive keywords while preserving timestamps, UUIDs, and markers
     Given the SDK is initialized with token "test-token", local network timing enabled, "captureNetworkBodies" set to true, no "maskCapturedNetworkRequest" callback, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordBody true, and session recording active
-    When the app sends a "POST" request to "https://api.example.com/pay" with JSON body "{\"note\":\"card1 4242 4242 4242 4242 3rd floor\"}" and receives status 200 with JSON body "{\"accessToken\":\"secret-tok\"}"
+    When the app sends a "POST" request to "https://api.example.com/pay" with JSON body "{\"note\":\"card1 4242 4242 4242 4242 3rd floor\"}" and receives status 200 with JSON body "{\"accessToken\":\"abc\"}"
+    And the app sends a "POST" request to "https://api.example.com/mc2" with JSON body "{\"pan\":\"2223003122003222\"}" and receives status 200 with JSON body "{\"pan\":\"2223 0031 2200 3222\"}"
+    And the app sends a "POST" request to "https://api.example.com/ssn" with JSON body "{\"ssn\":\"123456789\"}" and receives status 200 with header "Content-Length" set to "5000000"
+    And the app sends a "POST" request to "https://auth.segment.io/v1/batch" with JSON body "{\"event\":\"track\"}" and receives status 200 with JSON body "{\"ok\":true}"
     And the app sends a "POST" request to "https://api.example.com/meta" with JSON body "{\"createdAt\":1760000000008}" and receives status 200 with JSON body "{\"optionId\":\"a2086e30-2564-40d2-b260-074641cd3b89\"}"
     And the SDK flushes
     Then the delivered "rrweb/network@1" item for "https://api.example.com/pay" should have "requestBody" equal to "[SessionRecording] Request body redacted" and "responseBody" equal to "[SessionRecording] Response body redacted as might contain: token"
+    And the delivered "rrweb/network@1" item for "https://api.example.com/mc2" should have "requestBody" equal to "[SessionRecording] Request body redacted" and "responseBody" equal to "[SessionRecording] Response body redacted"
+    And the delivered "rrweb/network@1" item for "https://api.example.com/ssn" should have "requestBody" equal to "[SessionRecording] Request body redacted" and "responseBody" equal to "[SessionReplay] Body too large to record (> 1000000 bytes)"
+    And the delivered "rrweb/network@1" item for "https://auth.segment.io/v1/batch" should have "requestBody" equal to "auth.segment.io is in deny list" and "responseBody" equal to "auth.segment.io is in deny list"
     And the delivered "rrweb/network@1" item for "https://api.example.com/meta" should have "requestBody" equal to "{\"createdAt\":1760000000008}" and "responseBody" equal to "{\"optionId\":\"a2086e30-2564-40d2-b260-074641cd3b89\"}"
 
   Scenario: Custom masking callback replaces the default scrubber and drops records on null or thrown errors
@@ -108,11 +123,14 @@ Feature: Session Replay Privacy
 
   # Requirement: React Native captures network headers and bodies in JavaScript
 
-  Scenario: React Native runs maskCapturedNetworkRequest in JavaScript without duplicate native records even when headers and bodies are off
-    Given a React Native SDK instance initialized with token "test-token", local network timing enabled, "captureNetworkHeaders" set to false, "captureNetworkBodies" set to false, a "maskCapturedNetworkRequest" callback returning null for "/login", and remote config "capturePerformance" set to true with session recording active
-    When the app sends JavaScript "fetch" requests to "https://api.example.com/login" and "https://api.example.com/items" and receives status 200
+  Scenario: React Native statically disables native network recording at setup when local options or callback are set
+    Given a React Native SDK instance initialized with token "test-token", local network timing enabled, "captureNetworkHeaders" set to true, "captureNetworkBodies" set to false, a "maskCapturedNetworkRequest" callback returning null for "/login", remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" initially set to recordHeaders false, and session recording active
+    When the app sends JavaScript "fetch" requests to "https://api.example.com/login" and "https://api.example.com/before" and receives status 200
+    And a remote config update arrives setting "sessionRecording.networkPayloadCapture.recordHeaders" to true
+    And the app sends a JavaScript "fetch" request to "https://api.example.com/after" with header "Content-Type" set to "application/json" and receives status 200
     And the SDK flushes
-    Then the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/items" with no header or body fields
+    Then the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/before" with no header or body fields
+    And the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/after" with "requestHeaders.content-type" equal to "application/json"
     And no delivered "$snapshot" event should contain "/login"
 
   # Requirement: Mobile replay network records use the browser field names

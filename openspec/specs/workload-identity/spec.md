@@ -355,7 +355,7 @@ For a token whose lifetime `L` is its `expires_in`, the refresh threshold SHALL 
 
 ### Requirement: One exchange at a time
 
-The SDK SHALL run at most one exchange at a time per client. A caller that needs a token while an exchange is in flight SHALL wait for that exchange and use its result, success or failure, rather than start another. This holds for poll refreshes, manual refreshes, and the exchange after a `401`. A load that a flag read starts after the client's first exchange has completed SHALL NOT wait (see "Flag reads do not wait for exchanges after the first"); an exchange it starts is still the one exchange at a time.
+The SDK SHALL run at most one exchange at a time per client. A caller that needs a token while an exchange is in flight SHALL wait for that exchange and use its result, success or failure, rather than start another. This holds for poll refreshes, manual refreshes, and the exchange after a `401`. A load that runs on the thread of the flag read that started it, after the client's first exchange has completed, SHALL NOT wait (see "Flag reads do not wait for exchanges after the first"); an exchange it starts is still the one exchange at a time.
 
 Because every waiter shares the exchange, each exchange attempt, including the call to the token source and the token request, SHALL be bounded by a timeout the SDK chooses. A source that times out fails with `subject_token_unavailable`. A token request that times out fails with `network_error`.
 
@@ -368,23 +368,28 @@ Because every waiter shares the exchange, each exchange attempt, including the c
 
 ### Requirement: Flag reads do not wait for exchanges after the first
 
-Some server SDKs load definitions from a flag read: the read that retries a failed initial load while polling is disabled (see "Automatic definition polling can be disabled" in `flag-definition-loader`), or a read that finds no definitions loaded. For a load that a flag read starts, the SDK SHALL wait for an exchange only until the client's first exchange has completed, successfully or not. Before then, the load waits for the exchange in flight or runs the first one, as "One exchange at a time" requires, as it would wait for a first definitions load with a key.
+A definitions load that runs on the thread of the flag read that started it SHALL NOT wait for a token exchange once the client's first exchange has completed.
 
-After the client's first exchange has completed, a load that a flag read starts SHALL NOT wait for an exchange:
+Some server SDKs load definitions from a flag read: the read that retries a failed initial load while polling is disabled (see "Automatic definition polling can be disabled" in `flag-definition-loader`), or a read that finds no definitions loaded. Such a load runs either on the thread of the flag read that started it, or on a background worker while the read returns.
 
-- When the cached token is past its refresh point, or a failed exchange's retry time has been reached, the SDK SHALL start the exchange in the background, unless one is in flight.
-- When an exchange is in flight, the SDK SHALL NOT wait for it.
+For a load that runs on the thread of the flag read that started it, the SDK SHALL wait for an exchange only until the client's first exchange has completed, successfully or not. Before then, the load waits for the exchange in flight or runs the first one, as "One exchange at a time" requires, as it would wait for a first definitions load with a key. After the client's first exchange has completed, the load SHALL NOT wait for an exchange:
+
+- When there is no valid cached token or the cached token is past its refresh point, the SDK SHALL start an exchange in the background, unless an exchange is in flight or it is before a failed exchange's retry time (see "Exchange retry timing").
+- When an exchange is in flight, the load SHALL NOT wait for it.
 - The SDK SHALL send the request with the cached token while it is valid, and otherwise SHALL skip the request as "Definitions requests carry the workload token" requires.
 - On a `401`, the SDK SHALL take the steps of "Unauthorized definitions responses", except that in steps 2 and 5 it SHALL NOT wait for the exchange and SHALL NOT send the request again. Step 2 still drops the rejected token. Step 5 still drops the rejected token, starts the 5-minute window, and starts its exchange, in the background. The next load uses the new token.
 
-An exchange started in the background SHALL be reported as any exchange is (see "A failed exchange never stops flag evaluation" and "Exchange callback"), and SHALL be the one exchange in flight: a poll refresh or manual refresh that needs a token SHALL wait for it. Poll refreshes and manual refreshes keep the rules of the other requirements. An SDK whose flag reads never start a load conforms without change.
+An exchange started in the background SHALL be reported as any exchange is (see "A failed exchange never stops flag evaluation" and "Exchange callback"), and SHALL be the one exchange in flight: a poll refresh or manual refresh that needs a token SHALL wait for it.
 
-Why: a load that a flag read starts runs on the caller's thread. Under the other requirements alone, such a read would wait for each refresh and retry exchange, and for the exchange after a `401`, each bounded only by the exchange timeout. "Capture and remote flag evaluation keep the project token" keeps remote evaluation from waiting on an exchange for the same reason. The first exchange is the exception: before it, the client has no token, and a load could only skip its request. The cost: after a `401`, a read-started load does not load until the next load uses the new token.
+A load that a flag read hands to a background worker follows the rules for poll refreshes: it MAY wait for exchanges, and after a `401` it sends the request again as "Unauthorized definitions responses" requires. The read SHALL NOT wait for that load once the client's initial definition load has finished. Poll refreshes and manual refreshes keep the rules of the other requirements. This requirement does not change when a flag read waits for a load it did not start, such as the initial load.
 
-Reference: posthog-go `origin/main` `099e8dece1` (`featureflags.go:2154` waits for the first load before a read; `retryFailedLoad` only signals the poller goroutine, which serves it at `:1057`), so a read never runs an exchange after the first load. posthog-python PostHog/posthog-python#1397 at `995cd147` (`posthog/workload_identity.py`, `send(request, wait=False)` for read-started loads, and `_access_token`, which starts the exchange on its own thread once an exchange has completed). Covering tests there: `test_an_evaluation_does_not_wait_for_an_exchange_retry` and `test_a_poll_still_waits_for_an_exchange_retry`.
+Why: under the other requirements alone, a load on the flag read's thread would make the read wait for each refresh and retry exchange, and for the exchange after a `401`, each bounded only by the exchange timeout. "Capture and remote flag evaluation keep the project token" keeps remote evaluation from waiting on an exchange for the same reason. The first exchange is the exception: before it, the client has no token, and a load could only skip its request. The cost: after a `401`, a load on the read's thread does not load until the next load uses the new token. A background worker holds no read up, so it has no reason to skip the request or leave it unsent.
+
+Reference: posthog-go `origin/main` `099e8dece1` loads on a background worker (`featureflags.go`: a read waits for the initial load at `:2154`, and `retryFailedLoad` only signals the poller goroutine, which waits for the exchange, sends the request, and sends it again after a `401`). posthog-python PostHog/posthog-python#1397 loads on the read's thread (`posthog/workload_identity.py`, `send(request, wait=False)`). Covering tests there: `test_a_read_with_polling_off_does_not_wait_for_an_exchange_retry`, `test_a_401_on_a_read_with_polling_off_is_not_sent_again` and `test_a_poll_still_waits_for_an_exchange_retry`.
 
 #### Scenario: A flag read does not wait for an exchange retry
-- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **GIVEN** the SDK runs a load that a flag read starts on that read's thread
+- **AND** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
 - **AND** flag definition polling is explicitly disabled
 - **AND** the mock token endpoint will answer the next exchange with status 429, no error code, and header "Retry-After" set to "1"
 - **AND** the initial flag definition load has failed
@@ -394,17 +399,19 @@ Reference: posthog-go `origin/main` `099e8dece1` (`featureflags.go:2154` waits f
   | beta-ui | true   | 100     |
 - **WHEN** the SDK clock advances by "5 seconds" and flag "beta-ui" is read
 - **THEN** the flag read should return before the token exchange completes
-- **AND** the mock server should receive 2 token exchange requests
 - **AND** the flag definition loader should not request fresh definitions
 - **WHEN** the token exchange has finished
-- **AND** the SDK clock advances by "60 seconds" and flag "beta-ui" is read
+- **THEN** the mock server should receive 2 token exchange requests
+- **AND** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "60 seconds" and flag "beta-ui" is read
 - **THEN** the flag definition loader should request fresh definitions once
 - **AND** the last flag definitions request header "Authorization" should equal "Bearer workload-token-1"
 - **WHEN** the retry has finished and flag "beta-ui" is read
 - **THEN** the flag "beta-ui" should evaluate locally
 
 #### Scenario: A 401 on a load that a flag read starts is not sent again
-- **GIVEN** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+- **GIVEN** the SDK runs a load that a flag read starts on that read's thread
+- **AND** the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
 - **AND** flag definition polling is explicitly disabled
 - **AND** the mock token endpoint will issue workload token "workload-token-1" expiring in 3600 seconds
 - **AND** the mock server will fail the next flag definition request with status 403
@@ -418,16 +425,18 @@ Reference: posthog-go `origin/main` `099e8dece1` (`featureflags.go:2154` waits f
 - **THEN** the flag read should return before the token exchange completes
 - **AND** the flag definition loader should request fresh definitions once
 - **AND** the last flag definitions request header "Authorization" should equal "Bearer workload-token-1"
-- **AND** the mock server should receive 2 token exchange requests
 - **WHEN** the token exchange has finished
-- **AND** the SDK clock advances by "60 seconds" and flag "beta-ui" is read
-- **THEN** the last flag definitions request header "Authorization" should equal "Bearer workload-token-2"
+- **THEN** the mock server should receive 2 token exchange requests
+- **AND** the flag definition loader should not request fresh definitions
+- **WHEN** the SDK clock advances by "60 seconds" and flag "beta-ui" is read
+- **THEN** the flag definition loader should request fresh definitions once
+- **AND** the last flag definitions request header "Authorization" should equal "Bearer workload-token-2"
 - **WHEN** the retry has finished and flag "beta-ui" is read
 - **THEN** the flag "beta-ui" should evaluate locally
 
 ### Requirement: Unauthorized definitions responses
 
-When a definitions request sent with a workload token gets a `401`, the SDK SHALL take the first of these steps that applies. "The rejected token" is the token that request carried. For a load that a flag read starts, steps 2 and 5 change as "Flag reads do not wait for exchanges after the first" requires.
+When a definitions request sent with a workload token gets a `401`, the SDK SHALL take the first of these steps that applies. "The rejected token" is the token that request carried. For a load that runs on the thread of the flag read that started it, steps 2 and 5 change as "Flag reads do not wait for exchanges after the first" requires.
 
 1. The cached token is valid and is not the rejected token. The SDK SHALL send the request once more with the cached token, and SHALL NOT exchange because of this `401`.
 2. An exchange is in flight. The SDK SHALL drop the rejected token if it is still the cached token, wait for that exchange (see "One exchange at a time"), and, if it succeeds, send the request once more with the new token.

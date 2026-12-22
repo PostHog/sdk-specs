@@ -1,8 +1,14 @@
 ## Context
 
-A flag read that loads definitions runs on the application's thread. Before this change the spec gave it the same exchange rules as a poll, so it waited for exchanges.
+In some SDKs, such as posthog-python, a load that a flag read starts runs on the application's thread. Before this change the spec gave it the same exchange rules as a poll, so the read waited for exchanges. Others, such as posthog-go, hand the load to a background worker, so the read does not wait for it.
 
 ## Decisions
+
+### Limit the rule to loads on the read's thread
+
+`flag-definition-loader` lets a read-started retry run in the background and recommends it for SDKs that keep fetches off the read path. There, waiting for an exchange and sending the request again after a `401` cost the read nothing and recover sooner, so those loads keep the poll rules.
+
+Alternative rejected: "a flag read SHALL NOT wait for a token exchange after the first". Reads may also wait for a load they did not start. In posthog-go they wait for the whole initial load, including a second exchange after a `401`, and in posthog-python a read with polling off waits up to 10 seconds for a load in flight on another thread. `flag-definition-loader` covers those waits.
 
 ### Wait for the first exchange only
 

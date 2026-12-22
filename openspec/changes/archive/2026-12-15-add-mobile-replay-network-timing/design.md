@@ -37,7 +37,8 @@ and public API shapes; tracing headers; browser capture.
 
 ## Decisions
 
-All of these were decided on 2026-12-15; SDK status notes reflect the 2026-12-22 refresh.
+Decisions 1 to 19 were made on 2026-12-15; decision 20, fragment removal in decision 6 and SDK status
+notes reflect the 2026-12-22 refresh.
 
 1. **Gates combine with AND.** posthog-js lets an explicit client value win over the remote value
    (`lazy-loaded-session-recorder.ts:765-788`). Both native SDKs need local and remote on. The spec
@@ -60,12 +61,18 @@ All of these were decided on 2026-12-15; SDK status notes reflect the 2026-12-22
    `performance-event-utils.ts:372-398`, `:429`, `ItemPerformanceEvent.tsx:518-521`). The meaning stays
    reserved, so that a later player change can use it. posthog-android can send `0` because OkHttp reports
    cache hits. An SDK with no cache signal leaves the field out.
-6. **The user name and the password are removed from the URL.** They are credentials, and the player has no
-   use for them. This was decided for this spec. posthog-flutter implements it
-   (`posthog_flutter/lib/src/posthog_flutter_io.dart:1356`, `:1368-1369`), while posthog-ios and
-   posthog-android still need a change (V23). posthog-js does not do it either, and the manual API of
-   posthog-unity is out of scope. The rest of the URL is kept by default. An SDK may offer an option
-   that redacts query values or the fragment.
+6. **The user name, the password and the fragment are removed from the URL.** Credentials and fragments
+   have no place in timing records: HTTP never sends the fragment to the server, browser
+   `PerformanceResourceTiming.name` excludes fragments per the Fetch standard ("finalize and report
+   timing"), and a fragment can hold client-side state or tokens. posthog-flutter implements both
+   credential removal (`posthog_flutter/lib/src/posthog_flutter_io.dart:1356`, `:1368-1369`) and fragment
+   removal (`posthog_dio/lib/src/posthog_dio_adapter.dart:148`,
+   `posthog_http/lib/src/posthog_http_client.dart:49`,
+   `posthog_http/lib/src/posthog_http_overrides.dart:116`, `:315`, `:400`), while posthog-ios and
+   posthog-android still need a change for credentials (V23) and fragments (V31). posthog-js does not
+   remove credentials either (the browser already omits fragments from `PerformanceResourceTiming`), and
+   the manual API of posthog-unity is out of scope. The query string is kept by default. An SDK may offer
+   an option that redacts query values.
 7. **The own-upload filter depends on the hook.** posthog-ios hooks all of `URLSession`, its own uploads
    included, so it must filter or it records its own traffic without end. posthog-js always filters for
    the same reason. So the rule is a SHALL NOT for uploads that go through the hook. A hook that the app
@@ -152,6 +159,13 @@ All of these were decided on 2026-12-15; SDK status notes reflect the 2026-12-22
     `https:` before the interceptor runs, so a check of the scheme does not find it there, and posthog-android
     records it (V29). Dart's `WebSocket.connect` does the same through `HttpClient`, so posthog-flutter
     records it under `PostHogHttpOverrides` (V32).
+20. **Timing capture fails open.** Timing capture observes app HTTP requests and must never break them,
+    like `tracing-headers` for header injection. If reading a body size throws (such as OkHttp's
+    `RequestBody.contentLength()`), the SDK omits `transferSize` or drops the item and returns the
+    response unchanged; if recording fails, it drops the item and preserves the response or the request's
+    own error. posthog-flutter wraps recording in `try`/`catch` with tests, posthog-ios records
+    asynchronously on its internal queue without throwing into callers, and posthog-android `08300a34e`
+    needs a follow-up (V35).
 
 ## Requirement, reference and test map
 
@@ -171,11 +185,12 @@ Path shorthands:
 | Request start and duration | `Interceptor:52-63`, `:117-120`; requests that overlap diverge (V15) | start diverges, `OkHttp:72-73`, `:92-93` | **None** in native SDKs |
 | Requests without a response | `Interceptor:77-98`, `:109-113`; a failure after the headers diverges (V8, V26) | diverges, `OkHttp:40-48` | **None** in native SDKs for a failed request (covered in flutter at `43b46e886`); ios `NetworkSampleTest.swift:74-91` for the omitted field; a run with a `URLSession` data task on macOS 27.2.1 (not on ios): after a followed redirect, a refused connection (-1004), a dropped connection (-1005), too many redirects (-1007) and a bad `Location` give the task no response |
 | Transfer size | `Interceptor:122-126`; an unknown size and `HEAD` diverge (V8) | `OkHttp:74-85`; an unknown size and an empty response diverge (V7, V8) | **None** in native SDKs; flutter (`43b46e886`) covers `HEAD` and `304`, and diverges when one body size is unknown (V30) |
-| Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113`; the manual wrappers diverge (V10) | `OkHttp:41-45`, `:69-71` | **None** in native SDKs; flutter (`43b46e886`) diverges by stripping the fragment (V31) |
+| Recorded URL: query, redirect | `Interceptor:44-63`, `:109-113`; the manual wrappers diverge (V10) | `OkHttp:41-45`, `:69-71` | **None** in native SDKs |
 | Recorded URL: scheme and WebSocket | diverges (V27), `Interceptor:62`, `NetPlugin:99` | scheme: conforms, OkHttp refuses another one; WebSocket: diverges (V29), `OkHttp:61-71` | **None**; ios `PostHogReplayCaptureTouchesTest.swift:728` expects an item for a `data:` URL; flutter (`43b46e886`) diverges on rejected schemes and `WebSocket.connect` under `PostHogHttpOverrides` (V32) |
-| Recorded URL: user name and password | diverges (V23), `Interceptor:44-63` | diverges (V23), `OkHttp:69` | **None** in native SDKs; implemented and tested in flutter (`43b46e886`, `posthog_flutter/lib/src/posthog_flutter_io.dart:1356`, `:1368-1369`) |
+| Recorded URL: user name, password and fragment | diverges (V23, V31), `Interceptor:44-63` | diverges (V23, V31), `OkHttp:69` | **None** in native SDKs; implemented and tested in flutter (`43b46e886`, `posthog_flutter/lib/src/posthog_flutter_io.dart:1356`, `:1368-1369`; fragment tests at `posthog_dio_adapter_test.dart:211-220`, `posthog_http_client_test.dart:112-126`, `posthog_http_overrides_test.dart:627-639`) |
 | Own ingestion requests | `NetPlugin:96-111`, `:187-195`; a path outside the host's path prefix diverges (V25) | no filter (V16) | ios `PostHogSessionReplayPluginTest.swift:147-237`; js `extensions/replay/config.test.ts:204-213` (path only) |
 | Delivery and session | `Interceptor:52-63`, `PostHog/Replay/PostHogReplayIntegration.swift:994-1000`, a waiting batch `:1084-1091`, `:1121-1122`; `reset()` `PostHog/PostHogSDK.swift:1114` (diverges under React Native, V24), `optOut()` `:3907`, `close()` `:3991`, `:3997` (not called by React Native, V28) | `ReplayIntegration:1101-1140`, a waiting batch `:1208-1214`; `reset()`, `optOut()` and `close()` diverge (V22) | ios `PostHogReplayCaptureTouchesTest.swift:719-735` (manual wrapper), `:657-683` (a waiting batch, touches only); android `PostHogReplayIntegrationTest.kt:1664-1675`, `:1413-1431` and `:1778-1794` (a waiting batch, touches only); flutter (`43b46e886`) diverges on `reset()`, `optOut()`, `close()` and combined hooks (V33, V34). **None** for a session change, `reset()`, `optOut()` or `close()`, or for two hooks |
+| Timing capture fails open | `Interceptor:58-70`, `:84-97`, `:123`, `URLSessionSwizzler.swift:376-381`, `URLSessionExtension.swift:29-49`, `:254` | diverges (V35), `OkHttp:43-47`, `:74` | flutter `capture_network_request_test.dart:143-160`, `:211-223`, `posthog_dio_adapter_test.dart:347-369`, `posthog_http_client_test.dart:166-192`, `posthog_http_overrides_test.dart:729-773`. **None** in native SDKs |
 
 ## Duration end for each SDK
 
@@ -219,10 +234,11 @@ Needs a follow-up in the SDK:
 | V28 | react-native, on ios | `shutdown()` is the React Native name of `close()`, and it does not stop the native SDK. `_shutdown()` makes no native call (`packages/react-native/src/posthog-rn.ts:1149-1206` at posthog-js `a2666eb79`). The ios plugin forwards `reset()` (`packages/react-native-plugin/ios/PosthogReactNativePlugin.swift:628`) and the opt-out state (`:657`), but it has no close. So a request that was running at `shutdown()` is still recorded. Found by reading the code, not by a test. Follow-up: close the native SDK in `shutdown()` | Delivery and session |
 | V29 | android | Records a WebSocket connection. OkHttp changes its `ws:` or `wss:` URL to `http:` or `https:` (`okhttp3/Request.kt:173-184` at OkHttp 4.12.1) and runs the interceptors of the app for the upgrade (`okhttp3/internal/connection/RealCall.kt:178`). The interceptor does not look for an upgrade (`OkHttp:61-71`), so the item gets the whole URL and the status 101. The OkHttp part was checked with a test interceptor on the JVM. Follow-up: skip a request with the header `Upgrade: websocket` | Recorded URL |
 | V30 | flutter | When one body size is known and the other is unknown (`null` or `-1`), all three hooks count the unknown side as `0` and send the known size alone (`posthog_dio/lib/src/posthog_dio_adapter.dart:162-163`, `posthog_http/lib/src/posthog_http_client.dart:66-67`, `posthog_http/lib/src/posthog_http_overrides.dart:413-414`) | Transfer size |
-| V31 | flutter | All three hooks strip the URL fragment (`posthog_dio_adapter.dart:148`, `posthog_http_client.dart:49`, `posthog_http_overrides.dart:116`, `:315`, `:400`) | Recorded URL |
+| V31 | ios, android | Record the URL with its fragment (`Interceptor:44-63`, the ios manual wrappers at `URLSessionExtension.swift:257`, `OkHttp:69`) | Recorded URL |
 | V32 | flutter | None of the hooks checks the URL scheme or skips a WebSocket upgrade (`posthog_dio_adapter.dart:54-63`, `:140-156`, `posthog_http_client.dart:27-33`, `posthog_http_overrides.dart:85-110`, `:372-406`). A URL with another scheme that the client refuses is recorded in `catch` as a failed request, and `WebSocket.connect` under `PostHogHttpOverrides.install()` runs an `http` or `https` upgrade through `HttpClient` and is recorded with status 101 | Recorded URL |
 | V33 | flutter | None of the hooks reads opt-out at the start or tracks `reset()`, `optOut()` or `close()` while a request runs (`posthog_dio_adapter.dart:48-76`, `posthog_http_client.dart:22-33`, `posthog_http_overrides.dart:85-106`, `:330-346`), and the native plugin checks only `remoteEnabled && isSessionReplayActive()` at completion (`PosthogFlutterPlugin.swift:170-173`, `:1373`, `PosthogFlutterPlugin.kt:568-572`, `:596`) | Capture gates, Delivery and session |
 | V34 | flutter | Installing `PostHogHttpOverrides.install()` together with `PostHogHttpClient` or `dio.addPostHog()` (with Dio's default `IOHttpClientAdapter`) records each request twice (`posthog_http/lib/src/posthog_http_overrides.dart:36-39`) | Delivery and session |
+| V35 | android | Calls `captureNetworkEvent(request, response)` after `chain.proceed(request)` with no `try`/`catch` (`OkHttp:43-47`) and calls `request.body?.contentLength()` (`:74`), which OkHttp declares `@Throws(IOException::class)`. An exception during size lookup or replay recording propagates to the app after the HTTP call succeeded and leaves the response body open | Timing capture fails open |
 
 V1, V2, V3 and V13 were fixed in PostHog/posthog-android#1092 at `038fefd99`, and V9 and V11 are accepted below.
 
@@ -286,9 +302,13 @@ at `43b46e886`:
 - `transferSize` is sent only when greater than 0, and `Content-Length` is ignored on `HEAD` and `304`.
   When one body size is known and the other is unknown (`null` or `-1`), all three hooks count the
   unknown side as `0` and send the known size alone (V30).
-- User name and password are removed from the URL
-  (`posthog_flutter/lib/src/posthog_flutter_io.dart:1356`, `:1368-1369`). All three hooks also strip the
-  URL fragment (V31).
+- User name, password and fragment are removed from the URL
+  (`posthog_flutter/lib/src/posthog_flutter_io.dart:1356`, `:1368-1369`;
+  `posthog_dio/lib/src/posthog_dio_adapter.dart:148`;
+  `posthog_http/lib/src/posthog_http_client.dart:49`;
+  `posthog_http/lib/src/posthog_http_overrides.dart:116`, `:315`, `:400`).
+- All three hooks and `Posthog().captureNetworkRequest` wrap recording in `try`/`catch` so telemetry
+  errors never fail an app HTTP request.
 - None of the hooks checks the URL scheme or skips a WebSocket upgrade. A non-`http`/`https` URL that
   the client refuses is recorded in `catch` as a failed request, and `WebSocket.connect` under
   `PostHogHttpOverrides.install()` runs an `http` or `https` upgrade through `HttpClient` and is
@@ -321,10 +341,11 @@ requests, so they would not be sent.
 
 ## Risks / Trade-offs
 
-- **Few tests back this contract.** Both native SDKs now test `Remote network timing value`, while five
-  of the nine requirements still have no test for their main rule in either native SDK. Flutter tests
-  cover the wire format, failed requests, `HEAD` and `304` `transferSize` and credential stripping. The
-  remaining line references show what the code does, not that a test protects it.
+- **Few tests back this contract.** Both native SDKs now test `Remote network timing value`, while six
+  of the ten requirements still have no test for their main rule in either native SDK. Flutter tests
+  cover the wire format, failed requests, `HEAD` and `304` `transferSize`, credential and fragment
+  stripping, and fail-open recording. The remaining line references show what the code does, not that a
+  test protects it.
 - **posthog-android startup behavior changed.** PostHog/posthog-android#1092 (`038fefd99`) made the
   decision 2 change on `main`. On a first launch nothing changes, because replay is not active before a
   config loads. The change affects a launch with a cached replay config and no cached

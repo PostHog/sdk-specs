@@ -76,8 +76,9 @@ The remote value is `capturePerformance` in the remote config, a boolean or an o
 5. **Measure.** Take the start of the app's request, before the connection setup. Take the end at the
    complete response, or at the headers when the hook cannot see the body. Omit the duration when the end
    is not visible.
-6. **Build the item.** Use the original URL without its user name and password, the final status and the
-   size. Omit each field that has no value. A request that gets no final response has no status and no size.
+6. **Build the item.** Use the original URL without its user name, password and fragment, the final status
+   and the size. Omit each field that has no value. A request that gets no final response has no status and
+   no size.
 7. **Send it.** Drop a request that started before a call to `reset()`, `optOut()` or `close()` and that is
    not recorded yet. Put every item that is left in an `rrweb/network@1` plugin event in a mobile
    `$snapshot`, alone or with other replay records, in the session of the request.
@@ -127,6 +128,9 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
 - A response with an error status is recorded with that status.
 - A malformed `capturePerformance` value is off.
 - An unknown size of either body, or an unknown end, leaves its field out. No stand-in value is sent.
+- A failure in timing capture itself leaves the app's HTTP outcome unchanged. When reading a body size
+  fails, the SDK omits `transferSize` or drops the item. When recording fails, the SDK drops the item and
+  returns the response or rethrows the request's own error.
 
 ## Concurrency & ordering guarantees
 
@@ -896,7 +900,8 @@ from `httpBody`, so a body that the app sends as a stream or through an upload t
 
 ### Requirement: Recorded URL
 
-By default, `name` SHALL be the URL of the request that the app sent, with its query string and fragment.
+By default, `name` SHALL be the URL of the request that the app sent, with its query string and without its
+fragment.
 
 The SDK SHALL record only requests with an `http` or `https` URL. It SHALL NOT record a request with another
 scheme, such as `data:` or `file:`, because such a URL can hold the content itself or a local path.
@@ -904,10 +909,11 @@ scheme, such as `data:` or `file:`, because such a URL can hold the content itse
 A WebSocket connection is not such a request. The SDK SHALL NOT record it, also when the HTTP client changes
 its `ws` or `wss` URL to `http` or `https` before the hook sees it.
 
-The SDK SHALL remove the user name and the password (`user:password@`) from the URL before it records the
-item. By default the SDK SHALL keep the rest of the URL as the app sent it. An SDK MAY offer an option that
-redacts query values or a fragment, and MAY let the app rewrite the URL or drop the item before it is queued
-(see `session-replay-privacy`).
+The SDK SHALL remove the user name and the password (`user:password@`) and the fragment (`#fragment`) from
+the URL before it records the item. HTTP never sends the fragment to the server, and a fragment can hold
+client-side state or tokens. By default the SDK SHALL keep the rest of the URL, including the query string,
+as the app sent it. An SDK MAY offer an option that redacts query values, and MAY let the app rewrite the
+URL or drop the item before it is queued (see `session-replay-privacy`).
 
 This spec owns the recorded URL of a mobile network item. `session-replay-privacy` owns the URL rules for
 the browser.
@@ -921,7 +927,12 @@ the request that the app sent, and the status from the final response). posthog-
 `bbdafdaad` (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:44-63` reads the URL from
 `originalRequest`, `:109-113` the status from the task's final response). posthog-flutter `origin/main`
 `43b46e886` (`posthog_flutter/lib/src/posthog_flutter_io.dart:1356,1368-1369` removes `userInfo`, whether
-`user:password@` or `user@`, before calling native).
+`user:password@` or `user@`, before calling native, and removes the fragment in all three hooks at
+`posthog_dio/lib/src/posthog_dio_adapter.dart:148`,
+`posthog_http/lib/src/posthog_http_client.dart:49` and
+`posthog_http/lib/src/posthog_http_overrides.dart:116,315,400`). Browser
+`PerformanceResourceTiming.name` excludes fragments too (Fetch standard, "finalize and report timing",
+serializing the URL with the exclude-fragment flag set).
 
 The scheme rule matches posthog-js when it records only the timing. It then reads the browser's performance
 entries (`packages/browser-common/src/replay/network-plugin.ts:98-109`, `:149-178` at `origin/main`
@@ -935,10 +946,12 @@ for a request that has an initiator type (Fetch standard, "fetch response handov
 standard sets none (https://websockets.spec.whatwg.org/, "establish a WebSocket connection").
 
 Covering test: posthog-flutter `posthog_flutter/test/capture_network_request_test.dart:72-83` (user name
-and password removed) and `posthog_http/test/posthog_http_overrides_test.dart:807-822` (one sample on a
-followed redirect). None for the scheme or a WebSocket connection. One posthog-ios test expects the
-opposite of the scheme rule (`PostHogTests/PostHogReplayCaptureTouchesTest.swift:728` sends a `data:` URL
-and expects an item).
+and password removed), `posthog_dio/test/posthog_dio_adapter_test.dart:211-220`,
+`posthog_http/test/posthog_http_client_test.dart:112-126` and
+`posthog_http/test/posthog_http_overrides_test.dart:627-639` (query kept, fragment removed), and
+`posthog_http/test/posthog_http_overrides_test.dart:807-822` (one sample on a followed redirect). None for
+the scheme or a WebSocket connection. One posthog-ios test expects the opposite of the scheme rule
+(`PostHogTests/PostHogReplayCaptureTouchesTest.swift:728` sends a `data:` URL and expects an item).
 
 posthog-flutter implements the removal of the user name and the password, while posthog-ios,
 posthog-android and posthog-js do not. The posthog-js cleaning step does not remove them
@@ -950,11 +963,11 @@ the fragment (`com.posthog.unity/Runtime/SessionReplay/NetworkTelemetry.cs:123-1
 posthog-js lets the app rewrite or drop an item with `maskCapturedNetworkRequestFn`
 (`packages/browser-common/src/replay/network-config.ts:312-368` at `origin/main` `a2666eb79`).
 
-Known divergence, posthog-android `origin/main` `08300a34e`: it records the URL with the user name and the
-password (`PostHogOkHttpInterceptor.kt:69`).
+Known divergence, posthog-android `origin/main` `08300a34e`: it records the URL with its user name,
+password and fragment (`PostHogOkHttpInterceptor.kt:69`).
 
-Known divergence, posthog-ios `origin/main` `bbdafdaad`: it records the URL with the user name and the
-password (`URLSessionInterceptor.swift:44-63`; the manual wrappers do the same at
+Known divergence, posthog-ios `origin/main` `bbdafdaad`: it records the URL with its user name, password
+and fragment (`URLSessionInterceptor.swift:44-63`; the manual wrappers do the same at
 `URLSessionExtension.swift:257`).
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: the manual wrappers that take a URL or resume data
@@ -976,11 +989,6 @@ OkHttp 4.12.1) and runs the interceptors of the app for the upgrade request
 (`PostHogOkHttpInterceptor.kt:61-71`). So the item gets the whole URL, which can hold a token, and the status
 101. The OkHttp part was checked with a test interceptor on the JVM. posthog-android needs a follow-up: skip a
 request with the header `Upgrade: websocket`.
-
-Known divergence, posthog-flutter `origin/main` `43b46e886`: all three hooks strip the URL fragment
-(`posthog_dio/lib/src/posthog_dio_adapter.dart:148`,
-`posthog_http/lib/src/posthog_http_client.dart:49`,
-`posthog_http/lib/src/posthog_http_overrides.dart:116,315,400`).
 
 Known divergence, posthog-flutter `origin/main` `43b46e886`: none of the three hooks checks the URL scheme
 or skips a WebSocket upgrade (`posthog_dio/lib/src/posthog_dio_adapter.dart:54-63,140-156`,
@@ -1008,8 +1016,13 @@ with status 101.
 - **AND** the SDK records one item for the `https` request
 
 #### Scenario: The query string is kept
-- **WHEN** the app sends a request to `https://api.example.com/items?page=2#top`
-- **THEN** the item has `name: "https://api.example.com/items?page=2#top"`
+- **WHEN** the app sends a request to `https://api.example.com/items?page=2`
+- **THEN** the item has `name: "https://api.example.com/items?page=2"`
+
+#### Scenario: The fragment is removed
+- **WHEN** the app sends a request to `https://api.example.com/items?page=2#access_token=secret`
+- **THEN** the item has `name: "https://api.example.com/items?page=2"`
+- **AND** no queued replay record holds `secret`
 
 #### Scenario: The app rewrites the URL
 - **GIVEN** an SDK that lets the app rewrite the URL, and an app that removes `token` from the query string
@@ -1332,3 +1345,61 @@ a follow-up.
 - **AND** a second request starts and completes
 - **THEN** no recording has an item for the first request, neither that of user A nor that of user B
 - **AND** the recording of user B has an item for the second request
+
+### Requirement: Timing capture fails open
+
+Timing capture SHALL NOT change the outcome of the application's HTTP request. It SHALL NOT turn a
+completed response into an error, replace or swallow an error from the HTTP call, or consume or close the
+response body.
+
+When reading a request or response body size fails, for example when OkHttp's
+`RequestBody.contentLength()` throws an `IOException`, the SDK SHALL omit `transferSize` and record the
+rest of the item, or drop the item, and SHALL return the response unchanged.
+
+When building, filtering or queueing a timing item fails, the SDK SHALL drop that item and preserve the
+application's response or original HTTP error.
+
+Reference: posthog-flutter `origin/main` `43b46e886` wraps every recording call in `try`/`catch`
+(`posthog_flutter/lib/src/posthog.dart:1437-1448`,
+`posthog_dio/lib/src/posthog_dio_adapter.dart:140-156`,
+`posthog_http/lib/src/posthog_http_client.dart:45-56`,
+`posthog_http/lib/src/posthog_http_overrides.dart:330-346`). posthog-ios `origin/main` `bbdafdaad` records
+asynchronously on its internal queue without throwing into the task completion handler or manual wrapper
+caller (`PostHog/Replay/Plugins/Network/URLSessionInterceptor.swift:58-70,84-97,123`,
+`PostHog/Replay/Plugins/Network/URLSessionSwizzler.swift:376-381`,
+`PostHog/Replay/Plugins/Network/URLSessionExtension.swift:29-49,254`).
+
+Covering test: posthog-flutter `posthog_flutter/test/capture_network_request_test.dart:143-160,211-223`,
+`posthog_dio/test/posthog_dio_adapter_test.dart:347-369`,
+`posthog_http/test/posthog_http_client_test.dart:166-192` and
+`posthog_http/test/posthog_http_overrides_test.dart:729-773` (a throwing recorder or post-response read
+preserves the response or original error, and the response body stays readable). None in posthog-ios or
+posthog-android.
+
+Known divergence, posthog-android `origin/main` `08300a34e`:
+`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:43-47` calls
+`captureNetworkEvent(request, response)` after `chain.proceed(request)` with no `try`/`catch`, and `:74`
+calls `request.body?.contentLength()`, which OkHttp declares with `@Throws(IOException::class)`. An
+exception from `contentLength()` or from replay capture propagates to the app after the HTTP call
+succeeded, losing the response and leaving its body open. posthog-android needs a follow-up to guard
+timing collection and recording.
+
+#### Scenario: A body size read failure preserves the HTTP response
+- **GIVEN** network timing capture is on and session replay is active
+- **WHEN** the app sends a request whose body size lookup throws after the server answers with status 200 and body `"ok"`
+- **THEN** the app receives the status 200 response with body `"ok"` unchanged
+- **AND** the SDK either records the item with no `transferSize` field or drops the item
+
+#### Scenario: A recording failure preserves a successful HTTP response
+- **GIVEN** network timing capture is on and session replay is active
+- **AND** an internal failure occurs while building or queueing the timing item
+- **WHEN** the app sends a request and the server answers with status 200 and body `"ok"`
+- **THEN** the app receives the status 200 response with body `"ok"` unchanged
+- **AND** no partial or corrupt `rrweb/network@1` item is queued for that request
+
+#### Scenario: A recording failure preserves the original HTTP error
+- **GIVEN** network timing capture is on and session replay is active
+- **AND** an internal failure occurs while building or queueing the timing item
+- **WHEN** the app sends a request that fails with a connection error
+- **THEN** the app receives the original connection error unchanged
+- **AND** no partial or corrupt `rrweb/network@1` item is queued for that request

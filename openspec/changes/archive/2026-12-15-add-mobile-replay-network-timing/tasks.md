@@ -20,3 +20,4 @@
 - [x] 3.7 Archive the change under `openspec/changes/archive/YYYY-MM-DD-add-mobile-replay-network-timing/`
 - [x] 3.8 Run `openspec validate --specs --strict --no-interactive` again
 - [x] 3.9 Add `acceptance/private/session-replay-network-timing.feature` (unmigrated `@private @client`) and refresh references in `proposal.md` and `design.md` at `sdk-specs` `fd4ecaa9`, `posthog-android` `08300a34e` and `posthog-flutter` `43b46e886`
+- [x] 3.10 Add Timing capture fails open (P2) and strip URL fragments by default (P3) across canonical spec, archived delta, design/proposal and acceptance feature

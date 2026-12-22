@@ -580,11 +580,18 @@ Feature: Session Replay Network Timing
     And no delivered "$snapshot" event should contain "abc123"
     And the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/users"
 
-  Scenario: Query string and fragment are preserved in name by default
+  Scenario: Query string is preserved in name by default
     Given the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
-    When the app sends a "GET" request to "https://api.example.com/items?page=2#top" through the hooked HTTP client and receives status 200
+    When the app sends a "GET" request to "https://api.example.com/items?page=2" through the hooked HTTP client and receives status 200
     And the SDK flushes
-    Then the recorded request item should have "name" equal to "https://api.example.com/items?page=2#top"
+    Then the recorded request item should have "name" equal to "https://api.example.com/items?page=2"
+
+  Scenario: URL fragment is stripped from name by default
+    Given the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
+    When the app sends a "GET" request to "https://api.example.com/items?page=2#access_token=secret" through the hooked HTTP client and receives status 200
+    And the SDK flushes
+    Then the recorded request item should have "name" equal to "https://api.example.com/items?page=2"
+    And no delivered "$snapshot" event should contain "access_token=secret" or "secret"
 
   Scenario: App URL rewrite hook redacts sensitive query values before queueing, where the SDK offers it
     Given an SDK that lets the app rewrite or redact the recorded network URL, where the SDK offers it
@@ -872,3 +879,28 @@ Feature: Session Replay Network Timing
     And the SDK flushes
     Then neither project A nor project B should receive a "$snapshot" event containing an "rrweb/network@1" item for "https://api.example.com/late-project-a"
     And project B should receive a "$snapshot" event containing 1 "rrweb/network@1" item for "https://api.example.com/project-b-after-resume"
+
+  # Requirement: Timing capture fails open
+
+  Scenario: Body size lookup failure preserves the HTTP response and omits transferSize or drops the item
+    Given the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
+    When the app sends a "POST" request to "https://api.example.com/upload" whose body size lookup throws after the server answers with status 200 and body "ok"
+    And the SDK flushes
+    Then the app should receive the status 200 response with body "ok" unchanged
+    And "https://api.example.com/upload" should either have 1 "rrweb/network@1" item omitting "transferSize" or have no "rrweb/network@1" item
+
+  Scenario: Internal timing recording failure preserves a successful HTTP response
+    Given the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
+    And an internal failure occurs while building or queueing the network timing item
+    When the app sends a "GET" request to "https://api.example.com/healthy" through the hooked HTTP client and the server answers with status 200 and body "ok"
+    And the SDK flushes
+    Then the app should receive the status 200 response with body "ok" unchanged
+    And no delivered "$snapshot" event should contain a partial or corrupt "rrweb/network@1" item for "https://api.example.com/healthy"
+
+  Scenario: Internal timing recording failure preserves the original HTTP error
+    Given the SDK is initialized with token "test-token", local network timing set to true, remote config "capturePerformance" set to true, and session recording active
+    And an internal failure occurs while building or queueing the network timing item
+    When the app sends a "GET" request to unreachable "https://unreachable.example.com/fail" through the hooked HTTP client and the connection fails with a connection error
+    And the SDK flushes
+    Then the app should receive the original connection error unchanged
+    And no delivered "$snapshot" event should contain a partial or corrupt "rrweb/network@1" item for "https://unreachable.example.com/fail"

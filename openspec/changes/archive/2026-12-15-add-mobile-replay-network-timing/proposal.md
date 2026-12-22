@@ -9,8 +9,8 @@ method, status, start, duration and size. No capability in `openspec/specs/` cov
 Without a contract the three SDKs already differ. posthog-android now matches posthog-ios on
 `capturePerformance` (PostHog/posthog-android#1092), while the three SDKs still differ elsewhere: a
 failed request is recorded on iOS and Flutter and not on Android, `transferSize` and request start
-differ across all three, and Flutter's hooks strip URL fragments and do not drop requests across
-`optOut()`, `reset()` or `close()`.
+differ across all three, and Flutter's hooks do not drop requests across `optOut()`, `reset()` or
+`close()`.
 
 ## What Changes
 
@@ -32,15 +32,18 @@ differ across all three, and Flutter's hooks strip URL fragments and do not drop
 - **New requirement: Transfer size.** The sum of the two body sizes. Omitted when either size is unknown,
   or when the sum is not greater than 0. Only a response body from the cache can be `0`.
 - **New requirement: Recorded URL.** Only `http` and `https` requests are recorded, and no WebSocket
-  connection. The original URL with query and fragment by default, and the final status after a redirect. The
-  SDK SHALL remove the user name and password. It can offer an option that redacts query values or the
-  fragment, or let the app rewrite the URL or drop the item.
+  connection. The original URL with its query string and without its fragment by default, and the final
+  status after a redirect. The SDK SHALL remove the user name, password and fragment. It can offer an
+  option that redacts query values, or let the app rewrite the URL or drop the item.
 - **New requirement: Own ingestion requests.** An SDK whose uploads go through the client that it hooks
   SHALL NOT record them.
 - **New requirement: Delivery and session.** One request per event or a batch are both fine. The session is
   the one at the request start or at its completion. A request that started before `reset()`, `optOut()` or
   `close()` and is not recorded yet is never recorded, also when it waits in a batch. A request that two
   hooks see is recorded once.
+- **New requirement: Timing capture fails open.** Timing capture never turns a completed HTTP response
+  into an error, replaces or swallows the request's own error, or consumes or closes the response body.
+  A body size read failure omits `transferSize` or drops the item; a recording failure drops the item.
 - **Hand edit at archive** (no requirement changes there): `openspec/specs/reset/spec.md` (three places),
   `openspec/specs/remote-config/spec.md` (three places) and `openspec/specs/opt-in/spec.md` (one place).
   Where the first two say that `reset()` clears the remote config, they now name network timing as an
@@ -72,7 +75,8 @@ No requirement changes, so there is no delta for these. All three got hand edits
 ## Impact
 
 - **posthog-ios:** matches on the main path for requests that do not overlap. When requests overlap, an item
-  can lose its `duration` (V15 in `design.md`). Not yet: the user name and password in a URL (V23), the URL
+  can lose its `duration` (V15 in `design.md`). Not yet: the user name, password and fragment in a URL
+  (V23, V31), the URL
   that the manual wrappers record (V10), the size when one body size is unknown, the request fails or the
   method is `HEAD` (V8), the status in the manual wrappers when a request fails after the headers (V26),
   three cases where the app changes the local option while replay records (V17, V18), a remote value sent as
@@ -84,21 +88,22 @@ No requirement changes, so there is no delta for these. All three got hand edits
   reading, `false` cache persistence and `reset()` retention. Needs a follow-up for requests that
   started while the user was opted out, requests that were running at `reset()`, `optOut()` or
   `close()`, failed requests, `transferSize`, the request start (before the connection setup, after a
-  redirect and on a cache hit), the user name and password in a URL, a WebSocket connection, and its
-  own uploads when the app passes a client with the interceptor (V4 to V8, V14, V16, V20, V22, V23
-  and V29).
+  redirect and on a cache hit), the user name, password and fragment in a URL, a WebSocket
+  connection, its own uploads when the app passes a client with the interceptor, and unguarded timing
+  capture and `RequestBody.contentLength()` after `chain.proceed` (V4 to V8, V14, V16, V20, V22, V23,
+  V29, V31 and V35).
 - **posthog-flutter:** shipped at `43b46e886` (`posthog_flutter`, `posthog_dio` and `posthog_http`).
-  It matches on the main path, removes `user:password@`, omits `responseStatus` on failure, and
-  ignores `Content-Length` on `HEAD` and `304`. Needs a follow-up when only one body size is known,
-  where the hooks send that size alone (V30), for URL fragments, which all three hooks strip (V31),
-  for URL schemes and WebSockets, where no hook checks the scheme so non-`http`/`https` URLs that the
-  client refuses are recorded as failed requests and `WebSocket.connect` under
-  `PostHogHttpOverrides` is recorded with status 101 (V32), for opt-out at the start and requests
-  running across `reset()`, `optOut()` or `close()`, which none of the hooks drops (V33), and for
-  `PostHogHttpOverrides` installed together with `PostHogHttpClient` or `dio.addPostHog()`, which
-  records a request twice (V34). Apps on Android that resolve a `posthog-android` release older than
-  PostHog/posthog-android#1092 within `[4.4.0,5.0.0)` inherit the old Android remote-value behavior
-  until `posthog-android` ships that fix.
+  It matches on the main path, removes `user:password@` and `#fragment`, guards recording against
+  throwing into app HTTP calls, omits `responseStatus` on failure, and ignores `Content-Length` on
+  `HEAD` and `304`. Needs a follow-up when only one body size is known, where the hooks send that
+  size alone (V30), for URL schemes and WebSockets, where no hook checks the scheme so
+  non-`http`/`https` URLs that the client refuses are recorded as failed requests and
+  `WebSocket.connect` under `PostHogHttpOverrides` is recorded with status 101 (V32), for opt-out at
+  the start and requests running across `reset()`, `optOut()` or `close()`, which none of the hooks
+  drops (V33), and for `PostHogHttpOverrides` installed together with `PostHogHttpClient` or
+  `dio.addPostHog()`, which records a request twice (V34). Apps on Android that resolve a
+  `posthog-android` release older than PostHog/posthog-android#1092 within `[4.4.0,5.0.0)` inherit
+  the old Android remote-value behavior until `posthog-android` ships that fix.
 - **posthog-react-native:** its option is iOS only and posthog-ios records the requests, so it follows
   posthog-ios. Its items have no `duration`, because React Native sends its requests on ios without a
   completion handler (V11). It reads the cached remote value once, when it sets up the native SDK (V12). A

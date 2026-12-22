@@ -99,7 +99,8 @@ that is not a tool result, gets no `$mcp_response_bytes`.
 
 Automatic instrumentation SHALL capture `$mcp_parameters` as
 `{"request": {"method": "tools/call", "params": {"name": <tool>, "arguments": <arguments>}}}`
-(`arguments` is `{}` when absent), on `$mcp_tool_call` and on `$mcp_input_required`. `params` SHALL
+(`arguments` is `{}` when absent), on `$mcp_tool_call`, `$mcp_input_required`, and
+`$mcp_task_created`. `params` SHALL
 hold only `name` and `arguments`: `requestState` is server state and is never captured, and an MRTR
 retry's `inputResponses` reach the event only as the choices of `$mcp_input_responses` (see "Optional
 events"). The response capture option governs `$mcp_response` on `$mcp_tool_call` and the content of

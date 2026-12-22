@@ -33,8 +33,8 @@ records use the browser field names" and "Mobile replay network masking callback
 `requestHeaders`, `responseHeaders`, `requestBody` and `responseBody` to an item that this capability
 records, rewrite the item, or drop it.
 
-Reference: posthog-android `origin/main` `3954b17f7`
-(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:88-102` builds the item, the payload
+Reference: posthog-android `origin/main` `08300a34e`
+(`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:87-101` builds the item, the payload
 and the plugin event, stamped with the request end;
 `posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt:1225-1234`
 builds the `$snapshot` event. `posthog/src/main/java/com/posthog/internal/replay/RRUtils.kt:10-33`
@@ -42,7 +42,12 @@ builds it when the replay handler does not take the record). posthog-ios `origin
 (`PostHog/Replay/NetworkSample.swift:28-46` builds the item and omits empty fields;
 `PostHog/Replay/Plugins/Network/PostHogSessionReplayNetworkPlugin.swift:197-207` builds the payload
 and the event, stamped with the request start;
-`PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` builds the `$snapshot` event). posthog-js
+`PostHog/Replay/PostHogReplayIntegration.swift:1123-1131` builds the `$snapshot` event).
+posthog-flutter `origin/main` `43b46e886`
+(`posthog_flutter/darwin/posthog_flutter/Sources/posthog_flutter/PosthogFlutterPlugin.swift:1376-1400`
+builds the item, the payload and the `$snapshot` event, stamped with the request start;
+`posthog_flutter/android/src/main/kotlin/com/posthog/flutter/SnapshotSender.kt:90-140` shifts the Dart
+wall-clock start onto the replay clock and stamps the plugin event with the request end). posthog-js
 is not the reference for this shape: it records the browser's `PerformanceResourceTiming` entry, with
 the status in `status` (`packages/browser-common/src/replay/network-plugin.ts:495-553` at
 `origin/main` `a2666eb79`).
@@ -50,10 +55,13 @@ the status in `status` (`packages/browser-common/src/replay/network-plugin.ts:49
 Covering test: posthog-ios `PostHogTests/NetworkSampleTest.swift:29-52` (all fields) and `:74-91`
 (empty fields omitted); `PostHogTests/PostHogReplayCaptureTouchesTest.swift:719-735` (plugin name,
 through a manual wrapper). posthog-android
-`posthog/src/test/java/com/posthog/PostHogOkHttpInterceptorTest.kt:185-214` (plugin name) and
+`posthog/src/test/java/com/posthog/PostHogOkHttpInterceptorTest.kt:188-216` (plugin name) and
 `posthog-android/src/test/java/com/posthog/android/replay/PostHogReplayIntegrationTest.kt:1369`
-(`$snapshot_source`). No posthog-android test asserts an item field. No test asserts the event
-timestamp.
+(`$snapshot_source`). No posthog-android test asserts an item field. posthog-flutter
+`example/ios/RunnerTests/RunnerTests.swift:203-255` and
+`posthog_flutter/android/src/test/kotlin/com/posthog/flutter/SnapshotSenderTest.kt:31-70` (item fields,
+omitted status and size, and on Android the shifted start and the end event timestamp). No native SDK
+test asserts the event timestamp.
 
 #### Scenario: A completed request is recorded
 - **GIVEN** network timing capture is on and session replay is active

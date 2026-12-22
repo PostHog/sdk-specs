@@ -27,15 +27,18 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
   substring list, compared without regard to case, on both request and response headers before any
   callback.
 - **New requirement: Mobile replay records only bodies it can read without affecting the app.**
-  Deterministic precedence matching `posthog-js`: absent, bodyless (including `Content-Length: 0`),
-  binary, `text/event-stream`, one-shot/streamed request bodies, and undecoded `Content-Encoding`
-  bodies are omitted without copying or wrapping; denied hosts get `<hostname> is in deny list`
-  without copying; declared `Content-Length > 1,000,000` gets the size marker without copying;
-  otherwise copied bytes are bounded to 1,000,000 bytes and decoded strictly as text (UTF-8 or
-  declared charset, omitting invalid byte sequences). When copying an eligible response body as the
-  app reads it, the SDK holds record emission (and `duration` end) until EOF, close/cancel, or read
-  error, discards partial copies on early close, cancellation or error, and emits nothing if an
-  eligible response stream is never read or closed. A failed copy never reaches the app.
+  Deterministic precedence matching `posthog-js`'s `XMLHttpRequest` path (omitting absent bodies
+  first, whereas browser `fetch` writes the deny marker on a bodyless request to a denied host):
+  absent, bodyless (including `Content-Length: 0`), binary, `text/event-stream`, one-shot/streamed
+  request bodies, and undecoded `Content-Encoding` bodies are omitted without copying or wrapping;
+  denied hosts get `<hostname> is in deny list` without copying; declared
+  `Content-Length > 1,000,000` gets the size marker without copying; otherwise copied bytes are
+  bounded to 1,000,000 bytes and decoded strictly as text (UTF-8 or declared charset, omitting
+  invalid byte sequences). When copying an eligible response body as the app reads it, the SDK holds
+  record emission (and `duration` end) until the body finishes (EOF or all declared
+  `Content-Length` bytes read), is closed/cancelled, or fails with a read error, discards partial
+  copies on early close, cancellation or error, and emits nothing if an eligible response stream is
+  never read or closed. A failed copy never reaches the app.
 - **New requirement: Mobile replay bounds the size of a recorded body.** 1,000,000 raw bytes per
   eligible, non-denied body. An over-limit body is replaced by
   `[SessionReplay] Body too large to record (> 1000000 bytes)`, never truncated, and never buffered
@@ -134,5 +137,7 @@ _None._
 - **Behavior on upgrade:** No header or body is recorded until the app sets a local option and the
   project toggle is on. A project that already has the toggle on for the web sees no change from
   mobile apps that only upgrade.
-- **Acceptance adapters:** No scenarios were added to `acceptance/`. Driving an HTTP client inside
-  the SDK under test has no harness binding yet, so the scenarios are spec-level only.
+- **Acceptance adapters:** `acceptance/private/session-replay-privacy.feature` adds `@private`
+  `@client` Gherkin scenarios for the seven mobile requirements (without `@sdk:client`, matching
+  `acceptance/private/session-replay-network-timing.feature` in `#319`, until harness adapters can
+  drive a hooked HTTP client).

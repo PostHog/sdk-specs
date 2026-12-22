@@ -51,7 +51,7 @@ Reference: the two settings and their remote keys come from `posthog-js` `origin
 (`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:767-790`,
 `packages/browser-common/src/replay/network-config.ts:46-47,300-305`,
 `packages/types/src/posthog-config.ts:868,875`; tests
-`packages/browser/src/__tests__/extensions/replay/lazy-sessionrecording.test.ts:879-922` and
+`packages/browser/src/__tests__/extensions/replay/lazy-sessionrecording.test.ts:891-935` and
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:8-30`). The remote key is served to
 every SDK (`posthog/models/remote_config.py:161` and
 `rust/feature-flags/src/handler/session_recording.rs:86-89`, `PostHog/posthog` `origin/master`
@@ -241,17 +241,18 @@ wait on the network for it: when the platform delivers a response body increment
 the SDK copies bytes only as the app reads them and follows these emission rules:
 
 - **Hold until completion:** When copying an eligible response stream in step 4, the SDK holds
-  record emission until the response body finishes (EOF), is closed or cancelled by the app, or
-  fails with a read error, and uses that completion, close/cancel or failure timestamp as the
-  request end for `duration` (see `session-replay-network-timing`, "Request start and duration").
+  record emission until the response body finishes (reaches end-of-stream, or delivers all bytes of
+  a valid declared `Content-Length`), is closed or cancelled by the app, or fails with a read error,
+  and uses that completion, close/cancel or failure timestamp as the request end for `duration` (see
+  `session-replay-network-timing`, "Request start and duration").
 - **Bodyless or body-skipped responses:** Responses handled by steps 1, 2 or 3 (`HEAD`, `1xx`,
   `204`, `304`, declared `Content-Length: 0`, binary content types, `text/event-stream`, undecoded
   `Content-Encoding`, a host on the deny list, or declared `Content-Length > 1,000,000`) do not wrap
   or copy the response stream and emit per the normal timing rules of
   `session-replay-network-timing`.
-- **Early close, cancel or read error:** If the app closes or cancels the response before EOF, or a
-  read error cuts off the response body, the SDK discards the partial copy and omits `responseBody`
-  from the emitted record.
+- **Early close, cancel or read error:** If the app closes or cancels the response before the
+  response body finishes, or a read error cuts off the response body, the SDK discards the partial
+  copy and omits `responseBody` from the emitted record.
 - **Unread response stream:** If the app never reads or closes an eligible response stream that the
   SDK wrapped in step 4, no record is emitted for that request.
 
@@ -265,14 +266,17 @@ Reference: binary content types and evaluation order
 deny list `packages/browser-common/src/replay/network-config.ts:60-84`,
 `packages/browser-common/src/replay/denylist.ts:17-32`, and
 `packages/browser-common/src/replay/network-plugin.ts:305-312,599-602,789-792,806-811`, tests
-`packages/browser/src/__tests__/extensions/replay/external/denylist.test.ts:5-16` and
+`packages/browser/src/__tests__/extensions/replay/external/denylist.test.ts:5-26` and
 `packages/browser/src/__tests__/extensions/replay/config.test.ts:301-349`. Stream request bodies are
 not read at `packages/browser-common/src/replay/network-plugin.ts:988-1001`. The host request still
 runs when recording throws at
 `packages/browser-common/src/replay/network-plugin.ts:957-970,1002-1004`, tests
 `packages/browser/src/__tests__/extensions/replay/external/network-plugin.test.ts:1129-1280`. All
-`posthog-js` `origin/main` `8307c0dbc`. Strict text decoding (omitting undecoded `Content-Encoding`
-and invalid UTF-8 bytes rather than lossy `TextDecoder` replacement at
+`posthog-js` `origin/main` `8307c0dbc`. Omitting absent bodies before checking the host deny list
+matches `posthog-js`'s `XMLHttpRequest` path
+(`packages/browser-common/src/replay/network-plugin.ts:305-312`; `fetch` at `:789-792,991-1001`
+writes the deny marker even when no request body was sent). Strict text decoding (omitting undecoded
+`Content-Encoding` and invalid UTF-8 bytes rather than lossy `TextDecoder` replacement at
 `packages/browser-common/src/replay/network-plugin.ts:757`), the `text/event-stream` rule, copying
 only as the app reads, and the stream emission rules above are new mobile behavior: the browser
 refuses chunked responses (`packages/browser-common/src/replay/network-plugin.ts:576-605`) and stops
@@ -320,11 +324,11 @@ a cloned body read after 500 ms (`packages/browser-common/src/replay/network-plu
 
 #### Scenario: A response with no declared length is held until the body finishes
 - **GIVEN** body capture is enabled with a callback that returns its input
-- **AND** a `200` JSON response starting at `T` has no `Content-Length` and arrives in two chunks (`{"ok":` at `T + 100` ms and `true}` with EOF at `T + 350` ms)
+- **AND** a request starting at `T` receives a `200` JSON response with no `Content-Length` in two chunks (`{"ok":` at `T + 100` ms and `true}` with end-of-stream at `T + 350` ms)
 - **WHEN** the app reads the first chunk at `T + 100` ms
 - **THEN** the app receives `{"ok":` before the second chunk arrives
 - **AND** no replay network record has been emitted yet
-- **WHEN** the app reads the second chunk and reaches EOF at `T + 350` ms
+- **WHEN** the app reads the second chunk and reaches end-of-stream at `T + 350` ms
 - **THEN** one replay network record is emitted with `responseBody` equal to `{"ok":true}` and `duration: 350`
 
 #### Scenario: A response the app closes early emits without a response body
@@ -450,12 +454,13 @@ and `[SessionReplay] Body too large to record (> 1000000 bytes)` markers):
 1. **Payment-card and US SSN check:** The SDK checks whether the body contains a payment-card number
    or a US social security number, and if either matches, replaces the whole body with
    `[SessionRecording] <Request|Response> body redacted`:
-   - **Payment card:** Within each maximal run matching `[0-9][0-9 -]*[0-9]` that is neither
-     preceded nor followed by an ASCII identifier character (`[0-9A-Za-z_]`), strip spaces and
-     hyphens (` `) and (`-`) and test every 13-, 14-, 15- and 16-digit contiguous substring. A
-     substring matches when it passes the Luhn check and matches one of the card-network prefix
-     patterns: Visa `4[0-9]{12}(?:[0-9]{3})?`, Mastercard `5[1-5][0-9]{14}`, Discover
-     `6(?:011|5[0-9]{2})[0-9]{12}`, American Express `3[47][0-9]{13}`, Diners Club
+   - **Payment card:** For each match of
+     `(^|[^0-9A-Za-z_])([0-9][0-9 -]*[0-9])(?=$|[^0-9A-Za-z_])` (where an inner space or hyphen may
+     serve as the non-identifier boundary, matching `posthog-js` backtracking), strip spaces (` `)
+     and hyphens (`-`) from the captured run (`group 2`) and test every 13-, 14-, 15- and 16-digit
+     contiguous substring. A substring matches when it passes the Luhn check and matches one of the
+     card-network prefix patterns: Visa `4[0-9]{12}(?:[0-9]{3})?`, Mastercard `5[1-5][0-9]{14}`,
+     Discover `6(?:011|5[0-9]{2})[0-9]{12}`, American Express `3[47][0-9]{13}`, Diners Club
      `3(?:0[0-5]|[68][0-9])[0-9]{11}`, or JCB `(?:2131|1800|35[0-9]{3})[0-9]{11}`.
    - **US SSN:** Match `(?!000|666)[0-9]{3}-?(?!00)[0-9]{2}-?(?!0000)[0-9]{4}` where neither the
      character immediately before nor the character immediately after is an ASCII digit (`[0-9]`),
@@ -514,7 +519,7 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 
 #### Scenario: The default scrubber redacts payment cards and SSNs
 - **GIVEN** body capture is enabled with no callback
-- **AND** a request body is `{"card":"4242 4242 4242 4242"}` and its response body is `{"ssn":"123456789"}`
+- **AND** a request body is `{"note":"card1 4242 4242 4242 4242 3rd floor"}` and its response body is `{"ssn":"123456789"}`
 - **WHEN** the request is recorded into replay
 - **THEN** the recorded `requestBody` is `[SessionRecording] Request body redacted`
 - **AND** the recorded `responseBody` is `[SessionRecording] Response body redacted`

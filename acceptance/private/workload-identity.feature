@@ -5,7 +5,12 @@ Feature: Workload identity
   the RFC 8693 token exchange; the file token source reads a token file the harness controls.
   "The flag definition loader refreshes" is the poll-cycle refresh, and "the refresh should not
   throw" means it raised no unhandled exception. The awaited manual refresh uses the
-  "manual definition refresh" steps, which report its outcome.
+  "manual definition refresh" steps, which report its outcome. "Flag ... is read" and "the retry
+  has finished" are the polling-off read steps of the flag definition loader feature. No adapter
+  binds "the flag read should return before the token exchange completes", "the token exchange
+  has finished" or "the SDK runs a load that a flag read starts on that read's thread" yet. That
+  last step selects the SDKs a scenario applies to: an SDK that hands the load to a background
+  worker, such as posthog-go, skips the scenario.
 
   Background:
     Given a fresh SDK acceptance test harness
@@ -232,6 +237,55 @@ Feature: Workload identity
       When two flag definition loader refreshes start at the same time
       Then the mock server should receive 1 token exchange request
       And every flag definitions request header "Authorization" should equal "Bearer workload-token-1"
+
+  Rule: Flag reads do not wait for exchanges after the first
+
+    Scenario: A flag read does not wait for an exchange retry
+      Given the SDK runs a load that a flag read starts on that read's thread
+      And the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+      And flag definition polling is explicitly disabled
+      And the mock token endpoint will answer the next exchange with status 429, no error code, and header "Retry-After" set to "1"
+      And the initial flag definition load has failed
+      And the mock token endpoint will issue workload token "workload-token-1" expiring in 3600 seconds after a delay of "2 seconds"
+      And the mock server will return flag definitions:
+        | key     | active | rollout |
+        | beta-ui | true   | 100     |
+      When the SDK clock advances by "5 seconds" and flag "beta-ui" is read
+      Then the flag read should return before the token exchange completes
+      And the flag definition loader should not request fresh definitions
+      When the token exchange has finished
+      Then the mock server should receive 2 token exchange requests
+      And the flag definition loader should not request fresh definitions
+      When the SDK clock advances by "60 seconds" and flag "beta-ui" is read
+      Then the flag definition loader should request fresh definitions once
+      And the last flag definitions request header "Authorization" should equal "Bearer workload-token-1"
+      When the retry has finished and flag "beta-ui" is read
+      Then the flag "beta-ui" should evaluate locally
+
+    Scenario: A 401 on a load that a flag read starts is not sent again
+      Given the SDK runs a load that a flag read starts on that read's thread
+      And the SDK is initialized with token "test-token" and workload identity for project "12345" with a file token source
+      And flag definition polling is explicitly disabled
+      And the mock token endpoint will issue workload token "workload-token-1" expiring in 3600 seconds
+      And the mock server will fail the next flag definition request with status 403
+      And the initial flag definition load has failed
+      And the mock token endpoint will issue workload token "workload-token-2" expiring in 3600 seconds after a delay of "2 seconds"
+      And the mock server will fail the next flag definition request with status 401
+      And the mock server will return flag definitions:
+        | key     | active | rollout |
+        | beta-ui | true   | 100     |
+      When the SDK clock advances by "5 seconds" and flag "beta-ui" is read
+      Then the flag read should return before the token exchange completes
+      And the flag definition loader should request fresh definitions once
+      And the last flag definitions request header "Authorization" should equal "Bearer workload-token-1"
+      When the token exchange has finished
+      Then the mock server should receive 2 token exchange requests
+      And the flag definition loader should not request fresh definitions
+      When the SDK clock advances by "60 seconds" and flag "beta-ui" is read
+      Then the flag definition loader should request fresh definitions once
+      And the last flag definitions request header "Authorization" should equal "Bearer workload-token-2"
+      When the retry has finished and flag "beta-ui" is read
+      Then the flag "beta-ui" should evaluate locally
 
   Rule: Unauthorized definitions responses
 

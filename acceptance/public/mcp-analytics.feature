@@ -875,6 +875,51 @@ Feature: MCP analytics
     And the "$mcp_tool_call" event property "$mcp_response" should not contain image data
 
   @server
+  Scenario: A result's size is recorded in bytes
+    Given an instrumented MCP server with a tool "greet" that returns the text "Olá 👋 世界"
+    When the MCP client calls tool "greet" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 55
+
+  @server
+  Scenario: A result's size counts its structured content
+    Given an instrumented MCP server with a tool "count" that returns structured content and a text block, both:
+      """application/json
+      {"count":3,"note":null}
+      """
+    When the MCP client calls tool "count" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 110
+
+  @server
+  Scenario: A failed result's size is recorded
+    Given an instrumented MCP server with a tool "get_record" that returns a result with isError true and the text "record not found"
+    When the MCP client calls tool "get_record" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 55
+
+  @server
+  Scenario: With response capture off, only the result's size is recorded
+    Given an instrumented MCP server with response capture disabled and a tool "search_docs" that returns the text "Found 3 results"
+    When the MCP client calls tool "search_docs" with JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 54
+    And the "$mcp_tool_call" event should not have property "$mcp_response"
+    And no received event should contain "Found 3 results"
+
+  @server
   Scenario: A very large response still produces a bounded event
     Given an instrumented MCP server with a tool "export" that returns a 2 MB text block
     When the MCP client calls tool "export" with JSON arguments:

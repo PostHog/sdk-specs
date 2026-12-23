@@ -32,7 +32,7 @@ A bootstrapped value is a value without a record: the SDK does not know its conf
 
 ### 3. Same distinct ID and groups for the read, the request and the response
 
-**Choice.** A request that was made before an identity change does not confirm a read made after it, and a read from before the change is dropped.
+**Choice.** A request that was made before an identity change does not confirm a read made after it, and a response for the new identity does not confirm a read from before it.
 
 **Why.** The record belongs to the identity that the request named. Another identity can get another variant with an equal value.
 
@@ -42,8 +42,21 @@ A bootstrapped value is a value without a record: the SDK does not know its conf
 
 **Why.** The time of the read is more exact, because analysis counts a user's conversions from the first exposure. In posthog-js an event with an earlier timestamp also moves the last activity of the session back, and that can end a session that is still active.
 
+### 5. A response that arrives while capture is off
+
+**Choice.** The SDK emits nothing for the read at that time. It MAY hold the read until capture works again. It then checks the value, the payload, the distinct ID and the groups once more.
+
+**Why.** posthog-js already holds reads that it could not capture, until the opt-in or until its rate limit allows the next event. posthog-ios reports the next read instead. The requirement allows both. The second check is needed because another response can arrive in between: number and object values read as `true`, so the SDK would otherwise emit an exposure for a value that the user did not see.
+
+### 6. A bootstrapped `false` is a value
+
+**Choice.** The `bootstrap` requirement says that a `false` is served, as posthog-js does.
+
+**Why.** In an experiment with the values `true` and `false`, an SDK that drops the `false` returns no value to the users of that variant. It has no read to confirm for them, so only the `true` variant gets exposures from early reads.
+
 ## Risks / Trade-offs
 
-- [The user leaves before a response] → No exposure, as before this change.
-- [A conversion between the read and the response] → It is before the first exposure, so analysis does not count it when the events carry the time of the response.
+- [The user leaves before a response] → No exposure, as before this change. When the application requests flags on page load, this window is short.
+- [The application does not request flags on page load] → A user is counted only if they stay until a later request, for example a periodic refresh after five minutes. Who is counted then depends on the time on the page, and a variant can change that time. Results on such pages can be biased, not only incomplete. An application that runs an experiment there should request flags on page load.
+- [A conversion between the read and the response] → It is before the first exposure, so analysis does not count it when the events carry the time of the response. The longer the wait, the more conversions are lost.
 - [The assignment changed between the bootstrap and the response, and both variants have an equal value and payload] → The exposure names the variant of the response. The user saw the same experience in both.

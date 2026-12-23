@@ -94,7 +94,9 @@ When `isIdentifiedId` is true and the bootstrapped `distinctId` differs from the
 
 ### Requirement: Bootstrapped feature flags are served before the first flags response
 
-When `bootstrap.featureFlags` is non-empty, the SDK SHALL apply those values to the served feature-flag state at setup, as an initial snapshot, so flag reads return them before the first `/flags` response. Only enabled bootstrap flags are served: a value SHALL be served when it is boolean `true` or a non-empty variant string, and a `false` or empty value SHALL be dropped (matching posthog-js `!!value`). Payloads SHALL be kept only for served (enabled) flags. The snapshot SHALL take precedence over any feature-flag values persisted from a previous session (bootstrap wins), and it SHALL be applied whenever `bootstrap.featureFlags` is configured, not only on a fresh install. Flag reads (`getFeatureFlag`, `getFeatureFlagPayload`, `isFeatureEnabled`, and equivalents) SHALL return the served bootstrapped values and paired payloads during this window. The SDK SHALL retain the served bootstrapped values for `$feature_flag_called` reporting.
+When `bootstrap.featureFlags` is non-empty, the SDK SHALL apply those values to the served feature-flag state at setup, as an initial snapshot, so flag reads return them before the first `/flags` response. A value SHALL be served when it is a boolean or a non-empty variant string. That includes `false`: an experiment can have a variant with the value `false`, and an SDK that drops it would count only the reads of the other variants (see `experiment-exposure`). An empty string is not a variant, and an SDK MAY drop it. Payloads SHALL be kept only for flags whose value is `true` or a variant. The snapshot SHALL take precedence over any feature-flag values persisted from a previous session (bootstrap wins), and it SHALL be applied whenever `bootstrap.featureFlags` is configured, not only on a fresh install. Flag reads (`getFeatureFlag`, `getFeatureFlagPayload`, `isFeatureEnabled`, and equivalents) SHALL return the served bootstrapped values and paired payloads during this window. The SDK SHALL retain the served bootstrapped values for `$feature_flag_called` reporting.
+
+Known gap: posthog-ios, posthog-android and posthog-flutter drop a bootstrapped `false`, which this requirement asked for before. posthog-js (web), posthog-js-lite and posthog-react-native serve it. A follow-up should serve it in the mobile SDKs too.
 
 #### Scenario: Bootstrapped payload is served with its flag
 - **GIVEN** the SDK is initialized with `bootstrap.featureFlags` `{ "beta-ui": "variant-a" }` and `bootstrap.featureFlagPayloads` `{ "beta-ui": {"color":"blue"} }`
@@ -108,11 +110,11 @@ When `bootstrap.featureFlags` is non-empty, the SDK SHALL apply those values to 
 - **WHEN** `getFeatureFlag("checkout")` is called before any `/flags` response
 - **THEN** the call returns `true` from the bootstrapped value
 
-#### Scenario: A disabled bootstrap flag and its payload are not served
+#### Scenario: A disabled bootstrap flag is served as false, without its payload
 - **GIVEN** the SDK is initialized with `bootstrap.featureFlags` `{ "enabled": true, "disabled": false }` and `bootstrap.featureFlagPayloads` `{ "disabled": {"k":"v"} }`
 - **WHEN** the flags are read before any `/flags` response
 - **THEN** `getFeatureFlag("enabled")` returns `true`
-- **AND** `getFeatureFlag("disabled")` does not return a value
+- **AND** `getFeatureFlag("disabled")` returns `false`
 - **AND** `getFeatureFlagPayload("disabled")` does not return a value
 
 ### Requirement: Bootstrapped flag reporting on `$feature_flag_called`

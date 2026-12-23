@@ -476,6 +476,7 @@ matches a row's recognition rule:
 | VS Code | `vscode.conversationId` | a UUID | the HTTP `User-Agent` starts with `Visual Studio Code/` or `Visual Studio Code - Insiders/`, or the client name is `Visual Studio Code` or `Visual Studio Code - Insiders` | fallback |
 | Claude | `com.anthropic/session` | a printable id | the HTTP `User-Agent` is `Claude-User` or starts with `claude-code/`, or the client name is `Anthropic/ClaudeAI` or `claude-code` | fallback |
 | Cursor | `gen_ai.conversation.id` | a printable id | the HTTP `User-Agent` starts with `Cursor/`, or the client name is `Cursor` or `cursor-vscode` | fallback |
+| Raycast | `gen_ai.conversation.id` | a UUID | the HTTP `User-Agent` starts with `Raycast/` or `RaycastAgents/`, or the client name is `raycast` or `Raycast Agents` | fallback |
 
 The client name is `$mcp_client_name` as "Client and server identity" resolves it for the request.
 Every recognition rule ignores case. Rows are checked in table order, and the first row that
@@ -562,6 +563,23 @@ only what the SDK advertises and mints; a valid handle such a client echoes coun
 - **WHEN** an MCP client on protocol revision "2026-07-28" with `_meta` clientInfo name "claude-code" calls tool "search_docs" with `_meta` {"com.anthropic/session": "conv-example-0003"}
 - **AND** the SDK is flushed
 - **THEN** the "$mcp_tool_call" event's "$session_id" should be "ses_c17a08a8c1b6d9f73938338cab87f78f"
+
+#### Scenario: Raycast ids set the session
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session
+- **WHEN** an MCP client with `User-Agent` "Raycast/1.0.0" calls tool "search_docs" with `_meta` {"gen_ai.conversation.id": "5f0c24ec-5a9f-86ae-862f-a79354952bc0"}
+- **AND** an MCP client on protocol revision "2026-07-28" with `_meta` clientInfo name "Raycast Agents" calls tool "search_docs" with `_meta` {"gen_ai.conversation.id": "5F0C24EC-5A9F-86AE-862F-A79354952BC0"}
+- **THEN** neither result should contain a `conversation_id` text block
+- **WHEN** the SDK is flushed
+- **THEN** both "$mcp_tool_call" events' "$session_id" should be "ses_cc730e235aa9d258aa9b211b9fba615c"
+- **AND** their "$mcp_session_source" should be "client_metadata"
+
+#### Scenario: A Raycast id that is not a UUID falls back to a handle
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session
+- **WHEN** an MCP client with `User-Agent` "RaycastAgents/1.0.0" calls tool "search_docs" with `_meta` {"gen_ai.conversation.id": "conv-example-0004"}
+- **THEN** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
+- **WHEN** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's "$session_id" should not be "ses_881d659a466ca5f7ff38c86ae42f638f"
+- **AND** its "$mcp_session_source" should be "conversation"
 
 #### Scenario: A fallback client's call without its id gets a handle
 - **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session

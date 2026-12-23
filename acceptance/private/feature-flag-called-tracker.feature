@@ -172,6 +172,7 @@ Feature: Feature Flag Called Tracker
       | metadata.config_version | 2             |
       | metadata.rule_type      | <rule_type>   |
       | metadata.rule_id        | <rule_id>     |
+      | metadata.variant_key    | <variant_key> |
     When get feature flag "<flag>" is called for distinct id "user-123"
     Then the returned feature flag value should be <value>
     And the enqueued event property "$feature_flag_config_version" should equal "2"
@@ -182,13 +183,14 @@ Feature: Feature Flag Called Tracker
     And no event named "$experiment_exposure" should be enqueued
 
     Examples:
-      | outcome                       | flag          | value | failed | reason_code        | rule_type          | rule_id                                | sent_reason_code |
-      | no rule match                 | beta-ui       | false | absent | "no_rule_match"    | absent             | absent                                 | no_rule_match    |
-      | holdout                       | checkout-flow | false | absent | "holdout"          | absent             | absent                                 | holdout          |
-      | holdout that names a rule     | checkout-flow | false | absent | "holdout"          | "experiment"       | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | holdout          |
-      | unknown reason code           | beta-ui       | true  | absent | "future_reason"    | "targeted_release" | "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96" | future_reason    |
-      | rule id without rule type     | beta-ui       | true  | absent | "targeting_match"  | absent             | "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96" | targeting_match  |
-      | targeting match on experiment | checkout-flow | true  | absent | "targeting_match"  | "experiment"       | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | targeting_match  |
+      | outcome                       | flag          | value | failed | reason_code        | rule_type          | rule_id                                | variant_key | sent_reason_code |
+      | no rule match                 | beta-ui       | false | absent | "no_rule_match"    | absent             | absent                                 | absent      | no_rule_match    |
+      | holdout                       | checkout-flow | false | absent | "holdout"          | absent             | absent                                 | absent      | holdout          |
+      | holdout that names a rule     | checkout-flow | false | absent | "holdout"          | "experiment"       | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | absent      | holdout          |
+      | holdout with a variant        | checkout-flow | false | absent | "holdout"          | absent             | absent                                 | "test"      | holdout          |
+      | unknown reason code           | beta-ui       | true  | absent | "future_reason"    | "targeted_release" | "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96" | absent      | future_reason    |
+      | rule id without rule type     | beta-ui       | true  | absent | "targeting_match"  | absent             | "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96" | absent      | targeting_match  |
+      | targeting match on experiment | checkout-flow | true  | absent | "targeting_match"  | "experiment"       | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | absent      | targeting_match  |
 
   @both
   Scenario: A failed record carries no rule identity
@@ -297,6 +299,7 @@ Feature: Feature Flag Called Tracker
       | another A/A variant        | pricing-page  | true  | "experiment_split" | 2                    | "experiment"    | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | "control"         | "experiment_split"  | "experiment"       | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | "test"           | $feature_flag_variant_key    | test                                 |
       | holdout after a variant    | checkout-flow | false | "experiment_split" | 2                    | "experiment"    | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | "control"         | "holdout"           | absent             | absent                                 | absent           | $feature_flag_reason_code    | holdout                              |
       | paused after a holdout     | checkout-flow | false | "holdout"          | 2                    | absent          | absent                                 | absent            | "experiment_paused" | "experiment"       | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | absent           | $feature_flag_reason_code    | experiment_paused                    |
+      | paused after an exclusion  | checkout-flow | false | "rollout_miss"     | 2                    | "experiment"    | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | absent            | "experiment_paused" | "experiment"       | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | absent           | $feature_flag_reason_code    | experiment_paused                    |
       | shipping the winner        | checkout-flow | true  | "experiment_split" | 2                    | "experiment"    | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | "test"            | "targeting_match"   | "targeted_release" | "d2b8c6f4-1e3a-4c5d-9f07-6a8b2c4e0d13" | absent           | $feature_flag_rule_id        | d2b8c6f4-1e3a-4c5d-9f07-6a8b2c4e0d13 |
       | moving to config version 2 | beta-ui       | true  | absent             | 1                    | absent          | absent                                 | absent            | "targeting_match"   | "targeted_release" | "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96" | absent           | $feature_flag_config_version | 2                                    |
 

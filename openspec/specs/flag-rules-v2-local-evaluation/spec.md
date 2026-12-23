@@ -188,6 +188,7 @@ Contract 14.0.0 leaves how an operator compares a supplied value with its filter
   | rules |
   | no rules |
   | a rule that targets everyone with the value "targeted" |
+  | a percentage rollout rule that gives everyone the value "rolled out" |
   | a paused experiment rule that targets everyone |
   | a rule that needs the person property "color", which the caller did not supply |
 

@@ -69,6 +69,7 @@ The SDK SHALL NOT add any of these properties for a config version 1 record, a r
   | rule fields |
   | no rule type or rule id |
   | rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13", which a holdout record should not have |
+  | variant key "test", which a holdout record should not have |
 
 #### Scenario: A terminal rollout exclusion names the rule but no variant
 - **GIVEN** the record for "checkout-flow" has value false, reason code `rollout_miss`, config version 2, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
@@ -159,7 +160,7 @@ For a `$feature_flag_called` event that carries `$feature_flag_config_version` 2
 
 An absent reason code, rule ID, rule type or variant key SHALL be a key component distinct from every present value. The key SHALL be the same on every read path, so typed and legacy reads of the same flag and outcome dedupe together. The local or remote source, the request ID and the evaluation time SHALL NOT be part of the key. For these events the tracker SHALL add the key only after capture handles the event (accepts it, or the application's before-send hook discards it), and a failed capture (a throw, a full or closed queue, opt-out or a disabled SDK) adds no key, as "Exposure capture is built in one best-effort step" in `experiment-exposure` defines. The key for every other event, including every config version 1 event, does not change, and the tracker's reset, eviction and event-decision rules do not change.
 
-As a result, a repeated read of the same outcome emits no second event, while each of these emits a new event for the same identity, flag and value: another variant of an A/A test, another experiment rule, a holdout after a variant, another outcome of the same rule with no variant (for example a rollout exclusion, then a paused experiment), a release rule that ships an experiment's winning value, and a flag that moves from config version 1 to config version 2. A holdout names no rule, so a change of the flag's rules emits no new event for an identity that stays held out.
+As a result, a repeated read of the same outcome emits no second event, while each of these emits a new event for the same identity, flag and value: another variant of an A/A test, another experiment rule, a holdout after a variant, another outcome of the same rule with no variant (for example a rollout exclusion, then a paused experiment), a release rule that ships an experiment's winning value, and a flag that moves from config version 1 to config version 2. A holdout names no rule, so a change of the flag's rules does not change the key of an identity that stays held out. A tracker reset or an eviction can still let the same outcome emit again.
 
 #### Scenario: A repeated read of the same outcome emits one event
 - **GIVEN** the record for "checkout-flow" is a complete config version 2 experiment split with value true, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"
@@ -183,6 +184,12 @@ As a result, a repeated read of the same outcome emits no second event, while ea
 - **WHEN** a later evaluation for "user-123" reports reason code `experiment_paused`, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13", with value false
 - **AND** "checkout-flow" is read again
 - **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_reason_code` "experiment_paused" and `$feature_flag_rule_id` "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
+
+#### Scenario: A pause after a rollout exclusion emits a new event
+- **GIVEN** a read for distinct id "user-123" emitted `$feature_flag_called` for "checkout-flow" with value false, reason code `rollout_miss`, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13"
+- **WHEN** a later evaluation for "user-123" reports reason code `experiment_paused` for the same rule, with value false
+- **AND** "checkout-flow" is read again
+- **THEN** a second `$feature_flag_called` event is enqueued with `$feature_flag_reason_code` "experiment_paused"
 
 #### Scenario: Shipping the winner emits a new event
 - **GIVEN** a read for distinct id "user-123" emitted `$feature_flag_called` for "checkout-flow" with value true, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"

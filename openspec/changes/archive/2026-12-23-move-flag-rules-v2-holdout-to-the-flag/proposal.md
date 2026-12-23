@@ -12,7 +12,7 @@ Contract 14.0.0 of the public rules v2 contract in posthog-sdk-test-harness move
   - "Dates are read in the project's timezone" and "Evidence for the harness capability" name contract 14.0.0. Their rules do not change.
 - `feature-flag-called-tracker`:
   - "Config version 2 attribution on `$feature_flag_called`": the event of a `holdout` record has no rule ID or rule type, even when the record names a rule.
-  - "Config version 2 dedupe key": the key does not change. Its examples no longer give a holdout a rule, and the text says that a change of the flag's rules emits no new event for an identity that stays held out.
+  - "Config version 2 dedupe key": the key does not change. Its examples no longer give a holdout a rule, and the text says that a change of the flag's rules does not change the key of an identity that stays held out. A new example changes only the reason code.
 - `experiment-exposure`: the holdout scenario of "Experiment exposure trigger" no longer names a rule. A holdout still sends no exposure.
 - `local-feature-flag-evaluator`: "The config version selects the evaluator" cites contract 14.0.0. The rule does not change. Holdouts of config version 1 flags do not change.
 - The acceptance features follow. `migration/yaml-parity-v1/remote-flags-v4-legacy-getter.feature` and `remote-flags-v4-legacy-payload.feature` are regenerated from the contract.

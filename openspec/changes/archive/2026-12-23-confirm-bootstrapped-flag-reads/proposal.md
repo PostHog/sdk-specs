@@ -33,7 +33,7 @@ _None._
 
 ## Impact
 
-- posthog-js (web) conforms with the pull request above. It does not request flags on page load when flags are bootstrapped, so the confirmation comes with the first later load: `reloadFeatureFlags()`, a changed person property, or the periodic refresh. On such a page a user is counted only if they stay until that load, which can bias the results (see the risks in `design.md`).
+- posthog-js (web) conforms with the pull request above. The confirmation comes with a flags response after the read: the one for the request on page load, or a later one, for example after `reloadFeatureFlags()`, a changed person property, or the periodic refresh. Without a request on page load, a user is counted only if they stay until a later one, which can bias the results (see the risks in `design.md`).
 - `@posthog/browser`, posthog-react-native, posthog-ios, posthog-android and posthog-flutter do not send `$experiment_exposure` yet. They need this rule when they add the event.
 - posthog-ios, posthog-android and posthog-flutter drop a bootstrapped `false`, as the old text asked. The requirement records this as a known gap.
 - Config version 1 flags do not change.

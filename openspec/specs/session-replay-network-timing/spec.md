@@ -445,12 +445,14 @@ because `PostHogOkHttpInterceptor.captureNetworkTelemetry` is fixed at construct
 replay, opt-out, and lifecycle generation are still checked at completion, so only a mid-flight local flag flip
 continues using the start-time delegate. A JS `setup()` can flip the flag whenever PostHog is already running
 natively: after early setup from `AndroidManifest` (only once JS has opted the project in on an earlier launch,
-`PostHogEarlySetup.kt:136-142`), after setup by app code, or after a JS reload. The flag starts as `true`
+`PostHogEarlySetup.kt:136-142`), after setup by app code, after a JS reload, or when a new JS client for the
+same project replaces an earlier one, with or without `shutdown()` on the earlier one
+(`packages/react-native/src/posthog-rn.ts:1222-1224`, `:3408-3410`). The flag starts as `true`
 (`PostHogNetworkForwardingInterceptor.kt:19`), and applying the JS option to a running instance does not
-itself change the lifecycle generation (`PosthogReactNativePluginModule.kt:304`, `:1291-1293`). When the running instance belongs to
-another project, `setup()` can only turn the flag off (`:188-191`). So a request that started before the JS
-option turned capture off is still recorded if the other gates are open when its response headers arrive and
-when it completes.
+itself change the lifecycle generation (`PosthogReactNativePluginModule.kt:304`, `:1291-1293`). When the
+running instance belongs to another project, or the plugin set it up with another host, `setup()` can only
+turn the flag off (`:188-191`, `:1162-1172`). So a request that started before the JS option turned capture
+off is still recorded if the other gates are open when its response headers arrive and when it completes.
 
 The posthog-android explicit-stop divergence above also applies to posthog-react-native on Android at
 `posthog-android` `4.4.2`, because it uses the same interceptor. All three orderings are recorded.

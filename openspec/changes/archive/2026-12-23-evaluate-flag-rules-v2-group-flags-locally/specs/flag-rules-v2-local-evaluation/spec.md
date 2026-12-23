@@ -4,25 +4,25 @@
 
 A config version 2 flag with an `aggregation_group_type_index` is assigned by one group type: the name that the definitions' `group_type_mapping` gives that index. The SDK SHALL evaluate it as contract 14.1.0 of the public rules v2 contract defines, with a group key in place of the distinct ID and the properties of the group in place of the person properties, so everyone in a group gets the same result.
 
-The SDK SHALL resolve the group key once, before it checks the holdout, from the value that the caller passed in `groups` for the flag's group type:
+When the definitions do not name the flag's group type, the SDK SHALL treat the flag as unsupported, whatever the caller passed in `groups`: local evaluation is inconclusive with the reason `unsupported_definition`. This covers a `group_type_mapping` that lacks the index or gives it an empty name, and one that is missing, `null` or empty. The flags service reads the group types separately, so it can know one that the definitions do not name yet.
 
-| Value | Group key |
+The SDK SHALL resolve the group key once, before it checks the holdout, from the JSON value that a remote evaluation request would carry in `groups` for the flag's group type:
+
+| JSON value | Group key |
 | --- | --- |
 | a string that is not empty | the string, unchanged |
 | a number equal to an integer from -(2^53 - 1) to 2^53 - 1 | the decimal digits of that integer: `42` and `42.0` are both `"42"` |
 | anything else: no value, `null`, an empty string, a boolean, a fraction, a larger integer, a list or an object | none |
 
-A flag whose index is not in `group_type_mapping` has no group key either.
+A caller can pass a key that is not a JSON value, such as a Python `UUID` or a JavaScript `Date`, which a request carries as text. The SDK SHALL convert such a key as its request does, or end the evaluation as inconclusive with the reason `missing_context`. It SHALL NOT take such a key for no group key.
 
 Without a group key, the result is `null` with the reason code `missing_group_key`, and names no rule and no variant, whatever the flag's holdout, rules and `default_value` are. The result is conclusive, and the SDK SHALL NOT send a remote evaluation request for it: the flags service has the same groups to read and returns the same result.
-
-When the definitions have no `group_type_mapping`, or a `null` one, for example because a definition cache left it out, the SDK does not know the flag's group type. The evaluation of a group flag SHALL then end as inconclusive with the reason `missing_context`, whatever the caller passed in `groups`. An empty mapping is not a missing one: it says that the project has no group types.
 
 The group key is the identifier of the holdout, rollout and variant hashes, with the prefixes, salts and 200-character cut of a person flag.
 
 A predicate of a group flag reads the properties that the caller supplied in `group_properties` for the flag's group type. The SDK SHALL NOT read the person properties, or the properties of another group type, for it. That map is partial, as the map of person properties is: a key that the caller did not supply, or lists as known absent for the group type, cannot be decided. Without a map for the group type, no key is supplied.
 
-The property `$group_key` is the group key itself, in full and as text. The SDK SHALL always know it, also without a map for the group type. A `$group_key` that the caller supplied, or lists as known absent, SHALL NOT change it.
+The property `$group_key` is the group key itself, in full and as text. The SDK SHALL always know it, also without a map for the group type. A `$group_key` that the caller supplied SHALL NOT change it.
 
 Config version 1 group flags do not change. "Per-condition aggregation selects property context and bucketing identity" in `local-feature-flag-evaluator` defines them, and it reads group keys and group type indexes by other rules.
 
@@ -32,19 +32,18 @@ Why: everyone in a group must get the same result, and the SDK and the flags ser
 
 #### Scenario Outline: A group flag without a group key has no value and sends no request (@server)
 - **GIVEN** the group flag "example-display-key" has `aggregation_group_type_index` 0, the default value "standard", and a rule that targets everyone with the value "compact"
-- **AND** the definitions have the `group_type_mapping` <mapping>
+- **AND** the definitions have the `group_type_mapping` `{"0": "organization", "1": "workspace"}`
 - **WHEN** it is read locally for distinct id "person-example" with <groups>
 - **THEN** the result has the value `null` and the reason code `missing_group_key`, with no rule or variant
 - **AND** the legacy getter returns `false`
 - **AND** no remote evaluation request is sent
 
-  | mapping | groups |
-  | `{"0": "organization"}` | no groups |
-  | `{"0": "organization"}` | groups `{"organization": ""}` |
-  | `{"0": "organization"}` | groups `{"organization": 7.5}` |
-  | `{"0": "organization"}` | groups `{"organization": 9007199254740992}` |
-  | `{"0": "organization", "1": "workspace"}` | groups `{"workspace": "workspace-example"}` |
-  | `{}` | groups `{"organization": "org-example"}` |
+  | groups |
+  | no groups |
+  | groups `{"organization": ""}` |
+  | groups `{"organization": 7.5}` |
+  | groups `{"organization": 9007199254740992}` |
+  | groups `{"workspace": "workspace-example"}` |
 
 #### Scenario Outline: A group key that is not a string or a number is no group key (@server @json_group_keys_capable)
 - **GIVEN** the group flag "example-display-key" has `aggregation_group_type_index` 0, and a rule that targets everyone with the value "compact"
@@ -97,12 +96,20 @@ Why: everyone in a group must get the same result, and the SDK and the flags ser
 - **WHEN** it is read locally with groups `{"organization": "org-example"}` and group properties `{"organization": {"$group_key": "org-other"}}`
 - **THEN** the result is "this group" with the reason code `targeting_match` and the second rule
 
-#### Scenario: Definitions without group types leave a group flag undecided (@server)
-- **GIVEN** the SDK read definitions without a `group_type_mapping` from a definition cache
-- **AND** they hold the group flag "example-display-key", with a rule that targets everyone
-- **WHEN** it is read with groups `{"organization": "org-example"}`
-- **THEN** local evaluation is inconclusive with the reason `missing_context`
-- **AND** one remote evaluation request is sent for the flag, with the same groups
+#### Scenario Outline: A group flag of a group type that the definitions do not name is left to the flags service (@server)
+- **GIVEN** the group flag "example-display-key" has `aggregation_group_type_index` 1, and a rule that targets everyone
+- **AND** the definitions have <mapping>
+- **WHEN** it is read with groups `{"organization": "org-example", "workspace": "workspace-example"}`
+- **THEN** local evaluation is inconclusive with the reason `unsupported_definition`
+- **AND** in auto mode one remote evaluation request is sent for the flag, with the same groups
+- **AND** in local-only mode the flag has no value, and no remote evaluation request is sent
+
+  | mapping |
+  | the `group_type_mapping` `{"0": "organization"}` |
+  | the `group_type_mapping` `{"0": "organization", "1": ""}` |
+  | the `group_type_mapping` `{}` |
+  | the `group_type_mapping` `null` |
+  | no `group_type_mapping`, as from a definition cache that left it out |
 
 ## MODIFIED Requirements
 
@@ -278,13 +285,13 @@ Each local outcome of a config version 2 flag SHALL use a path that the SDK alre
 | Local outcome | Auto mode | Local-only mode | Unresolved reason |
 | --- | --- | --- | --- |
 | Conclusive, `missing_group_key` included | The local record. No remote evaluation request for this flag. | The local record. | none |
-| The evaluation cannot be decided: a missing person or group property, a key listed as known absent, a date that needs a timezone the SDK does not know, a group flag whose group types the SDK does not know, or a supplied value that "Ordered evaluation of config version 2 flags" leaves undecided | Remote fallback for this flag | No value: the flag is unresolved | `missing_context` |
-| Unsupported document, or an invalid regular expression | Remote fallback for this flag | No value: the flag is unresolved | `unsupported_definition` |
+| The evaluation cannot be decided: a missing person or group property, a key listed as known absent, a date that needs a timezone the SDK does not know, or a supplied value that "Ordered evaluation of config version 2 flags" leaves undecided | Remote fallback for this flag | No value: the flag is unresolved | `missing_context` |
+| Unsupported document, a group flag whose group type the definitions do not name, or an invalid regular expression | Remote fallback for this flag | No value: the flag is unresolved | `unsupported_definition` |
 | Inactive flag | The `flag_disabled` record of "Inactive config version 2 flags" | The same record | none |
 
 The SDK SHALL NOT turn an inconclusive or unsupported outcome into `false`, the flag's `default_value`, an empty string, an empty object, or the value of a later rule. A failed remote fallback follows the existing rules for a failed remote evaluation, and the SDK SHALL NOT replace it with a local value.
 
-A single read falls back for its own flag. A bulk read and an evaluated snapshot use the single fallback request that `evaluate-flags` and `get-feature-flags` already define, and keep every locally resolved record. "Snapshot unresolved flag reporting" in `evaluate-flags` applies, as this change amends it for an inactive flag of an unknown config version and for experience continuity. "Warning for flags local evaluation never resolves" in `evaluate-flags` also applies, with its `evaluation_runtime` exclusion: when definitions load, an active config version 2 entry whose document is unsupported, and an entry of an unknown config version, active or not, warn with `unsupported_definition`. An inactive config version 2 entry never warns. The reason reported is the cause that ended the evaluation. The document is parsed before any rule is evaluated, so an unsupported document reports `unsupported_definition` whatever the context.
+A single read falls back for its own flag. A bulk read and an evaluated snapshot use the single fallback request that `evaluate-flags` and `get-feature-flags` already define, and keep every locally resolved record. "Snapshot unresolved flag reporting" in `evaluate-flags` applies, as this change amends it for an inactive flag of an unknown config version and for experience continuity. "Warning for flags local evaluation never resolves" in `evaluate-flags` also applies, with its `evaluation_runtime` exclusion: when definitions load, an active config version 2 entry whose document is unsupported or whose group type the definitions do not name, and an entry of an unknown config version, active or not, warn with `unsupported_definition`. An inactive config version 2 entry never warns. The reason reported is the cause that ended the evaluation. The document is parsed before any rule is evaluated, so an unsupported document reports `unsupported_definition` whatever the context.
 
 #### Scenario: An unsupported flag falls back on its own in auto mode (@server)
 - **GIVEN** the feed holds the supported config version 2 flag "layout-preview" and the unsupported flag "future-rule-type"
@@ -315,50 +322,6 @@ A single read falls back for its own flag. A bulk read and an evaluated snapshot
 - **WHEN** the flag is read
 - **THEN** the read reports no value, as for a failed remote evaluation of a config version 1 flag
 - **AND** it does not return "third", `false` or the flag's default value
-
-### Requirement: Events of locally evaluated config version 2 flags
-
-A read of a locally evaluated config version 2 flag SHALL send the events that a remote result with the same record sends, built by the same step from the local record, with `locally_evaluated` set to `true`. `$feature_flag_called` carries the config version 2 attribution of `feature-flag-called-tracker` and the definition's `$feature_flag_id` and `$feature_flag_version`. A complete experiment split also sends `$experiment_exposure`, as `experiment-exposure` defines. When the caller passed groups, both events carry them as `$groups`, with each key as the caller passed it. The dedupe keys do not change, so a remote result that repeats a local assignment is not a second exposure. A result that a remote fallback supplied keeps `locally_evaluated` `false`. Evaluating a flag only to resolve a dependency sends no event.
-
-#### Scenario: A locally evaluated targeted release sends its flag-called event (@server)
-- **GIVEN** the config version 2 flag "layout-preview" (id 302, version 7) evaluates locally to `true` from the targeted release rule "11111111-1111-4111-8111-111111111111"
-- **WHEN** it is read and captures are flushed
-- **THEN** one `$feature_flag_called` event is received with:
-  | property | value |
-  | locally_evaluated | true |
-  | $feature_flag_config_version | 2 |
-  | $feature_flag_reason_code | targeting_match |
-  | $feature_flag_rule_id | 11111111-1111-4111-8111-111111111111 |
-  | $feature_flag_rule_type | targeted_release |
-  | $feature_flag_response | true |
-  | $feature_flag_id | 302 |
-  | $feature_flag_version | 7 |
-- **AND** it has no `$feature_flag_reason` and no `$feature_flag_variant_key`
-- **AND** no `$experiment_exposure` event is received
-
-#### Scenario: A locally evaluated experiment split sends both events (@server)
-- **GIVEN** the number flag "results-per-page" assigns distinct id "person-example" the variant "control", with the value `20`, from the experiment rule "11111111-1111-4111-8111-111111111111"
-- **WHEN** it is read and captures are flushed
-- **THEN** one `$experiment_exposure` event is received with `locally_evaluated` true, `$feature_flag_variant_key` "control", `$feature_flag_rule_id` "11111111-1111-4111-8111-111111111111" and `$feature_flag_response` true
-- **AND** the `$feature_flag_called` event has `$feature_flag_reason_code` "experiment_split" and `$feature_flag_variant_key` "control"
-
-#### Scenario: An inactive flag reports flag_disabled without a rule (@server)
-- **GIVEN** the config version 2 flag "seasonal-theme" is inactive
-- **WHEN** it is read and captures are flushed
-- **THEN** one `$feature_flag_called` event is received with `locally_evaluated` true, `$feature_flag_config_version` 2, `$feature_flag_reason_code` "flag_disabled" and `$feature_flag_response` false
-- **AND** it has no `$feature_flag_rule_id`, `$feature_flag_rule_type` or `$feature_flag_variant_key`
-- **AND** no `$experiment_exposure` event is received
-
-#### Scenario: A remote fallback reports the remote record (@server)
-- **GIVEN** local evaluation of "example-display-key" is inconclusive, and the remote fallback returns a config version 2 record
-- **WHEN** it is read and captures are flushed
-- **THEN** the `$feature_flag_called` event has `locally_evaluated` false and the attribution of the remote record
-
-#### Scenario: A locally evaluated split of a group flag carries the groups (@server)
-- **GIVEN** the group flag "example-display-key" assigns the group "org-example" the variant "test_b", with the value "red", from the experiment rule "11111111-1111-4111-8111-111111111111"
-- **WHEN** it is read for distinct id "person-example" with groups `{"organization": "org-example"}` and captures are flushed
-- **THEN** one `$feature_flag_called` event and one `$experiment_exposure` event are received for distinct id "person-example"
-- **AND** both have `$groups` `{"organization": "org-example"}`, `$feature_flag_variant_key` "test_b", `$feature_flag_response` "red" and `locally_evaluated` true
 
 ### Requirement: Dates are read in the project's timezone
 

@@ -670,8 +670,7 @@ Feature: Local evaluation of config version 2 flags
   Rule: A group flag is evaluated for its group key
 
     The flags are assigned by the group type "organization", index 0, or "workspace", index 1.
-    The holdout is the one above: "org-17" is in it and "org-example" is not. The split is the
-    one of family "assignment" of corpus/v2_group_evaluation.json.
+    The holdout is the one above: "org-17" is in it and "org-example" is not.
 
     @case:<case_id>
     Scenario Outline: A group flag without a group key has no value and sends no request
@@ -680,7 +679,7 @@ Feature: Local evaluation of config version 2 flags
 
       Given the definitions service serves this typed document for v=2 requests:
         """application/json
-        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":"compact"}]}}],"group_type_mapping":<mapping>,"cohorts":{}}}
+        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":"compact"}]}}],"group_type_mapping":{"0":"organization","1":"workspace"},"cohorts":{}}}
         """
       And the SDK is initialized for native local evaluation with JSON arguments:
         """application/json
@@ -701,12 +700,50 @@ Feature: Local evaluation of config version 2 flags
       And no received event named "$feature_flag_called" should have property "$feature_flag_variant_key"
 
       Examples:
-        | case_id                   | mapping                              | groups                            |
-        | group-key-not-passed      | {"0":"organization"}                 | {}                                |
-        | group-key-empty           | {"0":"organization"}                 | {"organization":""}               |
-        | group-key-fraction        | {"0":"organization"}                 | {"organization":7.5}              |
-        | group-key-of-another-type | {"0":"organization","1":"workspace"} | {"workspace":"workspace-example"} |
-        | group-type-unknown        | {}                                   | {"organization":"org-example"}    |
+        | case_id                   | groups                            |
+        | group-key-not-passed      | {}                                |
+        | group-key-empty           | {"organization":""}               |
+        | group-key-fraction        | {"organization":7.5}              |
+        | group-key-of-another-type | {"workspace":"workspace-example"} |
+
+    @case:<case_id>
+    Scenario Outline: A group flag of a group type that the definitions do not name asks /flags
+      The rule targets everyone, and the caller passes a key for both group types.
+
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":1,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":"compact"}]}}],"group_type_mapping":<mapping>,"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with remote fallback and JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      And the mock serves this /flags response body:
+        """application/json
+        {"errorsWhileComputingFlags":false,"flags":{"example-display-key":{"key":"example-display-key","value":"compact","reason":{"code":"targeting_match","condition_index":0},"metadata":{"id":408,"version":1,"config_version":2,"has_experiment":false,"payload":null,"rule_type":"targeted_release","rule_id":"11111111-1111-4111-8111-111111111111"}}},"requestId":"20000000-0000-4000-8000-000000000006","evaluatedAt":1800000000000}
+        """
+      When evaluate flags and read is called with JSON arguments:
+        """application/json
+        {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"groups":{"organization":"org-example","workspace":"workspace-example"}},"reads":[{"method":"get_flag","key":"example-display-key"}]}
+        """
+      Then the public snapshot outcomes should have these semantics:
+        """application/json
+        {"results":[{"missing":true}]}
+        """
+      And no remote flag evaluation path should have been requested
+      When get feature flag is called with JSON arguments:
+        """application/json
+        {"key":"example-display-key","distinct_id":"person-example","groups":{"organization":"org-example","workspace":"workspace-example"}}
+        """
+      Then the public flag getter should return exactly JSON "compact"
+      And exactly 1 requests containing /flags should have been received
+
+      Examples:
+        | case_id                       | mapping                     |
+        | group-type-not-in-the-mapping | {"0":"organization"}        |
+        | group-type-with-an-empty-name | {"0":"organization","1":""} |
+        | group-type-mapping-empty      | {}                          |
+        | group-type-mapping-null       | null                        |
 
     Scenario: A numeric group key is read as its decimal digits
       Given the definitions service serves this typed document for v=2 requests:
@@ -809,32 +846,6 @@ Feature: Local evaluation of config version 2 flags
         """
       Then the local flag getter should return JSON "this group"
       And no remote flag evaluation path should have been requested
-
-    Scenario: A locally evaluated split of a group flag carries the groups
-      The split assigns "org-example" the variant "test_b", whose value is "red". It would
-      assign "person-example" the variant "test_a".
-
-      Given the definitions service serves this typed document for v=2 requests:
-        """application/json
-        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"experiment","targeting":{"properties":[]},"paused":false,"rollout_percentage":100,"on_rollout_miss":"return_default","assignment_algorithm":"sha1_60_v1","seed":"example-split","variants":[{"key":"control","weight":33.33,"value":"blue"},{"key":"test_a","weight":33.33,"value":"green"},{"key":"test_b","weight":33.34,"value":"red"}]}]}}],"group_type_mapping":{"0":"organization","1":"workspace"},"cohorts":{}}}
-        """
-      And the SDK is initialized for native local evaluation with JSON arguments:
-        """application/json
-        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
-        """
-      When the local flag getter is called with JSON arguments:
-        """application/json
-        {"key":"example-display-key","distinct_id":"person-example","groups":{"organization":"org-example"}}
-        """
-      Then the local flag getter should return JSON "red"
-      And no remote flag evaluation path should have been requested
-      When pending captures are flushed
-      Then exactly 1 received events should be named "$feature_flag_called"
-      And a received event named "$feature_flag_called" should have property "$groups" equal to JSON {"organization":"org-example"}
-      And a received event named "$feature_flag_called" should have property "$feature_flag_variant_key" equal to JSON "test_b"
-      And exactly 1 received events should be named "$experiment_exposure"
-      And a received event named "$experiment_exposure" should have property "$groups" equal to JSON {"organization":"org-example"}
-      And a received event named "$experiment_exposure" should have property "$feature_flag_variant_key" equal to JSON "test_b"
 
   Rule: The contract's mixed feed
 

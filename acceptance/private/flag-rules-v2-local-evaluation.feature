@@ -6,7 +6,7 @@ Feature: Local evaluation of config version 2 flags
   off. Local results send the config version 2 events with locally_evaluated true.
 
   # The mixed feed is fixtures/wire/definitions_feed.json of the rules v2 contract
-  # (contract 14.0.0), read with its context: distinct id
+  # (contract 14.1.0), read with its context: distinct id
   # "person-example" and person properties {"plan": "pro"}. The "example-display-key"
   # documents come from corpus/v2_local_evaluation.json of the same contract.
   #
@@ -342,10 +342,10 @@ Feature: Local evaluation of config version 2 flags
       | matching-version-1       | "property_matching_version":1, | true   |
       | matching-version-2       | "property_matching_version":2, | false  |
 
-  # Targeting that the contract does not cover yet
+  # Targeting that the contract does not evaluate
 
   @case:<case_id>
-  Scenario Outline: Group, cohort and flag targeting make the whole flag unsupported
+  Scenario Outline: A predicate that the flag may not have makes the whole flag unsupported
     Each document is valid under the contract's config schema. Its first rule targets
     everyone, and the read supplies the group and cohort context, so an SDK that
     evaluated what it reads would return true.
@@ -369,11 +369,14 @@ Feature: Local evaluation of config version 2 flags
     And no remote flag evaluation path should have been requested
 
     Examples:
-      | case_id                      | config                                                                                                                                                                                                                                                                                                                                                                                                                       |
-      | unsupported-aggregation      | {"version":2,"return_type":"boolean","default_value":false,"aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true}]}                                                                                                                                                                                               |
-      | unsupported-group-predicate  | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"tier","type":"group","group_type_index":0,"operator":"exact","value":["team"],"negation":false}]},"value":true}]} |
-      | unsupported-cohort-predicate | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"id","type":"cohort","operator":"in","value":41,"negation":false}]},"value":true}]}                                |
-      | unsupported-flag-predicate   | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"layout-preview","type":"flag","operator":"flag_evaluates_to","value":true,"negation":false}]},"value":true}]}     |
+      | case_id                      | config                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+      | person-flag-group-predicate  | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"tier","type":"group","group_type_index":0,"operator":"exact","value":["team"],"negation":false}]},"value":true}]}                                  |
+      | person-flag-cohort-predicate | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"id","type":"cohort","operator":"in","value":41,"negation":false}]},"value":true}]}                                                                 |
+      | person-flag-flag-predicate   | {"version":2,"return_type":"boolean","default_value":false,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"layout-preview","type":"flag","operator":"flag_evaluates_to","value":true,"negation":false}]},"value":true}]}                                      |
+      | group-flag-person-predicate  | {"version":2,"return_type":"boolean","default_value":false,"aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"person","operator":"exact","value":["pro"],"negation":false}]},"value":true}]}                      |
+      | group-flag-other-group-type  | {"version":2,"return_type":"boolean","default_value":false,"aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"tier","type":"group","group_type_index":1,"operator":"exact","value":["team"],"negation":false}]},"value":true}]} |
+      | group-flag-without-index     | {"version":2,"return_type":"boolean","default_value":false,"aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"tier","type":"group","operator":"exact","value":["team"],"negation":false}]},"value":true}]}                      |
+      | group-flag-in-operator       | {"version":2,"return_type":"boolean","default_value":false,"aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":true},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"tier","type":"group","group_type_index":0,"operator":"in","value":["team"],"negation":false}]},"value":true}]}    |
 
   @case:<case_id>
   Scenario Outline: A predicate value that its operator cannot read makes the whole flag unsupported
@@ -662,6 +665,186 @@ Feature: Local evaluation of config version 2 flags
         """application/json
         {"results":[{"missing":true}]}
         """
+      And no remote flag evaluation path should have been requested
+
+  Rule: A group flag is evaluated for its group key
+
+    The flags are assigned by the group type "organization", index 0, or "workspace", index 1.
+    The holdout is the one above: "org-17" is in it and "org-example" is not.
+
+    @case:<case_id>
+    Scenario Outline: A group flag without a group key has no value and sends no request
+      The rule targets everyone, so an SDK that evaluated the flag for the distinct id, or
+      for an empty key, would return "compact".
+
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":"compact"}]}}],"group_type_mapping":{"0":"organization","1":"workspace"},"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      When the local flag getter is called with JSON arguments:
+        """application/json
+        {"key":"example-display-key","distinct_id":"person-example","groups":<groups>}
+        """
+      Then the local flag getter should return JSON false
+      And no remote flag evaluation path should have been requested
+      When pending captures are flushed
+      Then exactly 1 received events should be named "$feature_flag_called"
+      And a received event named "$feature_flag_called" should have property "locally_evaluated" equal to JSON true
+      And a received event named "$feature_flag_called" should have property "$feature_flag_reason_code" equal to JSON "missing_group_key"
+      And no received event named "$feature_flag_called" should have property "$feature_flag_rule_id"
+      And no received event named "$feature_flag_called" should have property "$feature_flag_rule_type"
+      And no received event named "$feature_flag_called" should have property "$feature_flag_variant_key"
+
+      Examples:
+        | case_id                   | groups                            |
+        | group-key-not-passed      | {}                                |
+        | group-key-empty           | {"organization":""}               |
+        | group-key-fraction        | {"organization":7.5}              |
+        | group-key-of-another-type | {"workspace":"workspace-example"} |
+
+    @case:<case_id>
+    Scenario Outline: A group flag of a group type that the definitions do not name asks /flags
+      The rule targets everyone, and the caller passes a key for both group types.
+
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":1,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":"compact"}]}}],"group_type_mapping":<mapping>,"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with remote fallback and JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      And the mock serves this /flags response body:
+        """application/json
+        {"errorsWhileComputingFlags":false,"flags":{"example-display-key":{"key":"example-display-key","value":"compact","reason":{"code":"targeting_match","condition_index":0},"metadata":{"id":408,"version":1,"config_version":2,"has_experiment":false,"payload":null,"rule_type":"targeted_release","rule_id":"11111111-1111-4111-8111-111111111111"}}},"requestId":"20000000-0000-4000-8000-000000000006","evaluatedAt":1800000000000}
+        """
+      When evaluate flags and read is called with JSON arguments:
+        """application/json
+        {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"groups":{"organization":"org-example","workspace":"workspace-example"}},"reads":[{"method":"get_flag","key":"example-display-key"}]}
+        """
+      Then the public snapshot outcomes should have these semantics:
+        """application/json
+        {"results":[{"missing":true}]}
+        """
+      And no remote flag evaluation path should have been requested
+      When get feature flag is called with JSON arguments:
+        """application/json
+        {"key":"example-display-key","distinct_id":"person-example","groups":{"organization":"org-example","workspace":"workspace-example"}}
+        """
+      Then the public flag getter should return exactly JSON "compact"
+      And exactly 1 requests containing /flags should have been received
+
+      Examples:
+        | case_id                       | mapping                     |
+        | group-type-not-in-the-mapping | {"0":"organization"}        |
+        | group-type-with-an-empty-name | {"0":"organization","1":""} |
+        | group-type-mapping-empty      | {}                          |
+        | group-type-mapping-null       | null                        |
+
+    Scenario: A numeric group key is read as its decimal digits
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"$group_key","type":"group","group_type_index":0,"operator":"exact","value":["42"],"negation":false}]},"value":"compact"}]}}],"group_type_mapping":{"0":"organization","1":"workspace"},"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      When the local flag getter is called with JSON arguments:
+        """application/json
+        {"key":"example-display-key","distinct_id":"person-example","groups":{"organization":42.0}}
+        """
+      Then the local flag getter should return JSON "compact"
+      And no remote flag evaluation path should have been requested
+
+    @case:<case_id>
+    Scenario Outline: The group decides the holdout, not the person
+      "person-12" is in the holdout and "person-example" is not.
+
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"default","aggregation_group_type_index":0,"holdout":{"seed":"example-holdout","exclusion_percentage":20},"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[]},"value":"targeted"}]}}],"group_type_mapping":{"0":"organization","1":"workspace"},"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      When the local flag getter is called with JSON arguments:
+        """application/json
+        {"key":"example-display-key","distinct_id":"<distinct_id>","groups":<groups>}
+        """
+      Then the local flag getter should return JSON <result>
+      And no remote flag evaluation path should have been requested
+
+      Examples:
+        | case_id         | distinct_id    | groups                         | result     |
+        | group-held-out  | person-example | {"organization":"org-17"}      | "default"  |
+        | person-held-out | person-12      | {"organization":"org-example"} | "targeted" |
+
+    Scenario: A group flag reads the properties of its own group type
+      The person and the other group have the plan that the first rule targets.
+
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":1,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"group","group_type_index":1,"operator":"exact","value":["enterprise"],"negation":false}]},"value":"enterprise plan"},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"group","group_type_index":1,"operator":"exact","value":["team"],"negation":false}]},"value":"team plan"}]}}],"group_type_mapping":{"0":"organization","1":"workspace"},"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      When the local flag getter is called with JSON arguments:
+        """application/json
+        {"key":"example-display-key","distinct_id":"person-example","person_properties":{"plan":"enterprise"},"groups":{"organization":"org-example","workspace":"workspace-example"},"group_properties":{"organization":{"plan":"enterprise"},"workspace":{"plan":"team"}}}
+        """
+      Then the local flag getter should return JSON "team plan"
+      And no remote flag evaluation path should have been requested
+
+    @case:<case_id>
+    Scenario Outline: A missing group property ends the evaluation
+      The second rule targets everyone, so an SDK that skipped the first would have a value.
+
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"plan","type":"group","group_type_index":0,"operator":"exact","value":["enterprise"],"negation":false}]},"value":"first"},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[]},"value":"second"}]}}],"group_type_mapping":{"0":"organization","1":"workspace"},"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      When evaluate flags and read is called with JSON arguments:
+        """application/json
+        {"distinct_id":"person-example","options":{"only_evaluate_locally":true,"person_properties":{"plan":"enterprise"},"groups":{"organization":"org-example"},"group_properties":<group_properties>},"reads":[{"method":"get_flag","key":"example-display-key"}]}
+        """
+      Then the public snapshot outcomes should have these semantics:
+        """application/json
+        {"results":[{"missing":true}]}
+        """
+      And no remote flag evaluation path should have been requested
+
+      Examples:
+        | case_id                     | group_properties                    |
+        | group-properties-not-passed | {}                                  |
+        | group-property-not-passed   | {"organization":{"region":"north"}} |
+        | property-of-another-type    | {"workspace":{"plan":"enterprise"}} |
+
+    Scenario: A supplied $group_key does not replace the group key
+      Given the definitions service serves this typed document for v=2 requests:
+        """application/json
+        {"definitions":{"flags":[{"id":408,"key":"example-display-key","active":true,"version":1,"filters":{"version":2,"return_type":"string","default_value":"standard","aggregation_group_type_index":0,"rules":[{"id":"11111111-1111-4111-8111-111111111111","rule_type":"targeted_release","targeting":{"properties":[{"key":"$group_key","type":"group","group_type_index":0,"operator":"exact","value":["org-other"],"negation":false}]},"value":"other group"},{"id":"22222222-2222-4222-8222-222222222222","rule_type":"targeted_release","targeting":{"properties":[{"key":"$group_key","type":"group","group_type_index":0,"operator":"exact","value":["org-example"],"negation":false}]},"value":"this group"}]}}],"group_type_mapping":{"0":"organization","1":"workspace"},"cohorts":{}}}
+        """
+      And the SDK is initialized for native local evaluation with JSON arguments:
+        """application/json
+        {"project_token":"phc_test_key","config":{"secret_key":"phx_test_key"}}
+        """
+      When the local flag getter is called with JSON arguments:
+        """application/json
+        {"key":"example-display-key","distinct_id":"person-example","groups":{"organization":"org-example"},"group_properties":{"organization":{"$group_key":"org-other"}}}
+        """
+      Then the local flag getter should return JSON "this group"
       And no remote flag evaluation path should have been requested
 
   Rule: The contract's mixed feed

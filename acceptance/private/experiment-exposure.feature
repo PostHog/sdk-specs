@@ -379,6 +379,64 @@ Feature: Experiment Exposure
     And the enqueued "$experiment_exposure" event property "$feature_flag_variant_key" should equal "test"
 
   @client
+  Scenario: A flags response confirms an earlier bootstrapped read
+    Given the SDK is initialized with token "test-token" and bootstrap feature flags:
+      | key           | value |
+      | checkout-flow | blue  |
+    When get feature flag "checkout-flow" is called
+    And the flags response arrives with a complete experiment split for "checkout-flow" with value "blue", rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"
+    Then two "$feature_flag_called" events should be enqueued for flag "checkout-flow"
+    And the last enqueued "$feature_flag_called" event property "$feature_flag_variant_key" should equal "test"
+    And exactly one event named "$experiment_exposure" should be enqueued for flag "checkout-flow"
+    And the enqueued "$experiment_exposure" event property "$feature_flag_variant_key" should equal "test"
+    When get feature flag "checkout-flow" is called
+    Then two "$feature_flag_called" events should be enqueued for flag "checkout-flow"
+    And exactly one event named "$experiment_exposure" should be enqueued for flag "checkout-flow"
+
+  @client
+  Scenario: A flags response with another value does not confirm a bootstrapped read
+    Given the SDK is initialized with token "test-token" and bootstrap feature flags:
+      | key           | value |
+      | checkout-flow | blue  |
+    When get feature flag "checkout-flow" is called
+    And the flags response arrives with a complete experiment split for "checkout-flow" with value "green", rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "control"
+    Then no event named "$experiment_exposure" should be enqueued
+    When get feature flag "checkout-flow" is called
+    Then exactly one event named "$experiment_exposure" should be enqueued for flag "checkout-flow"
+    And the enqueued "$experiment_exposure" event property "$feature_flag_variant_key" should equal "control"
+
+  @client
+  Scenario: A flags response with another payload does not confirm a bootstrapped read
+    Given the SDK is initialized with token "test-token" and bootstrap feature flags:
+      | key            | value | payload     |
+      | search-ranking | true  | {"boost":2} |
+    When get feature flag "search-ranking" is called
+    And the flags response arrives with a complete experiment split for "search-ranking" with value {"boost":3}, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"
+    Then no event named "$experiment_exposure" should be enqueued
+
+  @client
+  Scenario: A failed request leaves a bootstrapped read waiting
+    Given the SDK is initialized with token "test-token" and bootstrap feature flags:
+      | key           | value |
+      | checkout-flow | blue  |
+    When get feature flag "checkout-flow" is called
+    And a flags request fails
+    Then no event named "$experiment_exposure" should be enqueued
+    When the flags response arrives with a complete experiment split for "checkout-flow" with value "blue", rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"
+    Then exactly one event named "$experiment_exposure" should be enqueued for flag "checkout-flow"
+    And the enqueued "$experiment_exposure" event property "$feature_flag_variant_key" should equal "test"
+
+  @client
+  Scenario: Another identity does not confirm a bootstrapped read
+    Given the SDK is initialized with token "test-token" and bootstrap feature flags:
+      | key           | value |
+      | checkout-flow | blue  |
+    When get feature flag "checkout-flow" is called
+    And identify is called with distinct id "user-123"
+    And the flags response for distinct id "user-123" arrives with a complete experiment split for "checkout-flow" with value "blue", rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"
+    Then no event named "$experiment_exposure" should be enqueued
+
+  @client
   Scenario: An override suppresses the exposure
     Given the SDK is initialized with token "test-token"
     And the loaded flags response has a complete experiment split for "checkout-flow" with value "blue", rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"

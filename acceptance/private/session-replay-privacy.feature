@@ -66,7 +66,7 @@ Feature: Session Replay Privacy
     And the app calls "stopSessionRecording()" and then "startSessionRecording()" before the server sends final response chunk "\"secret\":2}" and closes the stream, and the app reads to end-of-stream
     And the app sends a "GET" request to "https://api.example.com/remote-stop" with header "Accept" set to "application/json" through the hooked HTTP client
     And the server sends status 200 and first response chunk "{\"r\":1," and the app reads the first chunk
-    And a remote config update sets "sessionRecording" to false and a later remote config update sets "sessionRecording" to true before the server sends final response chunk "\"secret\":3}" and closes the stream, and the app reads to end-of-stream
+    And a remote config update sets "sessionRecording" to false and a later remote config update sets "sessionRecording" to an object with "networkPayloadCapture" recordHeaders true and recordBody true before the server sends final response chunk "\"secret\":3}" and closes the stream, and the app reads to end-of-stream
     And the app sends a "GET" request to "https://api.example.com/after-restart" with header "Accept" set to "application/json" while session recording stays active through status 200 and JSON body "{\"ok\":true}" end-of-stream
     And the SDK flushes
     Then no delivered "$snapshot" event should contain "https://api.example.com/during-stop"
@@ -93,13 +93,34 @@ Feature: Session Replay Privacy
     And no delivered "$snapshot" event should contain "https://api.example.com/dropped"
 
   Scenario: Wrapper SDK drops pre-sync requests when replay stopped before native receipt
-    Given a wrapper SDK initialized with token "test-token", local network timing enabled, "captureNetworkHeaders" set to true, "captureNetworkBodies" set to true, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordHeaders true and recordBody true, and "stopSessionRecording()" called before the initial native state push arrives so "explicitlyStopped" is in effect ("stopGeneration > 0") while the managed-layer local mirror is still unknown
+    Given a wrapper SDK initialized with token "test-token", local network timing enabled, "captureNetworkHeaders" set to true, "captureNetworkBodies" set to true, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordHeaders true and recordBody true, and "stopSessionRecording()" called on native before the initial native state push arrives while the managed-layer local mirror is still unknown
     When the app sends a "POST" request to "https://api.example.com/stopped-startup" with header "Content-Type" set to "application/json" and JSON body "{\"s\":1}" through the hooked HTTP client while the mirror is still unknown
     And "startSessionRecording()" runs on native before the native SDK receives the record for "https://api.example.com/stopped-startup" across the bridge
-    And after native pushes active state ("stopGeneration" equal to 1) to the managed mirror, the app sends a "POST" request to "https://api.example.com/post-sync-active" with header "Content-Type" set to "application/json" and JSON body "{\"ok\":2}" that completes with status 200 and JSON body "{\"ok\":true}" while native replay stays active
+    And after the initial native state push syncs active replay state to the managed mirror, the app sends a "POST" request to "https://api.example.com/post-sync-active" with header "Content-Type" set to "application/json" and JSON body "{\"ok\":2}" that completes with status 200 and JSON body "{\"ok\":true}" while native replay stays active
     And the SDK flushes
     Then no delivered "$snapshot" event should contain "https://api.example.com/stopped-startup"
     And the delivered "rrweb/network@1" item for "https://api.example.com/post-sync-active" should include "requestHeaders", "requestBody", and "responseBody"
+
+  Scenario: Wrapper SDK holds a managed stop against stale pre-stop native pushes and syncs on start
+    Given a wrapper SDK initialized with token "test-token", local network timing enabled, "captureNetworkHeaders" set to true, "captureNetworkBodies" set to true, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordHeaders true and recordBody true, a "maskCapturedNetworkRequest" callback that records every call, and an active mirrored replay state while opted in
+    When the app calls "stopSessionRecording()" through the managed API while the native stop bridge call is delayed
+    And a stale pre-stop native push reporting active replay state arrives before the native stop completes
+    And the app sends a "POST" request to "https://api.example.com/stale-push-after-stop" with header "Content-Type" set to "application/json" and JSON body "{\"s\":2}" that completes with status 200 and JSON body "{\"secret\":\"no\"}" while the native stop is still in flight
+    And the SDK flushes
+    Then the callback should not be invoked for "https://api.example.com/stale-push-after-stop"
+    And no delivered "$snapshot" event should contain "https://api.example.com/stale-push-after-stop"
+    When the native stop completes, the app awaits "startSessionRecording()" through the managed API, sends a "POST" request to "https://api.example.com/after-awaited-start" with header "Content-Type" set to "application/json" and JSON body "{\"ok\":3}" that completes with status 200 and JSON body "{\"ok\":true}" immediately after "startSessionRecording()" resolves, and the SDK flushes
+    Then the delivered "rrweb/network@1" item for "https://api.example.com/after-awaited-start" should include "requestHeaders", "requestBody", and "responseBody"
+
+  Scenario: Wrapper SDK drops pre-sync requests locally when a masking callback is configured
+    Given a wrapper SDK initialized with token "test-token", local network timing enabled, "captureNetworkHeaders" set to true, "captureNetworkBodies" set to true, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordHeaders true and recordBody true, a "maskCapturedNetworkRequest" callback that records every call and returns null for URLs containing "/login", and its managed-layer local mirror of replay-active state initially unknown while native replay is already active
+    When the app sends a "GET" request to "https://api.example.com/login" that completes with status 200 while the mirror is still unknown
+    And the SDK flushes
+    Then the callback should not be invoked for "https://api.example.com/login"
+    And no delivered "$snapshot" event should contain "https://api.example.com/login"
+    When the initial native state push sets the mirror to active, the app sends a "GET" request to "https://api.example.com/allowed" that completes with status 200 and JSON body "{\"ok\":true}" while replay stays active, and the SDK flushes
+    Then the callback should be invoked for "https://api.example.com/allowed"
+    And the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/allowed"
 
   # Requirement: Mobile replay redacts sensitive headers
 
@@ -206,12 +227,14 @@ Feature: Session Replay Privacy
     And no "rrweb/network@1" item for "https://api.example.com/slow-ok" should be delivered before gate 1 is released
     When gate 1 is released and the SDK flushes
     Then the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/slow-ok" with a 1000000-byte "responseBody"
-    When the app sends a "GET" request to "https://api.example.com/slow-payload-off" whose callback blocks on gate 2 while session replay stays continuously active, a remote config update sets "sessionRecording.networkPayloadCapture.recordBody" to false while gate 2 is held, gate 2 is released, and the SDK flushes
+    When the app sends a "GET" request to "https://api.example.com/slow-payload-off" receiving a 200 JSON response body "{\"secret\":\"drop-me\"}" read to end-of-stream whose callback blocks on gate 2 while session replay stays continuously active, a remote config update sets "sessionRecording.networkPayloadCapture.recordBody" to false while gate 2 is held, gate 2 is released, and the SDK flushes
     Then the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/slow-payload-off" that omits "responseBody"
     When a remote config update re-enables "sessionRecording.networkPayloadCapture.recordBody" to true, the app sends a "GET" request to "https://api.example.com/slow-stopped" whose callback blocks on gate 3, calls "stopSessionRecording()" while gate 3 is held, releases gate 3, and the SDK flushes
     Then no delivered "$snapshot" event should contain "https://api.example.com/slow-stopped"
     When the app calls "startSessionRecording()" to restart session replay, sends a "GET" request to "https://api.example.com/slow-restarted" whose callback blocks on gate 4, calls "stopSessionRecording()" and then "startSessionRecording()" while gate 4 is held, releases gate 4, and the SDK flushes
     Then no delivered "$snapshot" event should contain "https://api.example.com/slow-restarted"
+    When the app sends a "GET" request to "https://api.example.com/slow-after-restart" receiving a 200 JSON response body "{\"ok\":true}" read to end-of-stream whose callback blocks on gate 5, gate 5 is released, and the SDK flushes
+    Then the delivered "$snapshot" events should contain 1 "rrweb/network@1" item for "https://api.example.com/slow-after-restart" with "responseBody" equal to "{\"ok\":true}"
 
   Scenario: Pending post-copy queue drops record-count overflow requests without blocking a multi-threaded native SDK
     Given a multi-threaded native SDK initialized with token "test-token", local network timing enabled, "captureNetworkBodies" set to true, a "maskCapturedNetworkRequest" callback blocked on a test gate, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordBody true, and session recording active

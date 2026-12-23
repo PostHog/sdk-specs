@@ -60,7 +60,7 @@ Modifier.postHogUnmask()
 6. **Preserve privacy in screenshots.** Native mobile replay always records screenshots; posthog-ios 4.0 and posthog-android 4.0 removed wireframe recording and its `screenshotMode` / `screenshot` options. Screenshot-based recorders must discover sensitive rectangles synchronously with capture where possible and draw masks into the screenshot bitmap/canvas before converting it to base64/PNG/WebP. If a concurrent screen change makes mask rectangles unreliable, implementations should discard that snapshot rather than upload a potentially stale/unmasked image.
 7. **Treat password and sensitive controls specially.** Password/secure text fields remain masked even when broad text masking is disabled. Native implementations inspect secure text traits/input types or obscured text widgets in addition to global masking settings.
 8. **Treat images conservatively when configured.** Mobile screenshot implementations mask image views or render-image objects when image masking is enabled, while allowing platform-specific heuristics for safe bundled assets or symbols.
-9. **Apply mandatory replay network protections.** Browser and mobile network replay capture are opt-in for headers and bodies (on mobile, both the local option and the remote `sessionRecording.networkPayloadCapture` boolean must be `true`, network timing capture must be active, and session replay must stay continuously active from request start until the record is placed in a replay batch, excluding background capture pauses and automatic session rotation, with full-record drop on any replay stop even if replay restarts; wrapper SDKs mirror replay-active state, `explicitlyStopped`, and monotonic `replayActivationGeneration`/`stopGeneration` tokens pushed from native, treat `unknown` and `known-inactive` as off for payloads, update the mirror immediately on managed `stopSessionRecording()`, and re-check synchronously on native before queueing; see "Mobile replay header and body capture is opt-in"). Sensitive-header redaction (including authorization, cookies, API keys, CSRF tokens, and on mobile `location`, `appcheck`, and `jwt`), payload-size limits, host body exclusions, protobuf/ConnectRPC/gRPC and best-effort non-whitespace ASCII control-character body exclusions on mobile, URL credential and `#fragment` removal on mobile (`session-replay-network-timing`, "Recorded URL"), and PostHog ingestion-path filtering (on mobile, `session-replay-network-timing`, "Own ingestion requests") apply regardless of custom masking and run before a custom callback, without delaying the app's HTTP request, response delivery, `read()`, or `close()`. A request dropped by mandatory filtering does not reach the callback. These content cleaners protect callback inputs and are not reapplied to callback outputs (callbacks are responsible for sensitive data they add or restore); runtime capture and lifecycle gates are checked both before invoking the callback and after it returns before queueing or emitting. For mobile rules, see "Mobile replay redacts sensitive headers", "Mobile replay records only bodies it can read without affecting the app", "Mobile replay bounds the size of a recorded body", "React Native captures network headers and bodies in JavaScript", and "Mobile replay network records use the browser field names".
+9. **Apply mandatory replay network protections.** Browser and mobile network replay capture are opt-in for headers and bodies (on mobile, both the local option and the remote `sessionRecording.networkPayloadCapture` boolean must be `true`, network timing capture must be active, and session replay must stay continuously active from request start until the record is placed in a replay batch, excluding background capture pauses and automatic session rotation, with full-record drop on any replay stop even if replay restarts; wrapper SDKs mirror replay-active state, `optedOut`, `explicitlyStopped`, and monotonic `replayActivationGeneration`/`stopGeneration`/`lifecycleGeneration` tokens pushed from native, treat `unknown` and `known-inactive` as off for payloads, drop `unknown` requests locally when `maskCapturedNetworkRequest` is supplied, update the mirror immediately on managed `stopSessionRecording()` while holding against stale pre-stop pushes, sync it before managed `startSessionRecording()` resolves, and re-check synchronously on native before queueing; see "Mobile replay header and body capture is opt-in"). Sensitive-header redaction (including authorization, cookies, API keys, CSRF tokens, and on mobile `location`, `appcheck`, and `jwt`), payload-size limits, host body exclusions, protobuf/ConnectRPC/gRPC and best-effort non-whitespace ASCII control-character body exclusions on mobile, URL credential and `#fragment` removal on mobile (`session-replay-network-timing`, "Recorded URL"), and PostHog ingestion-path filtering (on mobile, `session-replay-network-timing`, "Own ingestion requests") apply regardless of custom masking and run before a custom callback, without delaying the app's HTTP request, response delivery, `read()`, or `close()`. A request dropped by mandatory filtering does not reach the callback. These content cleaners protect callback inputs and are not reapplied to callback outputs (callbacks are responsible for sensitive data they add or restore); runtime capture and lifecycle gates are checked both before invoking the callback and after it returns before queueing or emitting. For mobile rules, see "Mobile replay redacts sensitive headers", "Mobile replay records only bodies it can read without affecting the app", "Mobile replay bounds the size of a recorded body", "React Native captures network headers and bodies in JavaScript", and "Mobile replay network records use the browser field names".
 10. **Allow custom body scrubbing to replace default body scrubbing.** Without a custom callback, eligible request and response bodies pass through the default body-content scrubber (payment-card numbers, US SSNs, and case-insensitive secret keywords). When a network capture masking callback (for example, `maskCapturedNetworkRequestFn` in posthog-js or `maskCapturedNetworkRequest` on mobile; see "Browser replay network body scrubber replacement" and "Mobile replay network masking callback") is supplied, it replaces that scrubber: default keyword and other body-content heuristics run neither before nor after the callback. The callback is responsible for sanitizing retained bodies and can modify or drop the request; its inputs have already undergone mandatory cleaning and can contain absent bodies, host-deny markers, or size-limit replacement markers. The deprecated posthog-js `maskNetworkRequestFn` is a browser-only URL compatibility shim that also disables default body scrubbing when no modern callback is supplied; use the modern hook to sanitize bodies or disable body capture. The modern callback takes precedence when both hooks are supplied.
 11. **Fail closed for uncertain snapshots.** Mask tree discovery/parsing failures, missing contexts, invalid images, timeout/cancellation, or screen changes should skip the affected replay snapshot or emit no maskable payload rather than crash the app or send known-sensitive unredacted data.
 
@@ -87,7 +87,7 @@ Modifier.postHogUnmask()
 - **Capture:** every DOM event, screenshot, or replay network event is filtered/redacted before serialization.
 - **Remote-config update:** browser replay can update masking and network-capture options from remote config while preserving local overrides. Mobile replay applies the cached `masking.mobile` and `networkPayloadCapture` flags at install and re-resolves them on each remote config endpoint update, including mid-session (dropping frames not yet handed to the upload queue when a resolved UI masking flag gets stricter, and omitting headers or bodies from in-flight network records if the matching `networkPayloadCapture` flag turns off before `maskCapturedNetworkRequest` or after it returns before queueing or emission).
 - **View updates:** explicit mask/unmask modifiers update marker state as UI nodes mount, change, or unmount.
-- **Teardown:** stopping replay stops further capture (and on mobile discards any in-flight partial body copy and drops any in-flight or pending unbatched network record even if replay restarts, per `session-replay-network-timing`, "Capture gates", while requests started while inactive with no explicit stop in effect omit headers and bodies); marker state on app views remains framework-owned unless removed by the modifier/component lifecycle.
+- **Teardown:** stopping replay stops further capture (and on mobile discards any in-flight partial body copy and drops any in-flight or pending unbatched network record even if replay restarts — per `session-replay-network-timing`, "Capture gates", for explicit `stopSessionRecording()`, and per "Mobile replay header and body capture is opt-in" for active-to-inactive replay stops — while requests started while inactive with no explicit stop in effect omit headers and bodies); marker state on app views remains framework-owned unless removed by the modifier/component lifecycle.
 
 ## Error handling
 
@@ -731,15 +731,17 @@ session rotation while replay remains enabled).
   drop the entire network record before `maskCapturedNetworkRequest` runs or before placing the
   record in a replay batch (matching `session-replay-network-timing`, "Capture gates", for explicit
   `stopSessionRecording()`, and extending full-record drop to any active-to-inactive replay stop
-  after request start when mobile header or body capture is enabled; already-batched records keep
-  `stop-session-recording`'s pending-data finalization).
+  at or after request start whenever an SDK implements mobile replay header or body capture and
+  either payload setting resolved to enabled at request start or `maskCapturedNetworkRequest` is
+  supplied; pure timing-only SDKs follow `session-replay-network-timing`, "Capture gates", and
+  already-batched records keep `stop-session-recording`'s pending-data finalization).
 - Otherwise, if session replay was inactive at request start with no explicit stop in effect (such
   as awaiting a linked flag or event trigger, starting while remotely disabled before replay enables,
   or a wrapper SDK's managed-layer mirror being `unknown` before initial native sync) and replay is
   active before the record is placed in a replay batch with no replay stop at or after request start
-  (and, for an `unknown` wrapper mirror, `stopGeneration == 0`), the SDK MUST NOT read or copy body
-  bytes for that request (neither before nor after replay activates) and MUST omit
-  `requestHeaders`, `responseHeaders`, `requestBody` and `responseBody` before
+  (and, for an `unknown` wrapper mirror, `stopGeneration == 0` and `lifecycleGeneration == 0`), the
+  SDK MUST NOT read or copy body bytes for that request (neither before nor after replay activates)
+  and MUST omit `requestHeaders`, `responseHeaders`, `requestBody` and `responseBody` before
   `maskCapturedNetworkRequest` runs and from any timing-only record emitted under
   `session-replay-network-timing`.
 
@@ -752,6 +754,7 @@ NOT delay outgoing requests or responses waiting on an asynchronous bridge or ch
 the native SDK pushes its gate state to a local synchronous in-memory mirror in the managed layer:
 
 - `replayActive` (`boolean`),
+- `optedOut` (`boolean`),
 - `explicitlyStopped` (`boolean`, set by `stopSessionRecording()` or its platform alias when not
   opted out per `stop-session-recording`, even when replay has not yet activated, and cleared by
   `startSessionRecording()` when not opted out),
@@ -761,51 +764,79 @@ the native SDK pushes its gate state to a local synchronous in-memory mirror in 
   replay stop — whether an active-to-inactive disable or a `stopSessionRecording()` call when not
   opted out per `stop-session-recording`, even while replay is not yet active; background capture
   pauses and automatic session rotation while replay remains enabled do not increment
-  `stopGeneration` or change `replayActivationGeneration`), and
+  `stopGeneration` or change `replayActivationGeneration`),
+- a process-monotonic `lifecycleGeneration` integer (`0` on the first `setup()`, incremented on
+  every `reset()`, `optOut()`, `optIn()`, `close()`, and subsequent `setup()`, and never reset to
+  `0`), and
 - native-owned remote gate values (`capturePerformance`, `networkPayloadCapture`).
 
 When the app calls `stopSessionRecording()` (or its platform alias) through the managed wrapper API
-while not opted out, the managed layer MUST update its local mirror synchronously before the
-asynchronous native bridge call completes (setting `replayActive = false`, `explicitlyStopped = true`,
-and marking a local stop so subsequent managed-layer requests do not capture headers or bodies while
-the bridge call is in flight). At request start, the managed layer reads one consistent snapshot of
-its local mirror, which is in one of three states: `unknown` (before the first native push),
-`known-inactive` (`replayActive` is `false`), or `active` (`replayActive` is `true`). When the start
+while `optedOut` is `false` (or while `optedOut` is unknown and the wrapper is not known opted out),
+the managed layer MUST synchronously transition its local mirror (including out of `unknown`) into
+`known-inactive` with `replayActive = false` and `explicitlyStopped = true`, and hold that local
+stop against stale pre-stop native pushes (ignoring native pushes carrying pre-stop state — such as
+`replayActive: true` with `stopGeneration` not greater than the value observed before the local stop,
+or any push arriving while the mirror was `unknown` before the stop — until native confirms the stop
+or the bridge call finishes). If the native `stopSessionRecording()` call completes as a no-op or
+fails (for example, because the user was opted out or the wrapper did not own the native instance),
+the managed layer MUST reconcile its mirror with current native state rather than leaving it
+permanently stuck stopped. When the app calls `reset()`, `optOut()`, or `close()` through the
+managed wrapper API, the managed layer MUST synchronously mark a local lifecycle invalidation that
+drops any in-flight or pending managed-layer records started before that call and holds against stale
+pre-lifecycle native pushes until the bridge call resolves and syncs the updated native mirror.
+Managed `startSessionRecording()` (when not a no-op) MUST sync the updated native mirror state
+before its returned Promise or Future resolves so requests started immediately afterward are not
+dropped by push lag.
+
+At request start, the managed layer reads one consistent snapshot of its local mirror, which is in
+one of three mutually exclusive states: `unknown` (before the first native push and before any
+managed `stopSessionRecording()` while not known opted out), `known-inactive` (either a native push
+reported `replayActive == false` or a managed `stopSessionRecording()` transitioned the mirror into
+`known-inactive` with `explicitlyStopped = true`), or `active` (a native push reported
+`replayActive == true` with no pending local stop or lifecycle invalidation active). When the start
 mirror is `unknown` or `known-inactive`, the managed layer MUST treat header and body capture as
 `false` (no body read or copy, headers and bodies omitted); when `known-inactive` with
 `explicitlyStopped` equal to `true`, the managed layer MUST drop the request without invoking
 `maskCapturedNetworkRequest` or forwarding to native. Before and after `maskCapturedNetworkRequest`,
 the managed layer re-checks its mirror: whenever the mirror is populated (no longer `unknown`), it
-MUST drop the record if `explicitlyStopped` is `true`, if `replayActive` is `false`, if
-`capturePerformance` is `false`, if `stopGeneration` increased since request start (or
-`stopGeneration > 0` when the start mirror was `unknown`), or (when the start mirror was `active`)
-if `replayActivationGeneration` changed; if the mirror is still `unknown`, timing-only forwarding
-proceeds to native's synchronous gate check; if continuous replay and timing gates stayed valid and
-only `recordHeaders` or `recordBody` turned `false`, it strips the affected headers or bodies.
+MUST drop the record if `optedOut` is `true`, if `explicitlyStopped` is `true`, if `replayActive`
+is `false`, if `capturePerformance` is `false`, if `lifecycleGeneration` increased since request
+start (or `lifecycleGeneration > 0` when the start mirror was `unknown`), if `stopGeneration`
+increased since request start (or `stopGeneration > 0` when the start mirror was `unknown`), or
+(when the start mirror was `active`) if `replayActivationGeneration` changed (within the stop-drop
+scope defined above for non-explicit active-to-inactive stops). If the mirror is still `unknown` at
+completion: when `maskCapturedNetworkRequest` is supplied, the managed layer MUST drop the record
+locally (without invoking `maskCapturedNetworkRequest` or forwarding unmasked URLs to native); when
+`maskCapturedNetworkRequest` is not supplied, timing-only forwarding proceeds to native's
+synchronous gate check. If continuous replay, timing, and lifecycle gates stayed valid and only
+`recordHeaders` or `recordBody` turned `false`, the managed layer strips the affected headers or
+bodies.
 
 When passing a finished record to the native SDK, the managed layer includes the start mirror state
-(`unknown`, `known-inactive`, or `active`), the captured `replayActivationGeneration` and
-`stopGeneration` (both absent/`null` when the start mirror was `unknown`), and the lifecycle
-generation token per `session-replay-network-timing` ("Delivery and session"). On receipt, before
-queueing `$snapshot`, the native SDK MUST synchronously re-check its gates across all three
-start-mirror cases:
+(`unknown`, `known-inactive`, or `active`), the captured `replayActivationGeneration`,
+`stopGeneration`, and `lifecycleGeneration` (all three absent/`null` when the start mirror was
+`unknown`). On receipt, before queueing `$snapshot`, the native SDK MUST synchronously re-check its
+gates across all three start-mirror cases:
 
 - Always drop the entire record when `isSessionReplayActive()`, active session, opt-out, or remote
   `capturePerformance` fails, or when `reset()`, `optOut()`, or `close()` occurred after the request
   started (even if `optIn()`, a new session, or a new `setup()` made `isSessionReplayActive()` true
   again before native processed the bridge message).
-- When the start mirror was `active`: drop the entire record if `replayActivationGeneration` or
-  `stopGeneration` changed since request start (catching any stop or stop-and-restart across the
-  bridge); otherwise strip `requestHeaders`/`responseHeaders` and/or `requestBody`/`responseBody`
-  when the matching native-owned `networkPayloadCapture` toggle is off.
+- When the start mirror was `active`: drop the entire record if `lifecycleGeneration`,
+  `replayActivationGeneration`, or `stopGeneration` changed since request start (catching any
+  lifecycle change, stop, or stop-and-restart across the bridge, within the stop-drop scope defined
+  above for non-explicit active-to-inactive stops); otherwise strip
+  `requestHeaders`/`responseHeaders` and/or `requestBody`/`responseBody` when the matching
+  native-owned `networkPayloadCapture` toggle is off.
 - When the start mirror was `known-inactive` (a non-explicitly-stopped inactive start forwarded as
-  timing-only): drop the entire record if `explicitlyStopped` is `true` or `stopGeneration` changed
-  since request start; otherwise strip any headers and bodies as defense-in-depth while allowing
-  timing-only recording.
-- When the start mirror was `unknown` (before initial native sync): drop the entire record
-  fail-closed whenever `explicitlyStopped` is `true` or `stopGeneration > 0` (clock-free: any stop
-  occurred at or before native receipt); otherwise strip any headers and bodies as defense-in-depth
-  while allowing timing-only recording.
+  timing-only): drop the entire record if `explicitlyStopped` is `true`, or if `lifecycleGeneration`
+  or `stopGeneration` changed since request start; otherwise strip any headers and bodies as
+  defense-in-depth while allowing timing-only recording.
+- When the start mirror was `unknown` (before initial native sync, with no
+  `maskCapturedNetworkRequest` configured): drop the entire record fail-closed whenever
+  `explicitlyStopped` is `true`, `stopGeneration > 0`, or `lifecycleGeneration > 0` (clock-free: any
+  stop or lifecycle change occurred at or before native receipt); otherwise strip any headers and
+  bodies as defense-in-depth while allowing timing-only recording.
 
 `sessionRecording.networkPayloadCapture` is project-scoped config, not user-scoped state. `reset()`
 MUST NOT clear the cached or active `networkPayloadCapture` values; sessions after `reset()` keep
@@ -818,7 +849,7 @@ option is off, the remote `capturePerformance` network timing value is off, or s
 active — the SDK MUST NOT record headers or bodies and MUST NOT read or copy a body. The
 `posthog-ios` manual async wrappers (`postHogData`, `postHogUpload`, `postHogDownload`) MUST check
 all three network timing gates (local `captureNetworkTelemetry`, remote `capturePerformance`, and
-active session replay, including continuous active replay from start to emission) in addition to the
+active session replay, including continuous active replay until the record is placed in a replay batch) in addition to the
 header or body opt-in before recording headers or bodies or reading/copying a body (the timing-gate
 exception in `session-replay-network-timing`, "Capture gates", applies to timing-only fields only),
 while `maskCapturedNetworkRequest` (when supplied) still runs on any timing-only record those manual
@@ -847,7 +878,7 @@ every SDK (`posthog/models/remote_config.py:161` and
   alone (`packages/browser/src/extensions/replay/external/lazy-loaded-session-recorder.ts:787`).
 - The options are named `captureNetworkHeaders` and `captureNetworkBodies`, next to
   `captureNetworkTelemetry`. The browser names are `recordHeaders` and `recordBody`.
-- Session replay must stay continuously active from request start until emission (excluding
+- Session replay must stay continuously active from request start until the record is placed in a replay batch (excluding
   background capture pauses); `posthog-android` at `0175fcc83`
   (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:46-52,145-163`) currently checks
   `isSessionReplayActive()` only at completion.
@@ -939,7 +970,7 @@ every SDK (`posthog/models/remote_config.py:161` and
 #### Scenario: Disabling active replay via remote config mid-stream drops the record even if re-enabled before completion
 - **GIVEN** `captureNetworkHeaders` and `captureNetworkBodies` are `true`, network timing capture is on, remote `recordHeaders` and `recordBody` are `true`, and session replay is active
 - **AND** request A (`https://api.example.com/remote-stop`) receives a `200` JSON response in two chunks and the app reads the first chunk
-- **WHEN** a remote config update disables session replay (`sessionRecording: false`) after the first chunk and a later remote config update re-enables session replay (`sessionRecording: true`) before the app reads the second chunk and reaches EOF (without calling `stopSessionRecording()`)
+- **WHEN** a remote config update disables session replay (`sessionRecording: false`) after the first chunk and a later remote config update re-enables session replay (`sessionRecording: { "networkPayloadCapture": { "recordHeaders": true, "recordBody": true } }`) before the app reads the second chunk and reaches EOF (without calling `stopSessionRecording()`)
 - **AND** request B (`https://api.example.com/after-remote-enable`) then starts and completes with a `200` JSON response while session replay remains active
 - **THEN** the SDK discards the partial copy for request A and emits no replay network record for `https://api.example.com/remote-stop`
 - **AND** one replay network record is emitted for `https://api.example.com/after-remote-enable` with its `requestHeaders` and `responseBody`
@@ -960,12 +991,29 @@ every SDK (`posthog/models/remote_config.py:161` and
 
 #### Scenario: A wrapper SDK drops pre-sync requests when replay stopped before native receipt
 - **GIVEN** a wrapper SDK (`posthog-react-native` or `posthog-flutter`) initialized with `captureNetworkHeaders` and `captureNetworkBodies` set to `true`, local network timing on, remote `capturePerformance: true`, and remote `sessionRecording.networkPayloadCapture: { "recordHeaders": true, "recordBody": true }`
-- **AND** `stopSessionRecording()` was called before the initial native state push arrived, so `explicitlyStopped` is in effect (`stopGeneration > 0`) while the managed-layer local mirror is still `unknown`
+- **AND** `stopSessionRecording()` was called on native before the initial native state push arrived, so `explicitlyStopped` is in effect (`stopGeneration > 0`) while the managed-layer local mirror is still `unknown`
 - **WHEN** the app sends a `POST` request to `https://api.example.com/stopped-startup` with `Content-Type: application/json` and a JSON body while the mirror is still `unknown`
 - **AND** `startSessionRecording()` runs on native before the native SDK receives the record for `https://api.example.com/stopped-startup` across the bridge
 - **AND** after native pushes `active` (with `stopGeneration: 1`) to the managed mirror, the app sends a `POST` request to `https://api.example.com/post-sync-active` with `Content-Type: application/json` and a JSON body that completes while replay stays active
 - **THEN** the native SDK drops the record for `https://api.example.com/stopped-startup` (because `stopGeneration > 0`) and no `rrweb/network@1` item is emitted for it
 - **AND** one `rrweb/network@1` item is emitted for `https://api.example.com/post-sync-active` with `requestHeaders` and `requestBody`/`responseBody`
+
+#### Scenario: A wrapper SDK holds a managed stop against stale pre-stop native pushes and syncs on start
+- **GIVEN** a wrapper SDK (`posthog-react-native` or `posthog-flutter`) initialized with `captureNetworkHeaders` and `captureNetworkBodies` set to `true`, local network timing on, remote `capturePerformance: true`, remote `sessionRecording.networkPayloadCapture: { "recordHeaders": true, "recordBody": true }`, a `maskCapturedNetworkRequest` callback that records every call, and an active mirrored replay state (`optedOut` is `false`)
+- **WHEN** the app calls `stopSessionRecording()` through the managed API while the native stop bridge call is delayed
+- **AND** a stale pre-stop native push reporting `active` arrives before the native stop completes
+- **AND** the app sends a `POST` request to `https://api.example.com/stale-push-after-stop` with `Content-Type: application/json` and a JSON body that completes with a `200` JSON response while the native stop is still in flight
+- **THEN** the SDK does not read or copy either body for `https://api.example.com/stale-push-after-stop`, does not invoke `maskCapturedNetworkRequest`, and emits no `rrweb/network@1` item for it
+- **WHEN** the native stop completes, the app awaits `startSessionRecording()` through the managed API, and sends a `POST` request to `https://api.example.com/after-awaited-start` with `Content-Type: application/json` and a JSON body that completes with a `200` JSON response immediately after `startSessionRecording()` resolves
+- **THEN** one `rrweb/network@1` item is emitted for `https://api.example.com/after-awaited-start` with `requestHeaders` and `requestBody`/`responseBody`
+
+#### Scenario: A wrapper SDK drops pre-sync requests locally when a masking callback is configured
+- **GIVEN** a wrapper SDK (`posthog-react-native` or `posthog-flutter`) initialized with `captureNetworkHeaders` and `captureNetworkBodies` set to `true`, local network timing on, remote `capturePerformance: true`, remote `sessionRecording.networkPayloadCapture: { "recordHeaders": true, "recordBody": true }`, and a `maskCapturedNetworkRequest` callback that records every call and returns `null` for URLs containing `/login`
+- **AND** its managed-layer local mirror of replay-active state is initially `unknown` (while native replay is already active)
+- **WHEN** the app sends a `GET` request to `https://api.example.com/login` that completes with status `200` while the mirror is still `unknown`
+- **THEN** the managed layer drops the request locally without invoking `maskCapturedNetworkRequest` or forwarding it to native, and no `rrweb/network@1` item is emitted for `https://api.example.com/login`
+- **WHEN** the initial native state push sets the mirror to `active` and the app sends a `GET` request to `https://api.example.com/allowed` that completes with status `200` and a JSON body while replay stays active
+- **THEN** `maskCapturedNetworkRequest` is invoked for `https://api.example.com/allowed` and one `rrweb/network@1` item is emitted for it
 
 ### Requirement: Mobile replay redacts sensitive headers
 
@@ -1362,13 +1410,14 @@ The SDK MUST run mandatory filtering and cleaning before invoking `maskCapturedN
 3. The pre-emission re-check of resolved header and body settings and continuous active session
    replay MUST already have dropped any request where an explicit stop was in effect at request
    start or any replay stop occurred at or after request start before the callback runs (even if
-   restarted before the callback runs), and omitted any headers or bodies whose setting turned off
-   or when session replay was inactive at request start with no explicit stop in effect under
-   "Mobile replay header and body capture is opt-in", sensitive request and response headers MUST
-   already be redacted under "Mobile replay redacts sensitive headers", body eligibility and
-   host-deny rules MUST already be applied under "Mobile replay records only bodies it can read
-   without affecting the app", and over-limit bodies MUST already be replaced with the size marker
-   under "Mobile replay bounds the size of a recorded body".
+   restarted before the callback runs), dropped on wrapper SDKs any request whose managed mirror is
+   still `unknown` when `maskCapturedNetworkRequest` is supplied, and omitted any headers or bodies
+   whose setting turned off or when session replay was inactive at request start with no explicit
+   stop in effect under "Mobile replay header and body capture is opt-in", sensitive request and
+   response headers MUST already be redacted under "Mobile replay redacts sensitive headers", body
+   eligibility and host-deny rules MUST already be applied under "Mobile replay records only bodies
+   it can read without affecting the app", and over-limit bodies MUST already be replaced with the
+   size marker under "Mobile replay bounds the size of a recorded body".
 
 The SDK MUST NOT reapply those content cleaners (URL credential and fragment stripping,
 sensitive-header redaction, body eligibility, host deny, or size limit) after
@@ -1381,8 +1430,10 @@ after it returns, before queueing or emitting `$snapshot`. If `recordHeaders` or
 turned off while the callback was queued or running (with continuous session replay, timing gates,
 and lifecycle still valid), the SDK MUST strip the affected `requestHeaders`/`responseHeaders`
 and/or `requestBody`/`responseBody` from the returned record; if session replay is stopped or
-stopped and restarted while the callback was queued or running, or network timing capture is off,
-or `optOut()`, `reset()`, or `close()` invalidated the request, the SDK MUST drop the record.
+stopped and restarted while the callback was queued or running (within the stop-drop scope defined
+in "Mobile replay header and body capture is opt-in" for non-explicit active-to-inactive stops), or
+network timing capture is off, or `optOut()`, `reset()`, or `close()` invalidated the request, the
+SDK MUST drop the record.
 
 When `maskCapturedNetworkRequest` is not supplied, the SDK MUST apply the default body-content
 scrubber to each captured body string (skipping absent bodies, `<hostname> is in deny list` markers,
@@ -1557,12 +1608,14 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 - **THEN** the app's `read()` and `close()` calls return without waiting for gate 1, and no item is delivered for `https://api.example.com/slow-ok` before gate 1 is released
 - **WHEN** gate 1 is released and the SDK flushes
 - **THEN** one `rrweb/network@1` item is delivered for `https://api.example.com/slow-ok` with its `responseBody`
-- **WHEN** request 2 (`https://api.example.com/slow-payload-off`) enters the callback blocked on gate 2 while session replay stays continuously active, a remote config update arrives setting `sessionRecording.networkPayloadCapture.recordBody` to `false` while gate 2 is held, gate 2 is released, and the SDK flushes
+- **WHEN** request 2 (`https://api.example.com/slow-payload-off`) receives a `200` JSON response body (`{"secret":"drop-me"}`) read to EOF and enters the callback blocked on gate 2 while session replay stays continuously active, a remote config update arrives setting `sessionRecording.networkPayloadCapture.recordBody` to `false` while gate 2 is held, gate 2 is released, and the SDK flushes
 - **THEN** one `rrweb/network@1` item is delivered for `https://api.example.com/slow-payload-off` with its timing fields and no `responseBody`
 - **WHEN** a remote config update re-enables `sessionRecording.networkPayloadCapture.recordBody` to `true`, request 3 (`https://api.example.com/slow-stopped`) enters the callback blocked on gate 3, `stopSessionRecording()` is called while gate 3 is held, gate 3 is released, and the SDK flushes
 - **THEN** no `rrweb/network@1` item is delivered for `https://api.example.com/slow-stopped`
 - **WHEN** `startSessionRecording()` restarts session replay, request 4 (`https://api.example.com/slow-restarted`) enters the callback blocked on gate 4, `stopSessionRecording()` and then `startSessionRecording()` are called while gate 4 is held, gate 4 is released, and the SDK flushes
 - **THEN** no `rrweb/network@1` item is delivered for `https://api.example.com/slow-restarted`
+- **WHEN** request 5 (`https://api.example.com/slow-after-restart`) receives a `200` JSON response body (`{"ok":true}`) read to EOF and enters the callback blocked on gate 5, gate 5 is released, and the SDK flushes
+- **THEN** one `rrweb/network@1` item is delivered for `https://api.example.com/slow-after-restart` with `responseBody` equal to `{"ok":true}`
 
 #### Scenario: Pending post-copy queue drops record-count overflow requests without blocking the app
 - **GIVEN** a multi-threaded native SDK with body capture enabled and a `maskCapturedNetworkRequest` callback blocked on a test gate

@@ -22,27 +22,35 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
   and the remote `sessionRecording.networkPayloadCapture.recordHeaders` / `recordBody` value to be
   the boolean `true`, checked at request start and re-checked before invoking
   `maskCapturedNetworkRequest` and again after it returns before queueing or emitting the record.
-  Session replay must stay continuously active from request start until emission (excluding
-  background capture pauses and automatic session rotation while replay remains enabled), discarding
-  any partial copy and dropping the entire record if an explicit stop was in effect at start or any
-  replay stop occurred at or after request start even if it restarts (matching
-  `session-replay-network-timing`, "Capture gates", for explicit `stopSessionRecording()` and
-  extending full-record drop to active-to-inactive stops), while omitting headers and bodies without
-  copying body bytes for that request if replay was inactive at start with no explicit stop in
-  effect. Wrapper SDKs (`posthog-react-native`, `posthog-flutter`) mirror `replayActive`,
-  `explicitlyStopped`, monotonic `replayActivationGeneration` (`0` before first activation,
-  incremented on each activation, never reset on stop), monotonic `stopGeneration` (`0` initially,
-  incremented on every replay stop or `stopSessionRecording()` call even before activation), and
-  native-owned remote gates pushed from native; snapshot one of three start states (`unknown`,
-  `known-inactive`, or `active`), treating `unknown`/`known-inactive` as off (and dropping
-  `known-inactive` when `explicitlyStopped` is `true`); forward the start state with both
-  generation tokens (absent/`null` when `unknown`) and the lifecycle token; and re-check
-  synchronously on native before queueing `$snapshot` (always dropping on timing/replay/session/
-  opt-out or `reset()`/`optOut()`/`close()` failure; `active` drops on generation change and
-  otherwise strips only when the payload toggle is off; `known-inactive` drops if
-  `explicitlyStopped` is `true` or `stopGeneration` changed and otherwise strips headers/bodies;
-  `unknown` drops fail-closed when `explicitlyStopped` is `true` or `stopGeneration > 0`,
-  clock-free, and otherwise strips headers/bodies). Only attached to requests the
+  Session replay must stay continuously active from request start until the record is placed in a
+  replay batch (excluding background capture pauses and automatic session rotation while replay
+  remains enabled), discarding any partial copy and dropping the entire record if an explicit stop
+  was in effect at start or any replay stop occurred at or after request start even if it restarts
+  (matching `session-replay-network-timing`, "Capture gates", for explicit `stopSessionRecording()`
+  and extending full-record drop to active-to-inactive stops whenever mobile header or body capture
+  resolved enabled at start or `maskCapturedNetworkRequest` is supplied), while omitting headers and
+  bodies without copying body bytes for that request if replay was inactive at start with no
+  explicit stop in effect. Wrapper SDKs (`posthog-react-native`, `posthog-flutter`) mirror
+  `replayActive`, `optedOut`, `explicitlyStopped`, monotonic `replayActivationGeneration` (`0`
+  before first activation, incremented on each activation, never reset on stop), monotonic
+  `stopGeneration` (`0` initially, incremented on every replay stop or `stopSessionRecording()` call
+  when not opted out even before activation), process-monotonic `lifecycleGeneration` (`0` on first
+  `setup()`, incremented on every `reset()`, `optOut()`, `optIn()`, `close()`, and subsequent
+  `setup()`, never reset), and native-owned remote gates pushed from native; transition immediately
+  into `known-inactive` on managed `stopSessionRecording()` while holding against stale pre-stop
+  pushes (reconciling any no-op/error), invalidate locally on managed `reset()`/`optOut()`/`close()`,
+  and sync before managed `startSessionRecording()` resolves; snapshot three mutually exclusive
+  start states (`unknown`, `known-inactive`, or `active`), treating `unknown`/`known-inactive` as
+  off (dropping `known-inactive` when `explicitlyStopped` is `true`, and dropping `unknown` locally
+  when `maskCapturedNetworkRequest` is supplied); forward the start state with all three generation
+  tokens (absent/`null` when `unknown`); and re-check synchronously on native before queueing
+  `$snapshot` (always dropping on timing/replay/session/opt-out or `reset()`/`optOut()`/`close()`
+  failure; `active` drops on `lifecycleGeneration`, `replayActivationGeneration`, or
+  `stopGeneration` change and otherwise strips only when the payload toggle is off;
+  `known-inactive` drops if `explicitlyStopped` is `true` or `lifecycleGeneration`/`stopGeneration`
+  changed and otherwise strips headers/bodies; `unknown` without a callback drops fail-closed when
+  `explicitlyStopped` is `true`, `stopGeneration > 0`, or `lifecycleGeneration > 0`, clock-free, and
+  otherwise strips headers/bodies). Only attached to requests the
   SDK already records under `session-replay-network-timing` (with `posthog-ios` manual async
   wrappers checking all three timing gates before capturing headers or bodies).
   `networkPayloadCapture` is project-scoped config, ignores `/flags` responses, and survives
@@ -106,11 +114,9 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
 - **New requirement: Mobile replay network records use the browser field names.** `requestHeaders`,
   `responseHeaders`, `requestBody` and `responseBody` on the `rrweb/network@1` request item, with
   lower-case header names and `, `-joined multi-value headers.
-- **Modified requirements in `session-replay-network-timing`: Network timing wire format and
-  Transfer size.** Points to `session-replay-privacy` when mobile header or body capture is enabled
-  or a network capture masking callback is set, clarifies the timing-only scenario condition, and
-  documents omitting `transferSize` when a hooked response stream is closed or cancelled before its
-  body completes.
+- **Modified requirement in `session-replay-network-timing`: Network timing wire format.** Points
+  to `session-replay-privacy` when mobile header or body capture is enabled or a network capture
+  masking callback is set, and clarifies the timing-only scenario condition.
 - **Hand edits at archive** (no requirement changes there):
   `openspec/specs/session-replay-privacy/spec.md` (Public signature block, Behavior items 9 and 10,
   Lifecycle behavior, Concurrency & ordering guarantees, and Interactions),
@@ -140,8 +146,7 @@ _None._
   items 9 and 10, Lifecycle behavior, Concurrency & ordering guarantees, and Interactions at
   archive.
 - `session-replay-network-timing`: `Network timing wire format` updated to cross-reference
-  `session-replay-privacy`, and `Transfer size` updated to omit `transferSize` on early close or
-  cancel; hand edits to Purpose and Interactions at archive.
+  `session-replay-privacy`; hand edits to Purpose and Interactions at archive.
 - `reset` and `remote-config` (hand edits at archive, no requirement changes): name project-scoped
   network payload capture alongside replay masking as preserved across `reset()`.
 

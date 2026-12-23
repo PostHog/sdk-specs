@@ -24,14 +24,25 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
   `maskCapturedNetworkRequest` and again after it returns before queueing or emitting the record.
   Session replay must stay continuously active from request start until emission (excluding
   background capture pauses and automatic session rotation while replay remains enabled), discarding
-  any partial copy and omitting headers and bodies if replay was inactive at start or stopped before
-  emission even if it restarts. Wrapper SDKs (`posthog-react-native`, `posthog-flutter`) mirror
-  replay-active state (and native-owned remote gates) pushed from native with a monotonic
-  replay-activation generation token, treat unknown as off, and re-check synchronously on native
-  before queueing `$snapshot` (dropping when timing/replay/session/opt-out fails or when
-  `reset()`, `optOut()`, or `close()` invalidated the request, even if replay is active again;
-  stripping headers or bodies when lifecycle stayed valid and only the payload toggle is off or the
-  replay-activation generation changed). Only attached to requests the
+  any partial copy and dropping the entire record if an explicit stop was in effect at start or any
+  replay stop occurred at or after request start even if it restarts (matching
+  `session-replay-network-timing`, "Capture gates", for explicit `stopSessionRecording()` and
+  extending full-record drop to active-to-inactive stops), while omitting headers and bodies without
+  copying body bytes for that request if replay was inactive at start with no explicit stop in
+  effect. Wrapper SDKs (`posthog-react-native`, `posthog-flutter`) mirror `replayActive`,
+  `explicitlyStopped`, monotonic `replayActivationGeneration` (`0` before first activation,
+  incremented on each activation, never reset on stop), monotonic `stopGeneration` (`0` initially,
+  incremented on every replay stop or `stopSessionRecording()` call even before activation), and
+  native-owned remote gates pushed from native; snapshot one of three start states (`unknown`,
+  `known-inactive`, or `active`), treating `unknown`/`known-inactive` as off (and dropping
+  `known-inactive` when `explicitlyStopped` is `true`); forward the start state with both
+  generation tokens (absent/`null` when `unknown`) and the lifecycle token; and re-check
+  synchronously on native before queueing `$snapshot` (always dropping on timing/replay/session/
+  opt-out or `reset()`/`optOut()`/`close()` failure; `active` drops on generation change and
+  otherwise strips only when the payload toggle is off; `known-inactive` drops if
+  `explicitlyStopped` is `true` or `stopGeneration` changed and otherwise strips headers/bodies;
+  `unknown` drops fail-closed when `explicitlyStopped` is `true` or `stopGeneration > 0`,
+  clock-free, and otherwise strips headers/bodies). Only attached to requests the
   SDK already records under `session-replay-network-timing` (with `posthog-ios` manual async
   wrappers checking all three timing gates before capturing headers or bodies).
   `networkPayloadCapture` is project-scoped config, ignores `/flags` responses, and survives
@@ -76,7 +87,9 @@ each mobile SDK would choose its own rules for the most sensitive data replay ca
   size-limit placeholder markers); a supplied callback replaces the scrubber. Returning null or
   throwing drops the record. Content cleaners are not reapplied after the callback, whereas runtime
   capture and lifecycle gates are checked both before invoking the callback and after it returns
-  before queueing or emitting. All rules and the callback run in the layer that captured the
+  before queueing or emitting (stripping headers or bodies if only `recordHeaders`/`recordBody`
+  turned off; dropping the record if replay stopped or stopped and restarted, timing capture turned
+  off, or `optOut()`, `reset()`, or `close()` invalidated it). All rules and the callback run in the layer that captured the
   request, off the app's HTTP request, response delivery, `read()` and `close()` paths (serial SDK
   background queue/executor on multi-threaded native SDKs, later event-loop macrotask on
   single-threaded JS/Dart runtimes, with session attribution and lifecycle snapshot captured on the

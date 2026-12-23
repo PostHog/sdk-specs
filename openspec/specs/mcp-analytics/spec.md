@@ -77,7 +77,7 @@ table is the one place defaults are stated.
 | initialize event | on | Sends `$mcp_initialize` for each legacy `initialize` (see "Optional events") |
 | tools list event | on | Sends `$mcp_tools_list` for each `tools/list` (see "Optional events") |
 | parameter capture | on | Sends `$mcp_parameters` |
-| response capture | on | Sends `$mcp_response` on `$mcp_tool_call`, including successful calls, where a wrong or empty result is the failure no error flag shows, and the content of `$mcp_input_requests` (see "Optional events") |
+| response capture | on | Sends `$mcp_response` on `$mcp_tool_call`, including successful calls, where a wrong or empty result is the failure no error flag shows, and the content of `$mcp_input_requests` (see "Optional events"). `$mcp_response_bytes` is sent either way (see "Response size") |
 | error message capture | on | Sends a failed call's text as `$mcp_error_message` and the `$exception` value (see "Failure capture") |
 | before-send hook | none | Modifies or drops each MCP event before capture |
 | event properties | none | Server callback given the request; properties for every MCP event of that request (see "Host properties") |
@@ -122,6 +122,7 @@ means set whenever the SDK can determine the value. Events: "call" is `$mcp_tool
 | `$mcp_input_aliases_used` | call | array of at most 20 sorted `"<alias>:<canonical>"` strings, each name at most 64 characters, one for each argument the agent sent only under an alias, naming the first alias present in the server's order | may |
 | `$mcp_feedback_<name>` | `$mcp_feedback` | a host-declared report argument's value: a string sanitized as free text, at most 2,048 characters; a number or boolean as is; other JSON as JSON text, sanitized as free text, within that limit; a value that does not match the declared type or enum is not sent | per field |
 | `$mcp_parameters`, `$mcp_response` | call, listings; `$mcp_parameters` also on `$mcp_input_required` and `$mcp_task_created` | JSON; string values at most 32,768 characters, keys at most 256, arrays and objects at most 100 entries, nesting at most 10 levels | per Configuration |
+| `$mcp_response_bytes` | call | JSON number, a non-negative integer: the UTF-8 bytes of the result's `content` and `structuredContent` (see "Response size") | known |
 | `$mcp_session_id` | any | equal to `$session_id` | may |
 | `$mcp_client_name`, `$mcp_client_version`, `$mcp_protocol_version`, `$mcp_server_name`, `$mcp_server_version`, `$mcp_client_user_agent`, `$mcp_vendor_client` | all | string, at most 256 characters | known |
 | `$mcp_client_capabilities` | all | JSON array of at most 32 strings, each at most 128 Unicode code points (a longer one is left out), sorted by Unicode code point; `[]` when the request declared none | when the request's `_meta` declares capabilities |
@@ -1031,8 +1032,8 @@ the request.
 This rule covers only the work done for those payloads. Work another requirement asks for is
 unchanged, such as reading the top-level argument names for `$mcp_input_keys` and
 `$mcp_input_aliases_used`, reading the injected arguments, reading an `isError` result's text for
-`$mcp_error_message` while error message capture is on ("Failure capture"), and passing the request or
-the result to a host callback.
+`$mcp_error_message` while error message capture is on ("Failure capture"), measuring the result once for
+`$mcp_response_bytes` ("Response size"), and passing the request or the result to a host callback.
 
 #### Scenario: Automatic instrumentation captures arguments in the request shape
 - **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs"
@@ -1050,6 +1051,99 @@ the result to a host callback.
 - **AND** its property "$mcp_tool_name" should be "search_docs"
 - **AND** its property "$mcp_is_error" should be the boolean false
 - **AND** no sent event should contain "flags" or "Found 3 results"
+
+### Requirement: Response size
+
+The SDK SHALL set `$mcp_response_bytes` on every `$mcp_tool_call` that ended in a result it holds: the
+number of bytes of the compact UTF-8 JSON of an object with only that result's `content` and
+`structuredContent`, each left out when absent or null. A result with the one text block
+`Found 3 results` counts `{"content":[{"type":"text","text":"Found 3 results"}]}`, 54 bytes. A tool can
+succeed on every call and still hurt the agent by returning more than its context can hold; this is the
+property that shows it.
+
+- The SDK measures the result as the tool, or the framework on its behalf, produced it: before any
+  redaction, placeholder, or limit of "Payload privacy", "Payload capture", and "Event size bounds", and
+  without what the SDK itself adds (the conversation handle and `_mcp_instructions` of "Conversation
+  anchoring").
+- Nothing else in the result counts. `isError`, `resultType`, `_meta`, and the like are not tool output,
+  and frameworks add different defaults for them, so counting them would give one tool two sizes.
+- Compact JSON has no whitespace between tokens, no escape JSON does not require (`é`, `<`, and U+2028
+  count as their UTF-8 bytes), and no key for an optional field that is not set. A null inside
+  `structuredContent` counts. Numbers count as the platform writes them, so `1.0` can differ from `1` by
+  two bytes between languages.
+- An `isError` result is measured like any other, including one the framework built from a thrown error.
+  When the SDK sees only the thrown error, there is no result to measure.
+- `image`, `audio`, and `blob` data counts at the full length of its base64, as it is sent, although
+  `$mcp_response` replaces it with a placeholder.
+- The property SHALL be absent, never 0 or an estimate, when there is no result, when the result has
+  neither `content` nor `structuredContent`, and when it cannot be serialized. A failure to measure SHALL
+  NOT change the response or drop the event.
+- The property is a number, so "Event size bounds" never shrinks or drops it.
+
+The SDK SHALL set `$mcp_response_bytes` with the response capture option off too. **This is a small
+addition to what is collected from a host that turned response capture off**: one number per call, and
+no part of the content. The size has to be taken when the call happens, because nothing can work it out
+later, and hosts with large results are the likeliest to turn capture off. A host that does not want it
+removes it in the before-send hook.
+
+Bytes are a proxy for tokens, not a count of them. The ratio depends on the model, the language, and the
+kind of content; base64 media overstates it most, because models do not read an image as text. Which of
+`content` and `structuredContent` reaches the model is the client's choice. The number compares tools and
+finds outliers. An SDK SHALL NOT add a tokenizer to refine it.
+
+Measuring SHALL cost at most one serialization of the result, and the SDK SHOULD reuse one it already
+makes of the same value.
+
+A lower-level manual method ("Manual capture") measures the response its caller passes, so the caller
+SHOULD pass the tool's own result, before the handle is added. A caller that passes no response, or one
+that is not a tool result, gets no `$mcp_response_bytes`.
+
+#### Scenario: A plain-text result is measured
+- **GIVEN** an MCP server instrumented by the SDK with a tool "search_docs" that returns the text "Found 3 results"
+- **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags"}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_response_bytes" should be the JSON number 54
+
+#### Scenario: Text is measured in bytes, not characters
+- **GIVEN** an MCP server instrumented by the SDK with a tool "greet" that returns the text "Olá 👋 世界"
+- **WHEN** an MCP client calls tool "greet"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_response_bytes" should be the JSON number 55
+
+#### Scenario: Structured content counts next to the text
+- **GIVEN** an MCP server instrumented by the SDK with a tool "count" that returns `structuredContent` `{"count":3,"note":null}` and the text block `{"count":3,"note":null}`
+- **WHEN** an MCP client calls tool "count"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_response_bytes" should be the JSON number 110
+
+#### Scenario: An isError result is measured
+- **GIVEN** an MCP server instrumented by the SDK with a tool "get_record" that returns a result with isError true and the text "record not found"
+- **WHEN** an MCP client calls tool "get_record"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_is_error" should be the boolean true
+- **AND** its property "$mcp_response_bytes" should be the JSON number 55
+
+#### Scenario: With response capture off, only the size is recorded
+- **GIVEN** an MCP server instrumented by the SDK with response capture off and a tool "search_docs" that returns the text "Found 3 results"
+- **WHEN** an MCP client calls tool "search_docs" with arguments `{"query": "flags"}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_response_bytes" should be the JSON number 54
+- **AND** the "$mcp_tool_call" event should not have property "$mcp_response"
+- **AND** no sent event should contain "Found 3 results"
+
+#### Scenario: The conversation handle is not counted
+- **GIVEN** an MCP server instrumented by the SDK with conversation anchoring enabled, on a transport that carries no session, and a tool "search_docs" that returns the text "Found 3 results"
+- **WHEN** an MCP client calls tool "search_docs" without a conversation_id argument
+- **AND** the SDK is flushed
+- **THEN** the result's last content block should be a text block of the form `{"conversation_id":"<uuidv7>"}`
+- **AND** the "$mcp_tool_call" event's property "$mcp_response_bytes" should be the JSON number 54
+
+#### Scenario: Media counts in full although its placeholder is sent
+- **GIVEN** an MCP server instrumented by the SDK with a tool "screenshot" that returns one image block with mimeType "image/png" and 20,000 characters of base64 data
+- **WHEN** an MCP client calls tool "screenshot"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_tool_call" event's property "$mcp_response_bytes" should be the JSON number 20063
+- **AND** the "$mcp_response" should not contain image data
 
 ### Requirement: Manual capture
 

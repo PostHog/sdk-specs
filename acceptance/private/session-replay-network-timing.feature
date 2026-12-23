@@ -39,7 +39,7 @@ Feature: Session Replay Network Timing
     And the recorded request item should have "timestamp" equal to 1760000000000
 
   Scenario: Request and response headers and bodies are omitted from network timing items
-    Given the SDK is initialized with token "test-token", local network timing enabled, no other network capture enabled, remote config "capturePerformance" set to true, and session recording active
+    Given the SDK is initialized with token "test-token", local network timing enabled, header and body capture disabled, remote config "capturePerformance" set to true, and session recording active
     When the app sends a "POST" request to "https://api.example.com/login" with header "Authorization" set to "Bearer secret-auth-token" and JSON body "{\"password\":\"secret-req-body\"}" through the hooked HTTP client
     And the server responds with status 200, header "X-Reply-Secret" set to "secret-res-header", and JSON body "{\"token\":\"secret-res-body\"}"
     And the SDK flushes

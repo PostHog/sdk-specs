@@ -9,7 +9,8 @@ recording.
 
 It exists because the same project setting must give the same result on each mobile platform. This spec
 defines the wire format, when a request is recorded, and what each field means. It covers timing only, not
-headers or bodies. `session-replay-privacy` owns the rules for browser URLs, headers and bodies.
+headers or bodies. `session-replay-privacy` owns the rules for browser URLs and for headers, bodies and
+network masking callbacks.
 
 ## Applicability
 
@@ -182,8 +183,8 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
   pending-data finalization, unlike `reset()`, `optOut()` and `close()` (see "Delivery and session").
 - **session-replay-ingestion-controls / session-replay-trigger-groups** — decide whether replay is
   active. They have no separate rule for network timing.
-- **session-replay-privacy** — owns the rules for browser URLs, headers and bodies. This spec owns the
-  recorded URL of a mobile network item (see "Recorded URL").
+- **session-replay-privacy** — owns the rules for browser URLs and for headers, bodies and network masking
+  callbacks. This spec owns the recorded URL of a mobile network item (see "Recorded URL").
 - **session-manager** — supplies the session id, and can change it while a request runs.
 - **opt-in** — can start replay while a request runs. A request that started while the user was opted out,
   or that was not recorded yet at `optOut()`, stays out of the recording (see "Capture gates" and "Delivery
@@ -222,9 +223,12 @@ while the request ran, an SDK that records the request in the session at complet
 that the event is not earlier than its session (see "Delivery and session"). The item's `timestamp` is
 always the request start.
 
-This capability covers timing only. It SHALL NOT add request or response headers or bodies to the item.
-Another capability can add fields to an item that this capability already records, change the item, or
-drop it.
+This capability covers timing only. By itself it SHALL NOT add request or response headers or bodies to
+the item. When mobile header or body capture is enabled, or a network capture masking callback is set,
+`session-replay-privacy` ("Mobile replay header and body capture is opt-in", "Mobile replay network
+records use the browser field names" and "Mobile replay network masking callback") can add
+`requestHeaders`, `responseHeaders`, `requestBody` and `responseBody` to an item that this capability
+records, rewrite the item, or drop it.
 
 Reference: posthog-android `origin/main` `0175fcc83`
 (`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:209-238` builds the item, the payload
@@ -274,10 +278,10 @@ not assert the event timestamp in unit tests.
 - **AND** the request item's `timestamp` is `T`
 
 #### Scenario: Headers and bodies are not recorded
-- **GIVEN** network timing capture is on and no other network capture is on
+- **GIVEN** network timing capture is on and header and body capture are off (see `session-replay-privacy`, "Mobile replay header and body capture is opt-in")
 - **WHEN** the app sends a request with an `Authorization` header and a JSON body
 - **THEN** the SDK records one item with the request's `name` and `method`
-- **AND** the item holds no request or response header and no request or response body
+- **AND** the item holds no `requestHeaders`, `responseHeaders`, `requestBody` or `responseBody`
 
 ### Requirement: Capture gates
 

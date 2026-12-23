@@ -59,7 +59,9 @@ OkHttpClient.Builder()
 ```
 
 ```ts
-// posthog-react-native: on the replay config, iOS only
+// posthog-react-native: on the replay config, Android and iOS
+// (Android requires @posthog/react-native-plugin 3.2.0+, auto-hooks NetworkingModule,
+// and exposes PosthogReactNativePlugin.networkInterceptor() for expo/fetch and custom OkHttp clients)
 sessionReplayConfig: { captureNetworkTelemetry: true }
 ```
 
@@ -425,12 +427,25 @@ while replay was explicitly stopped or ran across `stopSessionRecording()` and `
 The `URLSession` hook already conforms to the explicit-stop rule by stopping the hook and clearing
 `samplesByTask` (`PostHogSessionReplayNetworkPlugin.swift:51-61`, `URLSessionInterceptor.swift:164-168`).
 
-Known divergence, posthog-react-native at posthog-js `origin/main` `a2666eb79`: it combines its local option
-with the cached remote value once, when it sets up the native SDK, and passes the result to it as the local
-option (`packages/react-native/src/posthog-rn.ts:4777-4793`, `:4963`). When replay stops and starts again,
-it does not read the value again (`:4716-4741`). If the cached value was off at that setup, capture stays
-off until the native SDK is set up again, normally at the next app launch. This holds even when a new remote
-config turns the value on.
+Known divergence, posthog-react-native on iOS at posthog-js `origin/main` `a2666eb79`: it combines its local
+option with the cached remote value once, when it sets up the native SDK, and passes the result to it as the
+local option (`packages/react-native/src/posthog-rn.ts:4777-4793`, `:4963`). When replay stops and starts
+again, it does not read the value again (`:4716-4741`). If the cached value was off at that setup, capture
+stays off until the native SDK is set up again, normally at the next app launch. This holds even when a new
+remote config turns the value on. On Android (PostHog/posthog-js#6313, `4afbf591b`,
+`packages/react-native/src/posthog-rn.ts:4889`), posthog-react-native forwards only the local
+`captureNetworkTelemetry` option to `@posthog/react-native-plugin` (`3.2.0+`), letting `posthog-android`
+(`4.4.2+`) evaluate the live remote `capturePerformance` gate.
+
+Known divergence, posthog-react-native on Android (PostHog/posthog-js#6313, `4afbf591b`, posthog-android
+`4.4.2`): `PostHogNetworkForwardingInterceptor` selects between `PostHogOkHttpInterceptor(true)` and
+`PostHogOkHttpInterceptor(false)` when a request starts
+(`packages/react-native-plugin/android/src/main/java/com/posthogreactnativeplugin/PostHogNetworkForwardingInterceptor.kt:15-27`),
+because `PostHogOkHttpInterceptor.captureNetworkTelemetry` is fixed at construction. Remote config, active
+replay, opt-out, and lifecycle generation are still checked at completion, so only a mid-flight local flag flip
+during JS reload or project mismatch continues using the start-time delegate. The upstream `posthog-android`
+`4.4.2` explicit-stop gap (requests started while replay is stopped if replay restarts before response headers)
+also applies on React Native Android (tracked in PostHog/posthog-android#1105).
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: when a gate is closed at completion, the
 interceptor returns before it removes the stored sample (`URLSessionInterceptor.swift:78-80`). If the plugin
@@ -1442,12 +1457,14 @@ event. A request that was running at `reset()`, or that completed before it and 
 recorded in the old session when the SDK records it after replay is active again and before that read. It is
 not recorded in the new session.
 
-Known divergence, posthog-react-native on ios (posthog-js `a2666eb79`, posthog-ios `bbdafdaad`):
-`shutdown()` is the React Native name of `close()`, and it does not stop the native SDK. `_shutdown()` makes
-no native call (`packages/react-native/src/posthog-rn.ts:1149-1206`). The ios plugin forwards `reset()`
-(`packages/react-native-plugin/ios/PosthogReactNativePlugin.swift:628`) and the opt-out state (`:657`), but
-it has no close. So a request that was running at `shutdown()` is still recorded. posthog-react-native needs
-a follow-up.
+Known divergence, posthog-react-native on iOS and Android (posthog-js `a2666eb79`, PostHog/posthog-js#6313
+`4afbf591b`, posthog-ios `bbdafdaad`, posthog-android `4.4.2`): `shutdown()` is the React Native name of
+`close()`, and it does not stop the native SDK. `_shutdown()` makes no native call
+(`packages/react-native/src/posthog-rn.ts:1201-1257`). Neither the iOS plugin
+(`packages/react-native-plugin/ios/PosthogReactNativePlugin.swift`) nor the Android plugin
+(`packages/react-native-plugin/android/src/main/java/com/posthogreactnativeplugin/PosthogReactNativePluginModule.kt`)
+exposes a `close()` method, so a request running at `shutdown()` is still recorded (tracked in
+PostHog/posthog-js#6350).
 
 #### Scenario: Batched records keep their own timestamps
 - **GIVEN** an SDK that puts several replay records in one `$snapshot` event

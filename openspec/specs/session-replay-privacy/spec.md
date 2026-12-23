@@ -1445,9 +1445,9 @@ and `[SessionReplay] Body too large to record (> 1000000 bytes)` markers):
    - **Payment card:** For each match of
      `(^|[^0-9A-Za-z_])([0-9][0-9 -]*[0-9])(?=$|[^0-9A-Za-z_])` (where an inner space or hyphen may
      serve as the non-identifier boundary, matching `posthog-js` backtracking), strip spaces (` `)
-     and hyphens (`-`) from the captured run (`group 2`) and test every 13-, 14-, 15- and 16-digit
+     and hyphens (`-`) from the captured run (`group 2`) and test every 13-, 14-, 15-, 16-, and 19-digit
      contiguous substring. A substring matches when it passes the Luhn check and matches one of the
-     card-network prefix patterns: Visa `4[0-9]{12}(?:[0-9]{3})?`, Mastercard
+     card-network prefix patterns: Visa `4[0-9]{12}(?:[0-9]{3}){0,2}`, Mastercard
      `(?:5[1-5][0-9]{2}|222[1-9]|22[3-9][0-9]|2[3-6][0-9]{2}|27[01][0-9]|2720)[0-9]{12}`, Discover
      `6(?:011|5[0-9]{2})[0-9]{12}`, American Express `3[47][0-9]{13}`, Diners Club
      `3(?:0[0-5]|[68][0-9])[0-9]{11}`, or JCB `(?:2131|1800|35[0-9]{3})[0-9]{11}`.
@@ -1514,8 +1514,11 @@ Case-insensitive default scrubber, payment-card and SSN detectors
 and log-once `packages/browser-common/src/replay/network-plugin.ts:1161-1175`, tests
 `packages/browser/src/__tests__/extensions/replay/external/network-plugin.test.ts:772-868,1195-1237`.
 All `posthog-js` `origin/main` `716704661`. Including Mastercard's `2221–2720` 2-series BIN range
-(in addition to `5[1-5][0-9]{14}` in `packages/core/src/utils/sensitive-values.ts:5`, tracked for
-alignment in `@posthog/core`), skipping host-deny and size-limit placeholder markers in the scrubber
+(in addition to `5[1-5][0-9]{14}` in `packages/core/src/utils/sensitive-values.ts:5`) and 19-digit
+Visa PANs (extending `4[0-9]{12}(?:[0-9]{3})?` and `maxCCLength = 16` in
+`packages/core/src/utils/sensitive-values.ts:5,12` on `posthog-js` `origin/main` `f69c911a4`; both
+extensions are tracked for alignment in `@posthog/core`), skipping host-deny and size-limit
+placeholder markers in the scrubber
 (rather than running `scrubPayloads` over placeholder strings as in
 `packages/browser-common/src/replay/network-config.ts:369`, which would overwrite a denied subdomain
 like `auth.segment.io is in deny list` with a keyword-redacted marker), and running all cleaning and
@@ -1548,6 +1551,21 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 - **WHEN** the request is recorded into replay
 - **THEN** the recorded `requestBody` is `[SessionRecording] Request body redacted`
 - **AND** the recorded `responseBody` is `[SessionRecording] Response body redacted`
+
+#### Scenario: The default scrubber redacts 19-digit Visa numbers contiguous and grouped
+- **GIVEN** body capture is enabled with no callback
+- **AND** a request body is `{"pan":"4479667352342682672"}` and its response body is `{"pan":"4479 6673 5234 2682 672"}`
+- **AND** a second request body is `{"pan":"4479-6673-5234-2682-672"}`
+- **WHEN** both requests are recorded into replay
+- **THEN** the first recorded `requestBody` is `[SessionRecording] Request body redacted`
+- **AND** the first recorded `responseBody` is `[SessionRecording] Response body redacted`
+- **AND** the second recorded `requestBody` is `[SessionRecording] Request body redacted`
+
+#### Scenario: The default scrubber keeps a 19-digit Visa-prefixed number that fails Luhn
+- **GIVEN** body capture is enabled with no callback
+- **AND** a request body is `{"pan":"4479667352342682673"}`
+- **WHEN** the request is recorded into replay
+- **THEN** the recorded `requestBody` is `{"pan":"4479667352342682673"}`
 
 #### Scenario: The default scrubber preserves host-deny and size-limit markers
 - **GIVEN** body capture is enabled with no callback

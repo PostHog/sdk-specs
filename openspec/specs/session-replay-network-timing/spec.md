@@ -443,9 +443,19 @@ Known divergence, posthog-react-native on Android (PostHog/posthog-js#6313, `4af
 (`packages/react-native-plugin/android/src/main/java/com/posthogreactnativeplugin/PostHogNetworkForwardingInterceptor.kt:15-27`),
 because `PostHogOkHttpInterceptor.captureNetworkTelemetry` is fixed at construction. Remote config, active
 replay, opt-out, and lifecycle generation are still checked at completion, so only a mid-flight local flag flip
-during JS reload or project mismatch continues using the start-time delegate. The upstream `posthog-android`
-`4.4.2` explicit-stop gap (requests started while replay is stopped if replay restarts before response headers)
-also applies on React Native Android (tracked in PostHog/posthog-android#1105).
+continues using the start-time delegate. A JS `setup()` can flip the flag whenever PostHog is already running
+natively: after early setup from `AndroidManifest` (only once JS has opted the project in on an earlier launch,
+`PostHogEarlySetup.kt:136-142`), after setup by app code, or after a JS reload. The flag starts as `true`
+(`PostHogNetworkForwardingInterceptor.kt:19`), and applying the JS option to a running instance does not
+itself change the lifecycle generation (`PosthogReactNativePluginModule.kt:304`, `:1291-1293`). When the running instance belongs to
+another project, `setup()` can only turn the flag off (`:188-191`). So a request that started before the JS
+option turned capture off is still recorded if the other gates are open when its response headers arrive and
+when it completes.
+
+The posthog-android explicit-stop divergence above also applies to posthog-react-native on Android at
+`posthog-android` `4.4.2`, because it uses the same interceptor. All three orderings are recorded.
+PostHog/posthog-android#1105 describes only the first one: a request that starts while replay is explicitly
+stopped and whose headers arrive after replay starts again.
 
 Known divergence, posthog-ios `origin/main` `bbdafdaad`: when a gate is closed at completion, the
 interceptor returns before it removes the stored sample (`URLSessionInterceptor.swift:78-80`). If the plugin

@@ -1266,7 +1266,7 @@ A present property that is outside the accepted grammar SHALL be a definitive no
 
 For direct `semver_eq`, `semver_neq`, `semver_gt`, `semver_gte`, `semver_lt`, and `semver_lte`, the evaluator SHALL stringify each JSON operand, remove one lowercase `v` prefix only when it is the first character, then trim surrounding whitespace. It SHALL pad an omitted minor or patch component with zero and strip leading zeros from all-numeric core components before parsing. Thus `v1.02`, `v 1.02`, and ` 1.02 ` normalize to `1.2.0`, while ` v1.02 ` is invalid because prefix removal occurs before trimming. JSON numeric properties such as `1` and `1.2` are runtime-compatible and normalize to `1.0.0` and `1.2.0`.
 
-Core components SHALL be unsigned 64-bit integers. More than three core components, an empty prerelease suffix such as `1.2.3-`, and other invalid SemVer syntax SHALL be rejected. Prerelease identifiers SHALL use standard SemVer precedence. Direct equality SHALL distinguish versions whose build metadata differs. Direct ordering SHALL compare dot-separated build identifiers lexicographically, comparing numeric identifiers numerically and sorting them before nonnumeric identifiers. Range matching SHALL ignore build metadata.
+Core components SHALL be unsigned 64-bit integers written with ASCII decimal digits `0` through `9` only, as the flags service's own parser accepts. The same holds for the numeric identifiers of a prerelease or build suffix and for the numeric components of a `semver_tilde`, `semver_caret`, or `semver_wildcard` range. A component containing any other Unicode decimal digit, such as the Arabic-Indic `١٢` or the fullwidth `１２`, SHALL make that version or range invalid rather than being read as its numeric value: the evaluator SHALL NOT use a digit test or an integer conversion whose accepted alphabet is wider than ASCII. An invalid property version and an invalid condition version or range then resolve as this requirement already defines. More than three core components, an empty prerelease suffix such as `1.2.3-`, and other invalid SemVer syntax SHALL be rejected. Prerelease identifiers SHALL use standard SemVer precedence. Direct equality SHALL distinguish versions whose build metadata differs. Direct ordering SHALL compare dot-separated build identifiers lexicographically, comparing numeric identifiers numerically and sorting them before nonnumeric identifiers. Range matching SHALL ignore build metadata.
 
 For `semver_tilde` and `semver_caret`, the evaluator SHALL normalize and pad the condition to a complete version before applying the corresponding range. Consequently `~1` behaves as `~1.0.0`, and `^0` behaves as `^0.0.0`. For `semver_wildcard`, it SHALL strip leading zeros from numeric components without padding and accept `*`, `x`, or `X` as wildcard tokens. Supported spellings include `*`, `x`, `X`, `1.*`, `1.*.*`, and `1.2.*`; an interior wildcard such as `1.*.3` is invalid. A condition without a wildcard token, such as `1.2`, uses caret semantics.
 
@@ -1292,6 +1292,9 @@ A prerelease property SHALL satisfy a range only when the range contains a prere
   | `semver_neq` | `"1.2.3"` | `"not-a-version"` | false |
   | `semver_eq` | `"1.2.3"` | `"1.2.3.4"` | false |
   | `semver_eq` | `"1.2.3-"` | `"1.2.3"` | inconclusive |
+  | `semver_gt` | `"1.0.0"` | `"١٢.0.0"` | false |
+  | `semver_gt` | `"1.0.0"` | `"１２.0.0"` | false |
+  | `semver_gt` | `"１.0.0"` | `"12.0.0"` | inconclusive |
 
 #### Scenario Outline: Semantic-version ranges use consistent boundaries (@server)
 - **GIVEN** a local property condition with operator <operator> and condition value <condition>

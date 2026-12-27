@@ -247,6 +247,13 @@ Feature: Session Replay Privacy
     When the test gate is released and the SDK flushes
     Then at most 32 requests (request 1 plus up to 31 waiting) should be delivered, and the overflow request(s) past the 32-record cap should be dropped
 
+  Scenario: Pending post-copy queue keeps a timing-only burst past the payload record cap on a multi-threaded native SDK
+    Given a multi-threaded native SDK initialized with token "test-token", local network timing enabled, "captureNetworkHeaders" set to false, "captureNetworkBodies" set to false, no "maskCapturedNetworkRequest" callback, remote config "capturePerformance" set to true, and session recording active
+    When the app completes 33 "GET" requests with small JSON responses while the post-copy queue is blocked on a test gate
+    Then all 33 app requests should complete without waiting for the post-copy queue
+    When the test gate is released and the SDK flushes
+    Then 33 "rrweb/network@1" items should be delivered, because timing-only records are bounded by the 1024-record ceiling rather than the 32-record payload cap
+
   Scenario: Pending post-copy queue drops byte-cap overflow requests without blocking a multi-threaded native SDK
     Given a multi-threaded native SDK initialized with token "test-token", local network timing enabled, "captureNetworkBodies" set to true, a "maskCapturedNetworkRequest" callback blocked on a test gate, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordBody true, and session recording active
     When the app completes 17 eligible "GET" requests each with a 1000000-byte UTF-8 JSON response while request 1 is blocked inside "maskCapturedNetworkRequest"

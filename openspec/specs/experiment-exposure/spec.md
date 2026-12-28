@@ -48,7 +48,7 @@ A typed read that returned the caller default because the value has another type
 - **THEN** one `$experiment_exposure` event is enqueued with `$feature_flag_variant_key` "control" and `$feature_flag_response` false
 
 #### Scenario: A holdout emits no exposure
-- **GIVEN** the record for "checkout-flow" has value false, reason code `holdout`, config version 2, rule type `experiment` and rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13", and no variant key
+- **GIVEN** the record for "checkout-flow" has value false, reason code `holdout` and config version 2, and no rule or variant key
 - **WHEN** a read of "checkout-flow" emits `$feature_flag_called`
 - **THEN** no `$experiment_exposure` event is enqueued
 

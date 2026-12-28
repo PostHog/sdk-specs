@@ -63,7 +63,7 @@ Feature: Experiment Exposure
 
     Examples:
       | outcome           | flag          | value | failed | reason_code         | config_version | rule_type            | rule_id                                | variant_key |
-      | holdout           | checkout-flow | false | absent | "holdout"           | 2              | "experiment"         | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | absent      |
+      | holdout           | checkout-flow | false | absent | "holdout"           | 2              | absent               | absent                                 | absent      |
       | rollout exclusion | checkout-flow | false | absent | "rollout_miss"      | 2              | "experiment"         | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | absent      |
       | paused experiment | checkout-flow | false | absent | "experiment_paused" | 2              | "experiment"         | "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" | absent      |
       | targeted match    | beta-ui       | true  | absent | "targeting_match"   | 2              | "targeted_release"   | "c41f9e07-2d6b-4a83-b5e1-7f0a3c8d2e96" | absent      |

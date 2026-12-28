@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `ff1106f` (the rows the 2026-12-21 scope names); `54f4457` for the rows the 2026-11-23 scope names; `be25182` for the rest
 **Summary:** 10 ✅ · 18 🟡 · 9 ❌ · 38 ➖ · 0 ❓ (75 rows; 2026-11-23 at `9441af0b` scored 12/15/9/34/0 on 70 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`posthog-server/src/main/java/com/posthog/server/PostHog.kt:665` at posthog-android `f7c80566f`).
+
 **Previous audit:** 2026-08-10 at `8659a7b4` (59 rows, 12 ✅ · 13 🟡 · 6 ❌ · 28 ➖ · 0 ❓). That pointer
 was 12 weeks old and the last one in the matrix still short of the full contract list — posthog-java
 led the queue on every priority rule at once.

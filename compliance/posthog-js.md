@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `14daf5c` (2026-12-07 rows); `6968122` (carried-forward rows)
 **Summary:** 27 ✅ · 21 🟡 · 12 ❌ · 12 ➖ · 0 ❓ (72 rows; 2026-11-16 at `6b5843e0` scored 26/21/12/10/0 on 69 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` and `$feature_flag_payloads` on every event (`_rebuildEventProperties`, `packages/browser-common/src/feature-flags.ts:769-796` at `4d7ccd3be`); `$feature_flag_payload`, `$feature_flag_bootstrapped_payload` and `$feature_flag_original_payload` on `$feature_flag_called` (`feature-flags.ts:1716`, `:1720`, `:1752`); and `$surveys_activated`, which the persistence policy exposes on events (`packages/browser/src/persistence-key-policy.ts:163`). The product tour keys, `$active_feature_flags` and `$feature_flag_payloads` are already `hidden` by name (`persistence-key-policy.ts:133`, `:149`, `:152`, `:166-167`), which also drops a value the caller registers under that name, so the next audit checks that posthog-js keeps its own state under keys a caller does not register. The empty-variant requirement for `$active_feature_flags` is removed.
+
 ## 2026-12-07 re-audit
 
 **Why this SDK:** rotation priority 3 and the previous run's queued #3. It is the right SDK to
@@ -31,8 +33,6 @@ MCP Analytics, Tracing Headers) plus the five rows that take the matrix from 64 
 carry forward from 2026-10-05 and, where that audit itself carried them, from 2026-08-10; their
 notes say so. Two rows moved within their status and one note was largely rewritten — see [n2] and
 [n37] — but no row changed status this run.
-
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` and `$feature_flag_payloads` on every event (`_rebuildEventProperties`, `packages/browser-common/src/feature-flags.ts:769-796` at `4d7ccd3be`); `$feature_flag_payload`, `$feature_flag_bootstrapped_payload` and `$feature_flag_original_payload` on `$feature_flag_called` (`feature-flags.ts:1716`, `:1720`, `:1752`); and `$surveys_activated`, which the persistence policy exposes on events (`packages/browser/src/persistence-key-policy.ts:163`). The product tour keys, `$active_feature_flags` and `$feature_flag_payloads` are already `hidden` by name (`persistence-key-policy.ts:133`, `:149`, `:152`, `:166-167`), which also drops a value the caller registers under that name, so the next audit checks that posthog-js keeps its own state under keys a caller does not register. The empty-variant requirement for `$active_feature_flags` is removed.
 
 **2026-09-28 contract correction (retained):** The n31 body-scrubbing finding was withdrawn against the clarified replay privacy contract. This run re-verified that row directly against the new `Browser replay network body scrubber replacement` requirement (sdk-specs PR [#79](https://github.com/PostHog/sdk-specs/pull/79)) and the ✅ stands on fresh evidence — see [n31].
 

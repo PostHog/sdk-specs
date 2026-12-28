@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `14daf5c` (2026-12-07 rows); `6968122` (carried-forward rows)
 **Summary:** 8 ✅ · 20 🟡 · 9 ❌ · 35 ➖ · 0 ❓ (72 rows; 2026-11-16 at `362f459d` scored 6/19/10/34/0 on 69 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`src/PostHog/PostHogClient.cs:837` at `f69acdb32`).
+
 ## 2026-12-07 re-audit
 
 **Why this SDK:** rotation priority 1. It was the previous run's queued #1 (displaced from
@@ -50,8 +52,6 @@ idempotency split and the `429` quota split (`EmailException.cs:121-143`), and t
 one idempotency key across retries with a 30 s cap and a 15 s default request timeout (`:24-27`).
 .NET joins posthog-php, posthog-ruby and posthog-go, making four server SDKs shipping this capability
 in two cycles.
-
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`src/PostHog/PostHogClient.cs:837` at `f69acdb32`).
 
 Note on repo layout: `posthog-dotnet` is a multi-package repo with three shipped NuGet packages —
 `PostHog` (core, `src/PostHog/`), `PostHog.AspNetCore` (`src/PostHog.AspNetCore/`), and `PostHog.AI`

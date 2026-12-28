@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `14daf5c` (2026-12-07 rows); `5160f2f0` (carried-forward rows)
 **Summary:** 9 ✅ · 16 🟡 · 9 ❌ · 38 ➖ · 0 ❓ (72 rows; 2026-11-09 at `2f949f18` scored 9/14/9/37/0 on 69 rows; 2026-10-05 at `08549f42` scored 8/14/9/33/0 on 64 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`posthog.go:878`, `feature_flag_evaluations.go:275` at `5d1bb0752`) and `$feature_flag_payload` on `$feature_flag_called` (`feature_flag_evaluations.go:343`).
+
 ## 2026-12-07 re-audit
 
 **Why this SDK:** rotation priority 2 and the stalest pointer in the matrix at four weeks. It was
@@ -27,8 +29,6 @@ stays 🟡 on a single rule five days old** ([#285](https://github.com/PostHog/s
 which posthog-dotnet also misses. It is also the **first SDK in the matrix to implement
 [#281](https://github.com/PostHog/sdk-specs/pull/281)'s ingestion inputs** on the minimal
 flag-called allowlist — ahead of posthog-python's reference list.
-
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`posthog.go:878`, `feature_flag_evaluations.go:275` at `5d1bb0752`) and `$feature_flag_payload` on `$feature_flag_called` (`feature_flag_evaluations.go:343`).
 
 Note on repo layout: `posthog-go` is a single-package, server-only SDK (module
 `github.com/posthog/posthog-go`, package `posthog` at the repo root). Key files: `posthog.go`

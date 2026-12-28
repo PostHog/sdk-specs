@@ -1,13 +1,37 @@
 # posthog-kmp — SDK Compliance
 
 **Repo:** [PostHog/posthog-kmp](https://github.com/PostHog/posthog-kmp)
-**Audited commit:** `0a88aa7490c4bc51fb263c7f3619d62d838658a4` ([commit](https://github.com/PostHog/posthog-kmp/commit/0a88aa7490c4bc51fb263c7f3619d62d838658a4)), tag `1.0.0` — first audit, 2026-11-23
-**Audited against sdk-specs commit:** `795b69f`; re-checked at `44fe27a`, whose one later spec change (#233, local flag evaluation) is server-only and moves no row
-**Summary:** 15 ✅ · 36 🟡 · 8 ❌ · 11 ➖ · 0 ❓ (70 rows; first audit). On the shared 69-row basis (without Get Remote Config Payload, ➖): 15 ✅ · 36 🟡 · 8 ❌ · 10 ➖.
+**Audited commit:** `1663e03` ([commit](https://github.com/PostHog/posthog-kmp/commit/1663e03)), posthog-kmp 1.5.0 — **re-audited on 2026-12-28**, targeted scope, see [2026-12-28 re-audit](#2026-12-28-re-audit). Earlier pointer: `0a88aa74` (tag `1.0.0`, first audit, 2026-11-23)
+**Audited against sdk-specs commit:** `13a2afb` (the rows the 2026-12-28 scope names); `795b69f` for the rest
+**Summary:** 15 ✅ · 38 🟡 · 8 ❌ · 15 ➖ · 0 ❓ (76 rows; 2026-11-23 at `0a88aa74` scored 15/36/8/11/0 on 70 rows)
 
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`). posthog-kmp's events come from posthog-android, posthog-ios and posthog-js, so it conforms once they stop adding `$active_feature_flags` and the payload properties. Its `MIGRATION.md` describes `$active_feature_flags` on captured events, which a docs update should drop.
+**2026-12-01 spec change, re-checked 2026-12-28:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`). posthog-kmp's events come from posthog-android, posthog-ios and posthog-js, so it conforms once they stop adding `$active_feature_flags` and the payload properties. Its `MIGRATION.md` describes `$active_feature_flags` on captured events, which a docs update should drop.
 
-**Why this run:** posthog-kmp has no compliance file yet. 1.0.0 is its first stable release.
+<a id="2026-12-28-re-audit"></a>
+**Scope of the 2026-12-28 run — a targeted re-audit.** posthog-kmp was the stalest file in the
+matrix at five weeks (rule 4), the lowest-scoring one, and the only file never re-read since its
+first audit; the package also moved 1.0.0 → **1.5.0** in that time, raising every pin
+(posthog-android 4.0.2 → **4.7.0**, posthog-ios 4.0.3 → **4.8.0**, posthog-js → **1.458.4**,
+JVM core → **7.7.0**; `gradle/libs.versions.toml`). This run scored the **six rows new to the
+matrix** — App Actions, Identity Resolution, Flag Rules V2 Local Evaluation, Session Replay Network
+Timing, Session Replay Trigger Groups and Workload Identity — and re-scored Setup
+([#245](https://github.com/PostHog/sdk-specs/pull/245), plus a code change that half-closed its
+existing gap) and Session Replay Privacy ([#338](https://github.com/PostHog/sdk-specs/pull/338)).
+**The other 68 rows carry forward from 1.0.0 and are now the least trustworthy in this file**: five
+releases of raised pins have moved rows this run did not re-read, so posthog-kmp should take a full
+slot rather than a targeted one next time its turn comes.
+
+**A spec text that is stale against this SDK, and a human should fix it.**
+`openspec/specs/session-replay-network-timing/spec.md:22-29` states that posthog-kmp's
+`captureNetworkTelemetry` "applies on iOS only", that it is "pinned to `posthog-ios` `4.2.0` in
+`gradle/libs.versions.toml:14`", and that on Android posthog-kmp "ignores the option and does not
+capture network timing" because it "exposes no accessor or interceptor factory". **All three
+statements are out of date at 1.5.0**, which ships
+`posthog-kmp/src/androidMain/kotlin/com/posthog/kmp/PostHogOkHttpInterceptor.android.kt` bound to the
+internal instance through `PostHogNetworkBinding`, and pins posthog-ios 4.8.0. See
+[n39](#n39) and the raised item in `compliance/README.md`.
+
+**Why the 2026-11-23 run:** posthog-kmp has no compliance file yet. 1.0.0 is its first stable release.
 
 **Row count.** The root `README.md` table at `795b69f` lists **70** capabilities: Get Remote Config Payload
 (sdk-specs #220) joined after the 69-row files were written. It is "Server SDKs only" and is ➖ here.
@@ -118,6 +142,12 @@ and JVM (`androidMain/.../PostHog.android.kt:30-31`, `jvmMain/.../PostHog.jvm.kt
 | 68 | Session Replay Ingestion Controls | 🟡 | [n36] KMP-owned (web) + inherited |
 | 69 | Session Replay Privacy | 🟡 | [n37] |
 | 70 | Surveys | 🟡 | [n38] |
+| 71 | App Actions | ➖ | `client` applicability on iOS (App Intents) and Android (App Functions). The spec's wrapper carve-out — "Flutter and React Native add no wrapper of their own: their apps call the native SDK's wrapper, which needs the native SDK set up before the system runs an action" (`openspec/specs/app-actions/spec.md:19-22`) — does not name posthog-kmp, but posthog-kmp sits in the same position: `grep -rn 'appIntent\|AppFunction\|captureAppIntent' posthog-kmp/src/` returns zero matches, and an app reaches the capability through `posthog-ios` 4.8.0 / `posthog-android` 4.7.0 directly. Scored ➖ on that structural reading; **a human should confirm it**, because unlike Flutter and React Native this SDK is not named in the carve-out, and unlike them it has no early-setup path of its own (compare `@posthog/react-native-plugin` 3.1.0, recorded on [posthog-react-native.md](posthog-react-native.md) row 72) to guarantee the native SDK is set up before the system runs an action |
+| 72 | Identity Resolution | ➖ | `backend` applicability: the spec states that "every SDK relies on this contract, and no SDK implements it", and that its scenarios are checked against ingestion rather than through the SDK harness |
+| 73 | Flag Rules V2 Local Evaluation | ➖ | `internal behavior (server)` scope — "server SDKs that poll flag definitions and evaluate locally". posthog-kmp has no local evaluator on any target; `grep -rniE 'flags_v2|config_version' posthog-kmp/src/` returns zero matches |
+| 74 | Session Replay Network Timing | 🟡 | [n39] |
+| 75 | Session Replay Trigger Groups | 🟡 | [n40] |
+| 76 | Workload Identity | ➖ | `server` applicability, and conditional even there: a server SDK that loads local-evaluation flag definitions **MAY** offer workload identity (`openspec/specs/workload-identity/spec.md:26`). posthog-kmp has no local evaluator and no personal API key or project secret key surface; `grep -rni 'workload' posthog-kmp/src/` returns zero matches |
 
 ## Notes
 
@@ -303,6 +333,38 @@ and JVM (`androidMain/.../PostHog.android.kt:30-31`, `jvmMain/.../PostHog.jvm.kt
 
 <a id="n25"></a>
 
+
+**Re-scored 2026-12-28 at `1663e03` (1.5.0). Still 🟡: the recorded gap is half-closed, and a new
+requirement opened another.**
+- **The Android half of the repeated-setup leak is fixed.** `platformSetup`
+  (`posthog-kmp/src/androidMain/kotlin/com/posthog/kmp/PostHog.android.kt:27-36`) now takes the
+  previous instance, clears `postHogInstance` and `postHogNetworkBinding`, and calls
+  `previous?.close()` **before** `PostHogAndroid.with(...)` creates the replacement — exactly the
+  remediation this note asked for. The orphaned-client problem (a second flush timer, a second
+  queue, lifecycle integrations pinned to a client KMP no longer controls) is gone on Android.
+- **The JVM half is not.** `posthog-kmp/src/jvmMain/kotlin/com/posthog/kmp/PostHog.jvm.kt` still ends
+  in a bare `postHogInstance = com.posthog.PostHog.with(coreConfig)` with no `close()` of the
+  previous instance anywhere in the file (`grep -n 'previous\|close()'` returns nothing), and the
+  `postHogInstance` setter in `jvmCommonMain/.../PostHog.jvmCommon.kt:8-14` still only re-attaches
+  listeners. A JVM app that calls `setup()` twice still leaves the first client running.
+- **New gap: setup-time super properties ([#245](https://github.com/PostHog/sdk-specs/pull/245)).**
+  The requirement names this SDK twice: `superProperties` is the canonical option name "in iOS,
+  Android, Flutter, **KMP**, React Native …" (`openspec/specs/setup/spec.md:250`), and the wrapper
+  clause names KMP explicitly — "Wrapper SDKs (such as Flutter and KMP) SHALL forward
+  `config.superProperties` to the underlying native SDK's setup configuration **before** native
+  setup runs, rather than registering after setup returns or layering a `beforeSend` workaround"
+  (`:260`). `grep -rn 'superProperties' posthog-kmp/src/commonMain/` returns zero matches:
+  `PostHogConfig` has no such option, so there is nothing to forward.
+- **Backwards compatibility (both open items):** Backward-compatible. Closing the previous JVM
+  instance matches what Android and Apple already do. A new optional `superProperties` on
+  `PostHogConfig.Builder`, forwarded inside each `toNativeConfig()` mapping, changes nothing for a
+  caller that does not set it — and the wrapper clause is satisfied for free, because every bridge
+  already builds the native config before calling native setup.
+- **Remediation (updated):** Apply the Android fix to `PostHog.jvm.kt`. Add
+  `superProperties: Map<String, Any>` to `PostHogConfig` and map it in `toAndroidConfig()`,
+  `configurePlatformCapture` (iOS) and the JS/Wasm options object, in each case before the native
+  setup call.
+
 ### n25 — Shutdown (🟡 Partial)
 - **Spec requires:** shutdown flushes and stops accepting new work (posthog-js n16).
 - **SDK currently:** `close()` forwards and drops the reference (`jvmCommonMain/.../PostHog.jvmCommon.kt:302-306`, `appleMain/.../PostHog.apple.kt:374-377` also uninstalls the Kotlin crash hook). Native ✅; web inherits posthog-js n16 (captures after `shutdown()` still enqueue).
@@ -384,6 +446,31 @@ and JVM (`androidMain/.../PostHog.android.kt:30-31`, `jvmMain/.../PostHog.jvm.kt
 
 <a id="n38"></a>
 
+
+**Re-scored 2026-12-28 at `1663e03` (1.5.0). Still 🟡, with one recorded risk now moot, a large new
+surface shipped, and the new mobile-privacy requirement met.**
+- **The 1.0.0 pin risk is moot.** posthog-ios is now 4.8.0 and posthog-android 4.7.0
+  (`gradle/libs.versions.toml`), far past the 4.0.4 GPU-capture fix this note was written about.
+  **The structural concern stands:** `posthog-kmp/build.gradle.kts:80` still uses
+  `version = exact(libs.versions.posthog.ios.get())`, so a privacy patch in posthog-ios still needs
+  a posthog-kmp release to reach apps. That remains the remediation.
+- **New in 1.5.0, and it puts posthog-kmp ahead of posthog-react-native on this contract:** the
+  mobile header and body capture surface that
+  [#338](https://github.com/PostHog/sdk-specs/pull/338) specifies now exists — `captureNetworkHeaders`,
+  `captureNetworkBodies` and `maskCapturedNetworkRequest` (with a `CapturedNetworkRequest` carrying
+  `timestamp`, `duration` and `transferSize`) on `SessionReplayConfig` across Android, iOS, JS and
+  Wasm. Both mobile bridges forward all three to the native config before native setup:
+  `PostHog.android.kt:77-79` maps them onto `PostHogSessionReplayConfig`, including a converted mask
+  callback, and `PlatformCapture.ios.kt:25-40` sets them on `sessionReplayConfig` and wraps the
+  Kotlin callback so a throwing app callback is logged once rather than crashing the capture path.
+  The wrapper-layer requirement for masking callbacks — "they MUST run in the managed layer that
+  captured the request" (`openspec/specs/session-replay-privacy/spec.md:1476`) — is not what KMP
+  does here, because capture stays native and the callback crosses back; that is the delegating
+  shape the spec allows for an SDK whose native layer owns capture, and it is the opposite of the
+  React Native case. **This is the row's main open question and a human should confirm it.**
+- **Unchanged:** Apple still inherits posthog-ios n24 (over-masking), which is why the row is not ✅,
+  and the Android secure-window requirement still conforms through the pinned posthog-android.
+
 ### n38 — Surveys (🟡 Partial)
 - **Spec requires:** wait-period and undisplayable-question rules (posthog-android n22); opt-out prevents fetch/display, reset clears state (posthog-js n32).
 - **SDK currently:** `surveys` forwarded on Android/iOS/web (`androidMain/.../PostHog.android.kt:39`, `iosMain/.../PlatformCapture.ios.kt:11`, `jsMain/.../PostHog.js.kt:72`); ignored on macOS/JVM. iOS ✅; Android inherits n22 (and displays only with `posthog-android-surveys-compose` on the classpath); web inherits posthog-js n32.
@@ -411,3 +498,26 @@ and JVM (`androidMain/.../PostHog.android.kt:30-31`, `jvmMain/.../PostHog.jvm.kt
 - **SDK currently:** `onFeatureFlags()` returns a subscription on every target, and JS/Wasm queue listeners added before `init`. Android, JVM, iOS and macOS keep a registration across `close`/`setup` ✅. **JS/Wasm fail:** `close()` calls `PostHogJs.shutdown()` (`jsMain/.../PostHog.js.kt:439-445`, `wasmJsMain/.../PostHog.wasmJs.kt:401-403`); posthog-js 1.435.8's `shutdown()` destroys feature flags but leaves `__loaded` set (`packages/browser/src/posthog-core.ts:3958-3983`), so the next `init()` returns early (`:849-864`) and active listeners are never re-attached (`jsMain/.../PostHog.js.kt:86-90`). The KDoc says so (`commonMain/.../PostHog.kt:387-389`). `compliance/posthog-js.md` still shows ✅ only because it predates #161.
 - **Backwards compatibility:** Backward-compatible.
 - **Remediation:** Fix teardown/re-init in posthog-js, then re-attach active listeners on a later `setup()` in both web bridges.
+
+<a id="n39"></a>
+
+### n39 — Session Replay Network Timing (🟡 Partial, new row)
+- **Spec requires:** `openspec/specs/session-replay-network-timing/spec.md`, `client` applicability. Hybrid SDKs (`posthog-react-native`, `posthog-flutter`, `posthog-kmp`) are in scope "where they record requests, through the embedded native SDK or through a hook in their managed layer", and an SDK with both records each request once. One local option `captureNetworkTelemetry`, on by default; the remote value is `capturePerformance`, read strictly. The gates (local option, remote value, active replay) are checked at least at completion; a request that started while opted out or while replay was explicitly stopped is skipped; a request that started before `reset()`, `optOut()` or `close()` and is not recorded yet is dropped. Browser targets are out of scope.
+- **The spec's own applicability text is stale against this SDK.** It records posthog-kmp as iOS-only, pinned to posthog-ios 4.2.0, with Android ignoring the option because posthog-kmp "exposes no accessor or interceptor factory, so an app-installed `PostHogOkHttpInterceptor()` targets the uninitialized global `PostHog` singleton" (`:22-29`). At 1.5.0 none of that holds, and the fix is exactly the one the spec's reasoning implies.
+- **SDK currently:** implemented on both mobile targets.
+  - **iOS** — `PlatformCapture.ios.kt:26` forwards `sessionReplayConfig.captureNetworkTelemetry` from the common config to posthog-ios 4.8.0, which owns the `URLSession` hook and the gates.
+  - **Android (new in 1.5.0)** — `posthog-kmp/src/androidMain/kotlin/com/posthog/kmp/PostHogOkHttpInterceptor.android.kt` is a KMP-owned interceptor that resolves the capture decision from both the per-interceptor `captureNetworkTelemetry` argument and `SessionReplayConfig.captureNetworkTelemetry` (`:50`, `:56-58`), and binds to the SDK instance KMP created through `PostHogNetworkBinding`, which `platformSetup` populates alongside `postHogInstance` (`PostHog.android.kt:31-35`). The uninitialized-global-singleton problem the spec describes is what this binding exists to solve.
+  - **Browser targets** — `PostHog.js.kt:454-463` forwards the option as `capture_performance.network_timing`, and only when the app set it explicitly so project settings stay in control; this is out of scope for this contract and is noted only to show the option is not silently dropped anywhere.
+- **Why 🟡 rather than ✅:** per this file's standing convention, a row scored through a delegate inherits the delegate's status, and both delegates carry divergences this spec records by name. On iOS: "when a gate is closed at completion, the interceptor returns before it removes the stored sample … After the gates open again, the next request that starts or completes makes the SDK record the old one, without `duration`" (`spec.md:1455-1459`). On Android, the explicit-stop divergence tracked as [PostHog/posthog-android#1105](https://github.com/PostHog/posthog-android/issues/1105) — a request that starts while replay is explicitly stopped and whose headers arrive after replay starts again is still recorded. Both reach a posthog-kmp app unchanged, because posthog-kmp adds no gate of its own at completion. Neither [posthog-ios.md](posthog-ios.md) nor [posthog-android.md](posthog-android.md) carries this row yet, so there is no scored delegate status to point at; this row should be re-derived once they are audited for it.
+- **Backwards compatibility:** Backward-compatible. The remaining work is in the delegates and is a narrowing of what is recorded to what the gates already say should be recorded; no posthog-kmp signature changes, and the interceptor and config surface that needed adding are already shipped.
+- **Remediation:** Nothing is owed by posthog-kmp itself beyond keeping the pins current. The two divergences are fixed in posthog-ios and posthog-android; see those files once their Session Replay Network Timing rows are scored. Separately, and not a defect of this SDK: **the spec's applicability paragraph should be corrected** to describe posthog-kmp 1.5.0.
+
+<a id="n40"></a>
+
+### n40 — Session Replay Trigger Groups (🟡 Partial, new row)
+- **Spec requires:** `openspec/specs/session-replay-trigger-groups/spec.md`, `client` applicability. The capability's **Hybrid SDKs** requirement names `posthog-react-native` and `posthog-flutter` and not posthog-kmp, and it has a carve-out that decides this row: "Where the managed layer already routes capture through the native SDK's own pipeline … the native SDK owns the capture pipeline and evaluates the groups itself, and no hand-off is needed" (`:1694-1696`). posthog-kmp is that shape on every target — each bridge forwards the call into the delegate's own pipeline. Separately, [#312](https://github.com/PostHog/sdk-specs/pull/312) requires that a flag read done to decide a group's flag leg SHALL NOT send `$feature_flag_called`.
+- **SDK currently:** posthog-kmp owns no trigger-group code — `grep -rni 'triggerGroup' posthog-kmp/src/` returns zero matches — so the row is entirely inherited, which is the right shape under the carve-out above. The delegates do implement it: posthog-kmp 1.1.0 raised the Android and iOS pins to 4.1.0 specifically because "these versions add session replay v2 trigger groups" (`CHANGELOG.md`), and the current pins are posthog-android 4.7.0, posthog-ios 4.8.0 and posthog-js 1.458.4.
+- **Why 🟡:** both mobile delegates are 🟡 on this row for one reason — their flag leg reports `$feature_flag_called`, which [#312](https://github.com/PostHog/sdk-specs/pull/312) forbids ([posthog-ios.md#n31](posthog-ios.md), [posthog-android.md#n41](posthog-android.md)) — and posthog-kmp inherits that defect unchanged on Android, iOS and macOS. The browser targets inherit posthog-js, which is ✅ on this row ([posthog-js.md](posthog-js.md)), so the row is mixed and takes the worse status, as every other inherited row in this file does.
+- **KMP-owned caveat, not scored against the row:** both mobile delegate statuses were scored on 2026-12-14 at posthog-android `c76d7c52` / posthog-ios `0636edc3`, while posthog-kmp pins 4.7.0 and 4.8.0. If the `$feature_flag_called` defect is fixed in a release between those points, this row moves without any posthog-kmp change.
+- **Backwards compatibility:** Backward-compatible — not reporting an exposure for an internal replay-gating flag read is a removal of an event, additive to no public API, and it is the delegates' change to make.
+- **Remediation:** Nothing is owed by posthog-kmp. Track the fix on [posthog-ios.md#n31](posthog-ios.md) and [posthog-android.md#n41](posthog-android.md), then re-derive this row.

@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `6c979c7`
 **Summary:** 12 ✅ · 13 🟡 · 7 ❌ · 39 ➖ · 0 ❓ (71 rows; previous audit 2026-11-09 at `9c059270` scored 11/12/8/38/0 on 69 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`lib/Client.php:631`, `lib/FeatureFlagEvaluations.php:183` at `38e37fa0f`).
+
 **Scope of the 2026-11-30 run — a targeted re-audit.** The repo advanced from `9c059270` to `0cb46803`
 (4.25.1 → 4.27.2) and sdk-specs advanced to `6c979c7`. This run derived the **two rows new to the
 matrix** (Get Remote Config Payload, Session Replay Trigger Groups) and re-scored every row this
@@ -12,8 +14,6 @@ cycle's spec delta lands on: Is Feature Enabled
 ([#258](https://github.com/PostHog/sdk-specs/pull/258), which names PHP's surface), Local Feature Flag
 Evaluator (four `local-feature-flag-evaluator` changes), and Evaluate Flags. Rows outside that set
 carry forward from 2026-11-09 and say so.
-
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`lib/Client.php:631`, `lib/FeatureFlagEvaluations.php:183` at `38e37fa0f`).
 
 Note on repo layout: posthog-php is a single-package, server-only SDK (`composer.json` name
 `posthog/posthog-php`, PSR-4 root `lib/` → namespace `PostHog\`). Key files: `lib/Client.php`

@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `4ea3d51`; previously `6c979c7`
 **Summary:** 18 ✅ · 18 🟡 · 5 ❌ · 31 ➖ · 0 ❓ (72 rows; 17/18/5/31/0 on 71 rows at `52d3076e`)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`posthog/client.py:2637`, `posthog/feature_flag_evaluations.py:330` at `3609ae363`) and `$feature_flag_payload` on `$feature_flag_called` (`posthog/client.py:5530`, `posthog/feature_flag_evaluations.py:448`).
+
 ## 8.17.0 re-audit (2026-12-14)
 
 **Why this run:** rotation priority 1. Two spec changes merged since the previous weekly run bind a

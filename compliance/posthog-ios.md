@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `4ea3d51`; previously `44fe27a`, `752f899` plus #146 at `d387ab79`, first audited against `dd11a6b`
 **Summary:** 43 ✅ · 16 🟡 · 1 ❌ · 12 ➖ · 0 ❓ (72 rows, counted from the matrix table below; 43/15/1/11 on 70 rows at `4.0.5` — see the roll-up correction note in [README.md](README.md); previous audit at `e27cbe4cb` scored 44/14/1/10 on 69 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`PostHog/PostHogSDK.swift:656` at `b31b041e2`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`PostHogSDK.swift:3710`). The empty-variant requirement for `$active_feature_flags` is removed.
+
 ## 4.5.5 re-audit (2026-12-14)
 
 **Why this run:** rotation priority 1, alongside posthog-android. The same four spec changes bind
@@ -54,8 +56,6 @@ flag read SHALL now send no `$feature_flag_called`. 4.5.5 shipped the opposite �
 spec asked for when they were written.
 [PostHog/posthog-ios#1203](https://github.com/PostHog/posthog-ios/pull/1203) is open and removes
 every report, including the survey one.
-
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`PostHog/PostHogSDK.swift:656` at `b31b041e2`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`PostHogSDK.swift:3710`). The empty-variant requirement for `$active_feature_flags` is removed.
 
 Note on repo layout: `posthog-ios` is a single-package repo, distributed through Swift Package Manager
 only from 4.0. Core SDK logic lives at `PostHog/` (flat files: `PostHogSDK.swift` — the main public

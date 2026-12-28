@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `4ea3d51`
 **Summary:** 43 ✅ · 16 🟡 · 1 ❌ · 12 ➖ · 0 ❓ (72 rows, counted from the matrix table below; 42/16/1/11/0 on 70 rows at `1577cfa5` — see the roll-up correction note in [README.md](README.md); 42/16/1/10/0 on 69 rows at `c5e788bd` + `aaa23d39`; 2026-10-19 at `c5e788bd` scored 37/16/5/6/0; previous full audit 2026-08-10 at `8659a7b4` scored 31/16/9/3/0 on 59 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`posthog/src/main/java/com/posthog/PostHog.kt:934`, `posthog/src/main/java/com/posthog/PostHogStateless.kt:199` at `f7c80566f`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`PostHog.kt:2874`). The empty-variant requirement for `$active_feature_flags` is removed.
+
 ## 4.3.4 re-audit (2026-12-14)
 
 **Why this run:** rotation priority 1. Four spec changes merged since the previous weekly run bind a
@@ -61,8 +63,6 @@ removes all three reports.
 (`posthog/src/main/java/com/posthog/PostHog.kt:1544-1547`) before the
 `sessionReplayHandler?.onEvent` call at `:1579`, so the evaluator never sees one. The evaluator
 itself has no name guard, so the rule holds through the caller only.
-
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`posthog/src/main/java/com/posthog/PostHog.kt:934`, `posthog/src/main/java/com/posthog/PostHogStateless.kt:199` at `f7c80566f`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`PostHog.kt:2874`). The empty-variant requirement for `$active_feature_flags` is removed.
 
 **Why the 2026-10-19 run:** rotation priority 3 — the pointer was ten weeks old, and android carries the
 mobile reference for Session Replay Debug Properties. It was also the cheapest third slot available:

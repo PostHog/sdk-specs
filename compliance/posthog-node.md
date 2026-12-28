@@ -5,6 +5,8 @@
 **Audited against sdk-specs commit:** `ff1106f` (the rows the 2026-12-21 scope names); `54f4457` for the rows the 2026-11-23 scope names; `be25182` for the rest
 **Summary:** 14 ✅ · 22 🟡 · 4 ❌ · 35 ➖ · 0 ❓ (75 rows; 2026-11-23 at `ffdb355c` scored 11/23/4/32/0 on 70 rows)
 
+**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`packages/node/src/client.ts:417` and `packages/node/src/feature-flag-evaluations.ts:299` at posthog-js `4d7ccd3be`). `$feature/<key>` stays.
+
 **Previous audit:** 2026-10-12 at `4f590b36` (64 rows, 9 ✅ · 21 🟡 · 4 ❌ · 29 ➖ · 1 ❓), with a
 2026-10-19 correction that moved Traces ❌→❓.
 

@@ -17,26 +17,87 @@ detail — evidence, code references, and remediation for every non-Pass cell �
 
 In-scope SDKs (referenced across `openspec/specs/`): posthog-js, posthog-python, posthog-node,
 posthog-android, posthog-ios, posthog-flutter, posthog-kmp, posthog-react-native, posthog-php,
-posthog-ruby, posthog-go, posthog-java, posthog-dotnet. **72 contracts** are tracked per SDK: the 72
-capabilities listed in the root `README.md` table. The contract list did not change this cycle; the
-six spec changes that merged since the previous run all tighten existing capabilities.
+posthog-ruby, posthog-go, posthog-java, posthog-dotnet. **75 contracts** are tracked per SDK: the 75
+capabilities listed in the root `README.md` table. **The contract list grew by three this cycle** —
+App Actions ([#329](https://github.com/PostHog/sdk-specs/pull/329)), Identity Resolution
+([#297](https://github.com/PostHog/sdk-specs/pull/297)) and Workload Identity
+([#314](https://github.com/PostHog/sdk-specs/pull/314)) — on top of the two added on 2026-12-05.
+Two of the three are ➖ nearly everywhere: App Actions is iOS and Android only, and Identity
+Resolution is a `backend` ingestion contract whose own text says "every SDK relies on this contract,
+and no SDK implements it".
 
 **posthog-kmp joined the matrix out of cycle.** Its first audit ([`posthog-kmp.md`](posthog-kmp.md),
 2026-11-23 at tag 1.0.0) landed on `main` while this branch was open, settling the scope question the
 previous run left open for it. It is a thirteenth slot in the ~4-week rotation.
 
-**Row-count status.** Six of the thirteen SDKs now carry all 72 rows: posthog-android, posthog-ios
-and posthog-python from this run, plus posthog-dotnet, posthog-go and posthog-js from the previous
-one. posthog-react-native and three server SDKs sit at 71; posthog-flutter, posthog-kmp,
-posthog-node and posthog-java sit at 70. The missing rows are listed in "Queued for next run".
-**Flag Rules V2 Local Evaluation is ➖ on every client SDK** and a real call on each server SDK —
-no longer a uniform one, since posthog-python implements it while posthog-dotnet and posthog-go
-abstain. **Session Replay Trigger Groups is ➖ on every server SDK** and a real scoring call on each
-client SDK, where posthog-js, posthog-android and posthog-ios now set the reading between them.
+**Row-count status.** Three of the thirteen SDKs carry all 75 rows — posthog-node, posthog-java and
+posthog-flutter, this run's three. Six sit at 72 (posthog-android, posthog-ios, posthog-python,
+posthog-dotnet, posthog-go, posthog-js), posthog-react-native, posthog-php and posthog-ruby at 71,
+and posthog-kmp at 70. The missing rows are listed per SDK in "Queued for next run". **Flag Rules V2
+Local Evaluation is ➖ on every client SDK** and a real call on each server SDK, now with both
+outcomes represented: posthog-node implements it in full (✅) while posthog-java, posthog-dotnet and
+posthog-go abstain correctly (🟡). **Session Replay Trigger Groups is ➖ on every server SDK** and a
+real call on each client SDK. **App Actions is ➖ everywhere so far** — the capability exists only on
+iOS and Android, and neither has reached a rotation slot since it merged, so it has no real score
+anywhere yet. **Identity Resolution is ➖ on all thirteen** by its own text, and will stay that way.
+**Workload Identity is ➖ wherever it has been scored**, as a `MAY` no server SDK has taken up.
 
 **No SDK is pending its first audit.**
 
-## This run (2026-12-14)
+## This run (2026-12-21)
+
+**Audited: posthog-node, posthog-java, posthog-flutter** — the full per-run cap of three.
+
+**Why these three.** posthog-node and posthog-java were the joint-oldest files in the matrix at four
+rotation weeks, both two rows short of the contract list, and both server SDKs that this cycle's
+flag and lifecycle changes bind directly — the top of the queue the previous run wrote.
+posthog-flutter was the third slot that run named: four weeks old, the lowest-scoring file after
+posthog-kmp, and owing a real Session Replay Trigger Groups call through the native SDKs it wraps.
+All three also needed the three new contract rows.
+
+**Contract growth.** Every audited file moves 70 → 75 rows: the two rows they already owed (Session
+Replay Trigger Groups, Flag Rules V2 Local Evaluation) plus the three new capabilities. Ten of those
+fifteen new cells are ➖.
+
+| SDK | Contract | Before | After | Why |
+|---|---|---|---|---|
+| posthog-node | Flag Rules V2 Local Evaluation | — | ✅ | **new row, and the matrix's first ✅ for it**: the `v=2` feed, the `flags_v2` cache field, a closed parser with a closed outcome union, the config version 2 attribution, dates in the project's timezone, and the contract 13.1.0 corpus replayed in process |
+| posthog-node | Capture AI | 🟡 | ✅ | Client-level `privacyMode` is finally a real property (`client.ts:557,682`), closing the one gap; the learned event cap and content-removal-on-oversize are implemented too |
+| posthog-node | Local Feature Flag Evaluator | 🟡 | ✅ | All three recorded gaps closed — unusable group keys, the quantified-group regex class, and the acceptance-asset item |
+| posthog-node | Setup | ➖ | 🟡 | **not a regression**: #245 changed the spec's applicability from `client` to `both`, and node accepts no `superProperties` |
+| posthog-node | Workload Identity / App Actions / Identity Resolution / Session Replay Trigger Groups | — | ➖ ×4 | **new rows**, all out of scope for a Node server SDK |
+| posthog-java | Setup | ✅ | 🟡 | Same #245 applicability change; no `superProperties`, and no runtime `register()` to work around it |
+| posthog-java | Flag Definition Loader | ✅ | 🟡 | #305's new timezone-retention requirement: the loader reads no top-level `timezone` and the cache provider does not round-trip one |
+| posthog-java | Flag Rules V2 Local Evaluation | — | 🟡 | **new row**: unimplemented, abstaining correctly (no `v` parameter), same reading as go and dotnet |
+| posthog-java | Local Feature Flag Evaluator | 🟡 | 🟡 | **two long-standing gaps closed on code** — experiment holdouts and the `early_exit` selector both ship. The group-aggregation gap remains, re-grounded on the rewritten spec text |
+| posthog-java | App Actions / Identity Resolution / Session Replay Trigger Groups / Workload Identity | — | ➖ ×4 | **new rows**, all out of scope for a JVM server SDK |
+| posthog-flutter | Tracing Headers | ❌ | ✅ | 6.6.0 ships `PostHogConfig.tracingHeaders` + `getTracingHeaders(Uri)` with dio/http adapters: opt-in allow-list, identity read at request time, fails open, omits the whole set when the distinct id can't be a header value. **The old note was measuring `traceparent`, which is a `MAY`** |
+| posthog-flutter | Session Replay Trigger Groups | — | 🟡 | **new row**: no Dart surface by design; inherits the pinned native SDKs, whose flag leg still reports `$feature_flag_called` |
+| posthog-flutter | App Actions | — | ➖ | **new row**: the spec says Flutter adds no wrapper of its own — but 6.6.0 does meet the one thing it asks of a wrapper, setting the native SDK up in a process that never shows UI |
+| posthog-flutter | Identity Resolution / Flag Rules V2 Local Evaluation / Workload Identity | — | ➖ ×3 | **new rows**, all out of scope for a mobile client wrapper |
+
+**Three ❌ → ✅ or ❌ removed, one of them a real feature landing.** posthog-flutter's Tracing Headers
+is the only ❌ closed this run, and it closed because the SDK shipped the capability, not because the
+scoring changed — though the note it replaces was also measuring the wrong header. The matrix's ❌
+count falls by one.
+
+**A pattern worth naming: four rows moved on spec text, not code.** posthog-node Setup, posthog-java
+Setup, posthog-java Flag Definition Loader and posthog-flutter Setup all moved because
+[#245](https://github.com/PostHog/sdk-specs/pull/245) widened `setup` to `both` and
+[#305](https://github.com/PostHog/sdk-specs/pull/305) added timezone retention. **Every server and
+wrapper SDK in the matrix owes the same two re-scores**, and none of the nine files not audited this
+run has had them — see "Queued for next run".
+
+**One correction owed to a file this run did not audit.** posthog-python's Flag Rules V2 Local
+Evaluation was scored 🟡 on 2026-12-14 for a single divergence: it read dates in the project's
+timezone where the then-merged spec said UTC. [#305](https://github.com/PostHog/sdk-specs/pull/305)
+merged the next day and **reversed that requirement** — the spec now mandates the project's
+timezone, which is what 8.17.0 already did. The row is very likely ✅, and posthog-node's new ✅ on
+the same contract rests on the same behavior. This run deliberately did **not** flip python's cell:
+confirming it needs a read of the python evaluator against the rewritten text, which belongs in
+python's own slot. It is queued as the first item of the next run.
+
+## Previous run (2026-12-14)
 
 **Three SDKs audited: posthog-android, posthog-ios and posthog-python** — the full per-run cap, and
 the three the previous run queued, in the order it queued them. Two mobile clients and the reference
@@ -160,7 +221,7 @@ the permitted branch; and `@no_throw()` on every exit handler so the exit status
 - **No row outside the spec delta and the changed-code set was re-derived** on any of the three
   SDKs. Carried rows say so in each file.
 
-## Previous run (2026-12-07)
+## Earlier run (2026-12-07)
 
 **Three SDKs audited: posthog-dotnet, posthog-go and posthog-js** — the full per-run cap, and the
 three the previous run queued, in the order it queued them. Two server SDKs and the browser SDK.
@@ -734,24 +795,25 @@ error message capture option. All four are additive. The row stays 🟡.
 | posthog-ios | 43/72 fully compliant (60%) | 43 | 16 | 1 | 12 | 0 | **2026-12-14 · `0636edc3`** (tag `4.5.5`; targeted re-audit — see file header) | 17 | [posthog-ios.md](posthog-ios.md) |
 | posthog-js | 27/72 fully compliant (38%; 12 contracts N/A on a browser SDK) | 27 | 21 | 12 | 12 | 0 | 2026-12-07 · `50475c91` (targeted re-audit — see file header) | 33 | [posthog-js.md](posthog-js.md) |
 | posthog-react-native | 36/71 fully compliant (51%) | 36 | 22 | 2 | 11 | 0 | 2026-12-03 · `10bb9d1e` (tag `posthog-react-native@5.0.0`: fifteen rows); 2026-11-10 · `210bf35d8` (react-native-plugin 3.0: nine rows); other rows 2026-10-19 · `3ddaa654` — see file header | 24 | [posthog-react-native.md](posthog-react-native.md) |
-| posthog-flutter | 20/70 fully compliant (29%) | 20 | 33 | 4 | 13 | 0 | 2026-11-24 · `4cb4318b` (released 6.0.0) | 37 | [posthog-flutter.md](posthog-flutter.md) |
+| posthog-flutter | 20/75 fully compliant (27%) | 20 | 35 | 3 | 17 | 0 | **2026-12-21 · `58cf4a61`** (6.6.0; targeted re-audit — see file header) | 38 | [posthog-flutter.md](posthog-flutter.md) |
 | posthog-kmp | 15/70 fully compliant (21%) | 15 | 36 | 8 | 11 | 0 | 2026-11-23 · `0a88aa74` (tag `1.0.0`, first audit) | 44 | [posthog-kmp.md](posthog-kmp.md) |
 | posthog-python | 18/72 fully compliant (25%; 31 contracts N/A on a server SDK) | 18 | 18 | 5 | 31 | 0 | **2026-12-14 · `a9d7ff3e`** (tag `posthog-v8.17.0`; targeted re-audit — see file header) | 23 | [posthog-python.md](posthog-python.md) |
-| posthog-node | 11/70 fully compliant (16%; 32 contracts N/A on a server SDK) | 11 | 23 | 4 | 32 | 0 | 2026-11-23 · `ffdb355c` (posthog-js monorepo; targeted re-audit — see file header) | 27 | [posthog-node.md](posthog-node.md) |
+| posthog-node | 14/75 fully compliant (19%; 35 contracts N/A on a server SDK) | 14 | 22 | 4 | 35 | 0 | **2026-12-21 · `8d484afb`** (posthog-js monorepo; targeted re-audit — see file header) | 26 | [posthog-node.md](posthog-node.md) |
 | posthog-php | 12/71 fully compliant (17%; 39 contracts N/A on a server SDK) | 12 | 13 | 7 | 39 | 0 | 2026-11-30 · `0cb46803` (targeted re-audit — see file header) | 20 | [posthog-php.md](posthog-php.md) |
 | posthog-ruby | 11/71 fully compliant (15%; 38 contracts N/A on a server SDK) | 11 | 15 | 7 | 38 | 0 | 2026-11-30 · `bba243b2` (targeted re-audit — see file header) | 22 | [posthog-ruby.md](posthog-ruby.md) |
 | posthog-go | 9/72 fully compliant (13%; 38 contracts N/A on a server SDK) | 9 | 16 | 9 | 38 | 0 | 2026-12-07 · `e2b22ed2` (targeted re-audit — see file header) | 25 | [posthog-go.md](posthog-go.md) |
-| posthog-java | 12/70 fully compliant (17%; 34 contracts N/A on a server SDK) | 12 | 15 | 9 | 34 | 0 | 2026-11-23 · `9441af0b` (posthog-android monorepo; targeted re-audit — see file header) | 24 | [posthog-java.md](posthog-java.md) |
+| posthog-java | 10/75 fully compliant (13%; 38 contracts N/A on a server SDK) | 10 | 18 | 9 | 38 | 0 | **2026-12-21 · `802a7466`** (posthog-android monorepo, `posthog-server/`; targeted re-audit — see file header) | 27 | [posthog-java.md](posthog-java.md) |
 | posthog-dotnet | 8/72 fully compliant (11%; 35 contracts N/A on a server SDK) | 8 | 20 | 9 | 35 | 0 | 2026-12-07 · `11b3f838` (targeted re-audit — see file header) | 29 | [posthog-dotnet.md](posthog-dotnet.md) |
 
-**Denominators differ, and that is the point of the "Last audited" column.** A file is out of 72
-only if it was audited after Flag Rules V2 Local Evaluation merged on 2026-12-05; out of 71 if it
-was audited after Session Replay Trigger Groups. The files out of 70 or 71 are not missing a
-finding; they are waiting for their rotation slot to score one or two mechanical rows. The roll-up
-is sorted client SDKs first, then server SDKs, each by rotation freshness. **posthog-react-native
-is the one file whose denominator moved without an audit**: this run backfilled its seven missing
-server-scope ➖ rows during the rebase, which is why its headline falls 56% → 51% on denominator
-growth alone. Its ✅/🟡/❌ counts are exactly the 2026-12-03 audit's.
+**Denominators differ, and that is the point of the "Last audited" column.** A file is out of 75
+only if it was audited after App Actions merged on 2026-12-18; out of 72 if it was audited after
+Flag Rules V2 Local Evaluation merged on 2026-12-05; out of 71 if after Session Replay Trigger
+Groups. The files out of 70, 71 or 72 are not missing a finding; they are waiting for their rotation
+slot to score rows that are mostly mechanical ➖. The roll-up is sorted client SDKs first, then
+server SDKs, each by rotation freshness. **Percentages that fall because the denominator grew are
+not regressions**: posthog-flutter's headline moves 29% → 27% while it gains a ✅ and loses a ❌,
+purely because five rows were added to it this run. The per-SDK files mark which direction each row
+moved and why.
 
 **2026-09-28 contract correction (retained):** posthog-js n31 is withdrawn: custom network callbacks
 intentionally replace default body-content scrubbing after mandatory header/path/size cleaning. That
@@ -870,7 +932,6 @@ there close rows on two pages at once.
 | posthog-flutter | Get Anonymous ID | Backward-compatible | Method still doesn't exist in the Dart API at all — [posthog-flutter.md#n12](posthog-flutter.md#n12) |
 | posthog-flutter | Exception Event Metadata | Needs deprecation path | **New this run** — no `exception_id`/`parent_id` linkage at all, causes inherit the outermost `handled`, `$exception_level` hardcoded, caller property bag overrides SDK-owned keys, and the chain caps at 10 where the spec says 50 — [posthog-flutter.md#n9](posthog-flutter.md#n9) |
 | posthog-flutter | Traces | Backward-compatible | No implementation; net-new, pre-GA — [posthog-flutter.md#n36](posthog-flutter.md#n36) |
-| posthog-flutter | Tracing Headers | Backward-compatible | No implementation; Flutter has no Dart-side HTTP client of its own to intercept app traffic with — [posthog-flutter.md#n37](posthog-flutter.md#n37) |
 | posthog-react-native | Is Opt Out | Backward-compatible | No callable `isOptOut()`; only the `optedOut` getter property, unlike every other audited client SDK. Re-confirmed 2026-10-19 — [posthog-react-native.md#n17](posthog-react-native.md#n17) |
 | posthog-react-native | Session Replay Debug Properties | Backward-compatible | **Plugin 3.0 re-audit (2026-11-10), upgraded from ❌** — tiers, the 30 s window, `screenshot` capture mode and the minimal `$feature_flag_called` strip conform; the SDK-computed keys overwrite registered and caller values, against the client precedence rule — [posthog-react-native.md#n24](posthog-react-native.md#n24) |
 | posthog-react-native | Traces | Backward-compatible | Still unwired — but `packages/core/src/traces/` and `_sendTracesBatch` now exist on the very base class RN extends, so this is wiring, not new subsystem work — [posthog-react-native.md#n31](posthog-react-native.md#n31) |
@@ -893,6 +954,14 @@ posthog-dotnet's were re-checked this run at `e2b22ed2` and `11b3f838`.
 
 | SDK | Contract | Backwards-compat verdict | Note |
 |---|---|---|---|
+| posthog-node | Setup | Backward-compatible | **New 2026-12-21, on changed applicability.** [#245](https://github.com/PostHog/sdk-specs/pull/245) made `setup` `both`; node accepts no `superProperties` (or `superOptions`) at construction, though the `register()` store the spec says to seed exists and works — [posthog-node.md#n30](posthog-node.md) |
+| posthog-node | Flush | Backward-compatible | **Rewritten 2026-12-21, and no longer latent.** Capture v1 is now the only path. The lane requeues a network failure (`keepUnsent`), but passes no `onDeferred`, so a batch whose final attempt gets a retryable HTTP status (429/5xx) is reported and dropped instead of kept — [posthog-node.md#n9](posthog-node.md) |
+| posthog-java | Setup | Backward-compatible | **New 2026-12-21, on changed applicability (was ✅).** No `superProperties` on `PostHogConfig`, and no runtime `register()` either, so there is no way to put a property on every event at initialization — [posthog-java.md#n23](posthog-java.md) |
+| posthog-java | Flag Definition Loader | Backward-compatible | **New 2026-12-21, on new spec text (was ✅).** The loader reads no top-level `timezone` from the definitions feed and the cache provider does not round-trip one, so the evaluator cannot read dates the way the flags service does — [posthog-java.md#n9](posthog-java.md) |
+| posthog-java | Flag Rules V2 Local Evaluation | Backward-compatible | **New row 2026-12-21.** Unimplemented, and abstaining correctly: the legacy definitions route carries no `v` parameter. Net-new feature, not a defect — [posthog-java.md#n31](posthog-java.md) |
+| posthog-java | Local Feature Flag Evaluator | Mixed (see note) | **Re-grounded 2026-12-21.** Holdouts and `early_exit` are now implemented. What remains is the rewritten group-aggregation rule: a missing flag-level group key still resolves the flag `false` outright, and per-condition `aggregation_group_type_index` is never read — [posthog-java.md#n18](posthog-java.md) |
+| posthog-flutter | Session Replay Trigger Groups | Backward-compatible (not Flutter's to make) | **New row 2026-12-21.** No Dart surface by design; inherits the pinned native SDKs, both of which still report `$feature_flag_called` on the flag leg — [posthog-flutter.md#n42](posthog-flutter.md) |
+| posthog-flutter | Setup | Backward-compatible | **Widened 2026-12-21.** #245's wrapper clause names Flutter: `config.superProperties` must reach the native setup configuration before native setup runs. There is no such setting — [posthog-flutter.md#n31](posthog-flutter.md) |
 | posthog-android | Session Replay Ingestion Controls | Backward-compatible | The V1 linked-flag read still sends `$feature_flag_called`, which #312 reversed on 2026-12-12; [posthog-android#1061](https://github.com/PostHog/posthog-android/pull/1061) open — [posthog-android.md#n18](posthog-android.md) |
 | posthog-android | Session Replay Trigger Groups | Backward-compatible | Same reversal, on the flag leg — [posthog-android.md#n41](posthog-android.md) |
 | posthog-android | Surveys | Backward-compatible | Eligibility flag reads are silent only for the `survey-targeting-` prefix; #312 requires silence for every key — [posthog-android.md#n22](posthog-android.md) |
@@ -919,11 +988,9 @@ posthog-dotnet's were re-checked this run at `e2b22ed2` and `11b3f838`.
 | posthog-node | Experiment Exposure | Backward-compatible | **New 2026-11-23.** A locally evaluated experiment split sends no `$experiment_exposure`; local evaluation carries no config version 2 attribution — [posthog-node.md#n28](posthog-node.md) |
 | posthog-node | Get Remote Config Payload | Needs deprecation path | **New 2026-11-23.** Flag key interpolated unencoded (a key with `/`, `?`, `#` or `..` leaves the route); blank credentials not treated as missing; a missing secret key throws instead of warning — [posthog-node.md#n29](posthog-node.md) |
 | posthog-java | Get Remote Config Payload | Backward-compatible | **New 2026-11-23.** Only gap: a whitespace-only project token or secret key is not treated as missing — [posthog-java.md#n30](posthog-java.md) |
-| posthog-java | Local Feature Flag Evaluator | Backward-compatible | **New 2026-11-23.** The flag-level `early_exit` selector is not implemented, so a later group can match where the service stops — [posthog-java.md#n18](posthog-java.md) |
 | posthog-java | Evaluate Flags | Backward-compatible | **New 2026-11-23.** Probe-wait timeout applies per probe, not one deadline per evaluation ([#231](https://github.com/PostHog/sdk-specs/pull/231)) — [posthog-java.md#n27](posthog-java.md) |
 | posthog-node | Feature Flag Called Tracker | Backward-compatible | **New 2026-11-23.** A locally evaluated read omits `$feature_flag_version` ([#168](https://github.com/PostHog/sdk-specs/pull/168)) — [posthog-node.md#n21](posthog-node.md) |
 | posthog-node | Flag Definition Loader | Backward-compatible | **New 2026-11-23.** `reloadFeatureFlags()` resolves after a failed refresh ([#229](https://github.com/PostHog/sdk-specs/pull/229)) — [posthog-node.md#n22](posthog-node.md) |
-| posthog-node | Local Feature Flag Evaluator | Backward-compatible | **New 2026-11-23.** Nested group quantification such as `^(a+)+$` is matched locally instead of deferred ([#144](https://github.com/PostHog/sdk-specs/pull/144)) — [posthog-node.md#n24](posthog-node.md) |
 | posthog-node | Capture Exception | Backward-compatible | **New 2026-11-23.** A synthesized stack keeps the SDK's own capture frame ([#224](https://github.com/PostHog/sdk-specs/pull/224)) — [posthog-node.md#n7](posthog-node.md) |
 | posthog-react-native | Set Person Properties | Backward-compatible | **New 2026-11-23.** The dedup hash is kept for an update that may not process the person ([#208](https://github.com/PostHog/sdk-specs/pull/208)) — [posthog-react-native.md#n35](posthog-react-native.md) |
 | posthog-react-native | Capture Exception | Backward-compatible | **New 2026-11-23.** Synthesized stacks keep `captureException` and `captureExceptionInternal` frames ([#224](https://github.com/PostHog/sdk-specs/pull/224)) — [posthog-react-native.md#n33](posthog-react-native.md) |
@@ -941,14 +1008,12 @@ posthog-dotnet's were re-checked this run at `e2b22ed2` and `11b3f838`.
 | posthog-python | Flush | Breaking | Failed batches are dropped, not retained — requeue-for-retry would change delivery/ordering semantics — [posthog-python.md#n6](posthog-python.md) |
 | posthog-python | Retry Queue | Needs deprecation path | Same drop-on-failure behavior with observable `on_error`/blocking-timing implications — [posthog-python.md#n17](posthog-python.md) |
 | posthog-python | Is Feature Enabled | Backward-compatible | Legacy `feature_enabled()` still lacks a caller default, but its designated successor `evaluate_flags(...).is_enabled(default_value=...)` fully satisfies the spec — upgraded from ❌ last run — [posthog-python.md#n9](posthog-python.md) |
-| posthog-node | Capture AI | Backward-compatible | `privacyMode` is declared/documented but never wired to the client, so it silently fails to override `enableFullAiCapture` at config level as required — [posthog-node.md#n6](posthog-node.md) |
 | posthog-python | Capture | Backward-compatible | **New this run** — `$release_id` is stamped correctly on the shared path but is absent from the minimized `$feature_flag_called` allowlist, which the capture spec now says SHALL retain it — [posthog-python.md#n4](posthog-python.md) |
 | posthog-python | Exception Event Metadata | Needs deprecation path | **Upgraded from ❌** — linkage, nested-`handled` omission, the 50-entry cap, real `handled: False` from the uncaught hooks and `$exception_level` all landed; only the caller-property-bag override remains, and it already ships a `DeprecationWarning` naming the next major — [posthog-python.md#n14](posthog-python.md) |
 | posthog-python | Retry Queue | Backward-compatible | **New this run** — correct exponential backoff with `Retry-After` as a floor, but no jitter anywhere, so a refused fleet returns in lockstep (#132) — [posthog-python.md#n16](posthog-python.md) |
 | posthog-python | MCP Analytics | Backward-compatible | **New this run** — object keys are copied verbatim instead of getting the same redaction passes as string values, which [#150](https://github.com/PostHog/sdk-specs/pull/150) records as an SDK-side change; plus the two pre-existing optional-event gaps — [posthog-python.md#n20](posthog-python.md) |
 | posthog-node | Retry Queue | Backward-compatible | **New this run** — the package ships a correct jitter helper but uses it only for logs and traces; the analytics-events queue still waits a fixed 3,000 ms with no backoff and no `Retry-After` (shared `@posthog/core`, so react-native and browser inherit it) — [posthog-node.md#n25](posthog-node.md) |
 | posthog-java | Evaluate Flags | Backward-compatible | **New row** — the matrix's only working negative-knowledge implementation, but its snapshot accessors take no per-read `sendFeatureFlagEvents` (#111) and `isEnabled` takes no caller default — [posthog-java.md#n27](posthog-java.md) |
-| posthog-java | Local Feature Flag Evaluator | Backward-compatible | **Re-assessed** — the `starts_with`/`ends_with` operator family is now implemented, but experiment holdouts are still absent, so a holdout flag's local answer diverges from the backend — [posthog-java.md#n18](posthog-java.md) |
 | posthog-java | Retry Queue | Backward-compatible | **New this run** — linear 5 s→60 s backoff with no jitter and no visible `Retry-After` handling (#132) — [posthog-java.md#n21](posthog-java.md) |
 | posthog-python | HTTP Client | Backward-compatible | **Downgraded from ✅ on new spec text** — a blanket `except requests.exceptions.ConnectionError` retries a *refused* flags connection, which the spec now says SHALL NOT be retried — [posthog-python.md#n18](posthog-python.md) |
 | posthog-python | Local Feature Flag Evaluator | Backward-compatible | **Downgraded from ✅ on new spec text** — holdouts *are* implemented (first SDK in this matrix), but a boolean group key buckets on Python's `"True"` spelling instead of going inconclusive — [posthog-python.md#n19](posthog-python.md) |
@@ -959,8 +1024,6 @@ posthog-dotnet's were re-checked this run at `e2b22ed2` and `11b3f838`.
 | posthog-node | Is Feature Enabled | Backward-compatible | **Upgraded from ❌** — `FeatureFlagEvaluations.isEnabled(key, { defaultValue })` now satisfies the hard caller-default `SHALL`; only the legacy getter lacks it — [posthog-node.md#n13](posthog-node.md) |
 | posthog-node | Evaluate Flags | Backward-compatible | No negative-knowledge retention. #111's per-read `sendFeatureFlagEvents` **is** satisfied, unlike python and java — [posthog-node.md#n10](posthog-node.md) |
 | posthog-node | MCP Analytics | Backward-compatible | **New this run** — `@posthog/mcp` emits neither optional event and misreports an unknown tool as a failed `$mcp_tool_call`; see the ownership question above about whether this row belongs to node or js — [posthog-node.md#n26](posthog-node.md) |
-| posthog-node | Local Feature Flag Evaluator | Backward-compatible | Holdouts **are** implemented in `@posthog/core`, and the acceptance-asset sync gap is unchanged; new this run, a non-scalar group key buckets on `"true"` / `"[object Object]"` instead of going inconclusive — [posthog-node.md#n24](posthog-node.md) |
-| posthog-node | Flush / Retry Queue (v1 pipeline) | Needs deprecation path | `V1CaptureSender` never throws on exhausted retry, so failed batches are evicted from the queue as if delivered — [posthog-node.md#n8](posthog-node.md) |
 | posthog-node | Feature Flag Called Tracker | Backward-compatible | Allowlist itself is fully compliant (inherited from posthog-js via shared `@posthog/core`), but capacity eviction is a full clear rather than incremental, violating the spec's anti-thundering-herd requirement — [posthog-node.md#n19](posthog-node.md) |
 | posthog-php | Feature Flag Called Tracker | Backward-compatible | Minimal-event allowlist missing the same 10 session-attribution properties as python/android — [posthog-php.md#n6](posthog-php.md) |
 | posthog-php | HTTP Client | Backward-compatible | `/flags` retry backoff starts at 100ms instead of the spec-mandated 300ms/600ms schedule — [posthog-php.md#n10](posthog-php.md) |
@@ -1403,88 +1466,100 @@ SDK before this is settled** — flipping the reading twice would move the same 
 
 ## Pending initial audit
 
-**None of the thirteen current in-scope SDKs.** posthog-kmp, the last entry here, was audited out
-of cycle on 2026-11-23 at tag 1.0.0. **posthog-rs would be the next entry** if the scope decision
-above goes that way — and this cycle strengthened the case:
-[#270](https://github.com/PostHog/sdk-specs/pull/270) added **Rust** to `mcp-analytics`'s list of
-supported MCP SDKs, so a spec now names a posthog-rs surface by name. That is the first contract to
-do so.
+**None of the thirteen current in-scope SDKs.** posthog-kmp, the last entry here, was audited out of
+cycle on 2026-11-23 at tag 1.0.0. **posthog-rs remains the only candidate**, and it is still a scope
+decision rather than a backlog item: [#270](https://github.com/PostHog/sdk-specs/pull/270) added
+Rust to `mcp-analytics`'s list of supported MCP SDKs, which is still the only contract that names a
+posthog-rs surface. Nothing this cycle changed that.
 
 ## Queued for next run
 
-This run audited **posthog-android**, **posthog-ios** and **posthog-python** — the full per-run cap.
-That leaves **ten SDKs queued**, none of them outside the ~4-week window yet. Seven still need
-**Flag Rules V2 Local Evaluation** and six still need **Session Replay Trigger Groups**;
-posthog-react-native needs only the latter. On a client SDK Flag Rules V2 is a mechanical ➖; on a
-server SDK it is now a **real and no longer uniform** call, because posthog-python implements the
-capability while posthog-dotnet and posthog-go abstain — so the next server SDK read has two
-reference readings rather than one. Trigger Groups is the reverse: ➖ on every server SDK, a real
-call on every client SDK, now measurable against three shipped implementations (posthog-js,
-posthog-android, posthog-ios).
+This run audited **posthog-node**, **posthog-java** and **posthog-flutter** — the full per-run cap.
+That leaves **ten SDKs queued**. Four are now at or past the ~4-week window: posthog-kmp and
+posthog-react-native at four weeks, posthog-php and posthog-ruby at three.
+
+**Every queued SDK owes the same two spec-text re-scores**, which is new this cycle and is why the
+backfill column below is larger than usual:
+
+- **Setup, for all ten** — [#245](https://github.com/PostHog/sdk-specs/pull/245) changed the
+  applicability from `client` to `both` and added `superProperties`, with named clauses for client
+  SDKs (apply before bootstrap reconciliation and before lifecycle/autocapture install), wrapper
+  SDKs (forward to the native setup configuration **before** native setup runs) and server SDKs
+  (seed the `register()` store where one exists). Three worked readings now exist — node, java and
+  flutter — and all three are 🟡, so a queued SDK that also lacks the setting is a cheap score.
+- **Flag Definition Loader / Local Feature Flag Evaluator, for every server SDK** —
+  [#305](https://github.com/PostHog/sdk-specs/pull/305) added the project timezone to the snapshot
+  and to the cache round-trip, and made config version 1 dates read in it. posthog-node is the
+  worked ✅ and posthog-java the worked 🟡, so both outcomes have a reference.
 
 | SDK | Last-audited SHA | Last audited | Rows | Weeks since | Backfill needed |
 |---|---|---|---|---|---|
-| posthog-react-native | `10bb9d1e` | 2026-12-03 | 71 | 2 | +1 (Session Replay Trigger Groups — **real**, through "Hybrid SDKs", and now readable from the two native SDKs it pins) |
-| posthog-php | `0cb46803` | 2026-11-30 | 71 | 2 | +1 (Flag Rules V2 — real) |
-| posthog-ruby | `bba243b2` | 2026-11-30 | 71 | 2 | +1 (Flag Rules V2 — real) |
-| posthog-node | `ffdb355c` | 2026-11-23 | 70 | 3 | +2 (Trigger Groups ➖; Flag Rules V2 — real) |
-| posthog-java | `9441af0b` | 2026-11-23 | 70 | 3 | +2 (Trigger Groups ➖; Flag Rules V2 — real) |
-| posthog-kmp | `0a88aa74` | 2026-11-23 | 70 | 3 | +2 (Trigger Groups **real**, through its pinned posthog-android; Flag Rules V2 ➖) |
-| posthog-flutter | `4cb4318b` | 2026-11-24 | 70 | 3 | +2 (Trigger Groups **real**, through "Hybrid SDKs"; Flag Rules V2 ➖) |
-| posthog-js | `50475c91` | 2026-12-07 | 72 | 1 | none — but it owes a re-score for [#312](https://github.com/PostHog/sdk-specs/pull/312), which lands on its replay and survey flag reads too |
-| posthog-go | `e2b22ed2` | 2026-12-07 | 72 | 1 | none |
-| posthog-dotnet | `11b3f838` | 2026-12-07 | 72 | 1 | none |
+| posthog-kmp | `0a88aa74` | 2026-11-23 | 70 | 4 | +5 (Trigger Groups **real**, through its pinned posthog-android; App Actions ➖ but with the wrapper setup clause to check; Identity Resolution ➖; Flag Rules V2 ➖; Workload Identity ➖) — plus Setup, where #245's wrapper clause names KMP by name |
+| posthog-react-native | `10bb9d1e` | 2026-12-03 | 71 | 4 | +4 (Trigger Groups — **real**, and the row both mobile SDKs special-case for it; App Actions ➖ per the spec's own text; Identity Resolution ➖; Workload Identity ➖) |
+| posthog-php | `0cb46803` | 2026-11-30 | 71 | 3 | +4 (Flag Rules V2 — real; App Actions ➖; Identity Resolution ➖; Workload Identity ➖) |
+| posthog-ruby | `bba243b2` | 2026-11-30 | 71 | 3 | +4 (same four as php) |
+| posthog-js | `50475c91` | 2026-12-07 | 72 | 2 | +3 (App Actions ➖; Identity Resolution ➖; Workload Identity ➖) — and it still owes the #312 re-score below |
+| posthog-go | `e2b22ed2` | 2026-12-07 | 72 | 2 | +3 (App Actions ➖; Identity Resolution ➖; Workload Identity ➖) |
+| posthog-dotnet | `11b3f838` | 2026-12-07 | 72 | 2 | +3 (same three as go) |
+| posthog-android | `c76d7c52` | 2026-12-14 | 72 | 1 | +3 — and **App Actions is a real score here**, not a ➖: it is one of the two platforms the capability exists for |
+| posthog-ios | `0636edc3` | 2026-12-14 | 72 | 1 | +3 — same, and `captureAppIntent` is the signature the spec writes out in full |
+| posthog-python | `a9d7ff3e` | 2026-12-14 | 72 | 1 | +3 (App Actions ➖; Identity Resolution ➖; Workload Identity ➖) — and the correction below |
 
 Prioritized for upcoming runs:
 
-1. **posthog-node and posthog-java** — the two oldest files in the matrix at three rotation weeks,
-   both two rows short, and both server SDKs that [#309](https://github.com/PostHog/sdk-specs/pull/309)
-   binds directly. The `flush` spec names concrete gaps for both: Java `posthog-server` has no
-   shutdown hook and its queue threads are daemons, and Node's `beforeExit` listener is the one
-   implementation the spec describes in most detail, so both rows are cheap to score against a text
-   written with them in view. node is also where the **Experiment Exposure** gap that
-   posthog-python just closed still stands — and python's fix is now the worked example, since both
-   SDKs needed the local evaluator to return a record rather than a bare value.
-2. **posthog-flutter and posthog-kmp** — the two lowest-scoring files in the matrix (29% and 21%),
-   three weeks old, both owing a real Trigger Groups call through a native SDK they wrap. Both wrap
-   SDKs this run just read at released tags, so the native half of that row is already derived; kmp's
-   first audit found 8 ❌ and 36 🟡 and nothing has re-read it since.
-3. **posthog-react-native** — the one client SDK still owing Trigger Groups, and the SDK both
-   mobile implementations special-case: posthog-ios suppresses its replay flag report when the host
-   is React Native (`reportsReplayFlagExposures`), and posthog-android skips group evaluation
-   entirely under React Native (`hasSessionRecordingTriggerGroups`). Whether the JS layer actually
-   covers what the native layers hand off is a real question this run could not answer from the
-   native side alone.
-4. **posthog-js** — fresh, but [#312](https://github.com/PostHog/sdk-specs/pull/312) lands on it
+1. **posthog-python's Flag Rules V2 correction, then posthog-android and posthog-ios for App
+   Actions.** python's 🟡 on that row was scored one day before
+   [#305](https://github.com/PostHog/sdk-specs/pull/305) reversed the requirement it was scored
+   against; the cell is very likely ✅ and is the matrix's only known-wrong-on-spec-text score. It is
+   a single read of one evaluator, not a slot. **App Actions** then needs its first real scores, and
+   android and ios are the only two SDKs it can get them from — a brand-new capability with zero
+   non-➖ cells anywhere in the matrix is the weakest spot in the contract coverage.
+2. **posthog-kmp and posthog-react-native** — the two oldest files at four weeks. kmp is the
+   lowest-scoring file in the matrix (21%), its first audit found 8 ❌ and 36 🟡, and nothing has
+   re-read it since; it also owes the largest backfill of any SDK, including a Trigger Groups row
+   that is real through the posthog-android it pins and a Setup row that #245 names wrappers like it
+   in. react-native is the one client SDK still owing Trigger Groups, and the SDK both mobile
+   implementations special-case: posthog-ios suppresses its replay flag report when the host is
+   React Native (`reportsReplayFlagExposures`), and posthog-android skips group evaluation entirely
+   under React Native (`hasSessionRecordingTriggerGroups`). Whether the JS layer covers what the
+   native layers hand off is still unanswered.
+3. **posthog-js** — fresh, but [#312](https://github.com/PostHog/sdk-specs/pull/312) lands on it
    exactly as it lands on the mobile SDKs, and the spec text cites `trigger-matching.ts`'s
-   `_reportFlagCalled` as the call that must go. Its Session Replay Trigger Groups row is currently
-   ✅ and was scored before the reversal, so it is very likely 🟡 now. **This is a known-stale ✅ in
-   the matrix** and should be re-scored before anything else on a fresh file.
-5. **posthog-php and posthog-ruby** — two weeks old and inside the window; leave them to the
-   backstop or a spec change. posthog-go and posthog-dotnet are the freshest files after this run's
-   three.
+   `_reportFlagCalled` as the call that must go. Its Session Replay Trigger Groups row is still ✅
+   and was scored before the reversal, so it is very likely 🟡 now. **This remains a known-stale ✅
+   in the matrix.** posthog-flutter's new Trigger Groups row depends on the same answer for its web
+   path, which this run scored only on the native halves.
+4. **posthog-php and posthog-ruby** — three weeks old, both server SDKs owing the real Flag Rules V2
+   call plus the #305 timezone re-score. Two reference readings now exist for Flag Rules V2
+   (posthog-node ✅, posthog-java/go/dotnet 🟡), so the call is no longer a judgment made from one
+   example.
+5. **posthog-go and posthog-dotnet** — the freshest server files; leave them to the backstop unless
+   a spec change lands on them.
 
-**Known-cheap reads carried forward.** posthog-ios **Session Replay Privacy** was not re-scored this
-run even though [#1124](https://github.com/PostHog/posthog-ios/pull/1124) and
-[#1137](https://github.com/PostHog/posthog-ios/pull/1137) land the remote mobile masking that moved
-android's row to ✅; the ios row is 🟡 for an older SwiftUI mask-precedence reason, so the masking
-question alone would not move it. posthog-android still owes the shared-core
-`$feature_flag_response: ""` re-score against [#202](https://github.com/PostHog/sdk-specs/pull/202)
-that [posthog-java.md#n8](posthog-java.md) found.
+**Carried forward, unchanged by this run.** posthog-ios **Session Replay Privacy** still owes a
+re-score against [#1124](https://github.com/PostHog/posthog-ios/pull/1124) and
+[#1137](https://github.com/PostHog/posthog-ios/pull/1137); its row is 🟡 for an older SwiftUI
+mask-precedence reason, so the masking fix alone would not move it. posthog-android still owes the
+shared-core `$feature_flag_response: ""` re-score against
+[#202](https://github.com/PostHog/sdk-specs/pull/202) that [posthog-java.md#n8](posthog-java.md)
+found.
 
-**Watch items that are not an SDK's fault.** Two spec surface bullets are now stale against SDKs
+**A scope limit this run created, and it should be read as one.** posthog_flutter moved six minor
+releases (6.0.0 → 6.6.0) between audits — a Dart survey UI, a tracing-headers surface, session
+replay network recording, native setup from the Android manifest. This run scored the rows those
+changes point at and **carried the rest forward from 6.0.0**, so posthog-flutter's unscored rows are
+now the least trustworthy in the matrix. It should take a full slot, not a targeted one, next time
+its turn comes.
+
+**Watch items that are not an SDK's fault.** Two spec surface bullets are still stale against SDKs
 that have fixed the behavior: `is-feature-enabled`'s **.NET** bullet still shows the deprecated
 `IsFeatureEnabledAsync(featureKey, distinctId, options?)` facade, and its **Ruby** bullet still
 shows `is_feature_enabled(key, distinct_id, …)` with no default. Both SDKs meet the requirement
 through their snapshot accessor. [#258](https://github.com/PostHog/sdk-specs/pull/258) did exactly
 this fix for PHP; the same edit is owed for .NET and Ruby. See "Scope decisions needed".
 
-**A third watch item, new this run, and the largest one.**
-`flag-rules-v2-local-evaluation`'s "Dates are read in UTC" rests on a premise the feed has since
-outgrown — "the definitions feed does not carry" the project's timezone — and posthog-python 8.17.0
-reads a `timezone` field that the feed now sends, which makes its local results match the flags
-service rather than diverge from it. The spec anticipates this ("a later change can add the
-project's timezone to the feed as an optional field") and
-[#305](https://github.com/PostHog/sdk-specs/pull/305) is that change, still open. Until it merges,
-the matrix scores posthog-python 🟡 on a cell where the SDK is arguably ahead of the contract. This
-is a spec decision, not an SDK fix; see "Scope decisions needed".
+**The third watch item from the previous run is resolved.**
+`flag-rules-v2-local-evaluation`'s "Dates are read in UTC" has been replaced by "Dates are read in
+the project's timezone" ([#305](https://github.com/PostHog/sdk-specs/pull/305), merged 2026-12-15),
+so the contract now matches what posthog-python 8.17.0 and posthog-node already do. The only thing
+left of it is python's cell, queued as item 1 above.

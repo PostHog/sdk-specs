@@ -1,7 +1,7 @@
 ## Context
 
 The row comes from the two clients' source, which is not public, and not from recorded `_meta` keys
-as the 2026-11-28 rows did. A server that records `$mcp_request_meta_keys` can check it against the
+as the 2026-11-28 rows did. A server that records `mcp_request_meta_keys` can check it against the
 `Raycast/` and `RaycastAgents/` User-Agents. Neither app sends a model name in `_meta`, so the model
 rule is unchanged.
 

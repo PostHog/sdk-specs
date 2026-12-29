@@ -92,6 +92,7 @@ the four required keys.
 
 #### Scenario: Minimal feature-flag-called event keeps a listed debug property
 - **GIVEN** the SDK is initialized
+- **AND** the SDK attaches `$recording_status` to the events it captures
 - **AND** minimal `$feature_flag_called` events are configured with the keep list `["$recording_status"]`
 - **WHEN** a gated feature flag call with no experiment is captured
 - **THEN** the captured event's properties include `$recording_status`

@@ -339,15 +339,15 @@ Provider errors, rejected asynchronous results, malformed cache data, and provid
 - **AND** the enqueued event properties should not include "team"
 
 #### Scenario Outline: Cached definitions with another keep list drop the stored ETag (@server)
-- **GIVEN** an SDK fetched flag definitions with ETag `W/"defs-1"`, `minimal_flag_called_events` false, and `minimal_flag_called_events_keep` as `["environment", "is_internal"]`
-- **AND** it then read cached data that differs only in its gate fields, <cached fields>, with the fetch-decision operation returning false
+- **GIVEN** an SDK fetched flag definitions with ETag `W/"defs-1"`, and <fetched fields>
+- **AND** it then read cached data that differs only in its gate fields, with <cached fields>, with the fetch-decision operation returning false
 - **WHEN** it sends its next definitions request
 - **THEN** the request carries no `If-None-Match`
 
-  | cached fields |
-  | `minimal_flag_called_events` false and no `minimal_flag_called_events_keep` |
-  | `minimal_flag_called_events` false and `minimal_flag_called_events_keep` as `["environment"]` |
-  | `minimal_flag_called_events` true and no `minimal_flag_called_events_keep` |
+  | fetched fields | cached fields |
+  | `minimal_flag_called_events` false and `minimal_flag_called_events_keep` as `["environment", "is_internal"]` | `minimal_flag_called_events` false and no `minimal_flag_called_events_keep` |
+  | `minimal_flag_called_events` false and `minimal_flag_called_events_keep` as `["environment", "is_internal"]` | `minimal_flag_called_events` false and `minimal_flag_called_events_keep` as `["environment"]` |
+  | `minimal_flag_called_events` false and no `minimal_flag_called_events_keep` | `minimal_flag_called_events` true and no `minimal_flag_called_events_keep` |
 
 #### Scenario: An invalid keep list is left out of the cached data (@server)
 - **GIVEN** a fresh SDK acceptance test harness
@@ -590,7 +590,7 @@ An SDK release that does not request the version 2 feed reads only `flags`, also
 Why: several SDK releases can share one cache. An SDK without a config version 2 evaluator that found a config version 2 document in `flags` would return `false` for that flag as a local result, with no fallback. A release that read `flags_v2` but polled the legacy feed could keep a config version 2 flag after it changed: the legacy feed leaves the flag out, so its ETag stays the same and the release's conditional request gets `304`.
 
 #### Scenario: The writer keeps config version 2 entries out of flags (@server)
-- **GIVEN** an SDK with `flag-rules-v2-local-evaluation` fetched a version 2 feed with the config version 1 flag "legacy-banner", the config version 2 flag "layout-preview" and the config version 3 flag "future-config-version"
+- **GIVEN** an SDK with `flag-rules-v2-local-evaluation` fetched a version 2 feed with the config version 1 flag "legacy-banner", the config version 2 flag "layout-preview", the config version 3 flag "future-config-version", `minimal_flag_called_events` false, and `minimal_flag_called_events_keep` as `["environment"]`
 - **WHEN** it hands the definitions to its external flag definition cache provider
 - **THEN** the cached `flags` field holds only "legacy-banner"
 - **AND** the cached `flags_v2` field holds "layout-preview" and "future-config-version", in that order

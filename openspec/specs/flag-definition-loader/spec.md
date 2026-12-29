@@ -144,7 +144,7 @@ The SDK SHALL treat an external flag definition cache provider as the canonical 
 - receive freshly fetched definitions after a successful PostHog API load so they can be stored in the shared cache
 - clean up provider resources during SDK shutdown
 
-The cached data SHALL contain the complete local-evaluation definition set: feature flag definitions, group type mapping, cohort definitions, and the top-level `property_matching_version` associated with that snapshot. Older cached data omitting the version SHALL load as legacy; freshly hydrated data omitting it SHALL NOT inherit a previous v2 selector. Every supported provider representation, API projection, on-disk cache, or database-backed definition store SHALL retain the version together with the rules on serialization and hydration. This requirement does not require adding a new cache backend. SDKs MAY expose this as typed data, JSON-compatible maps, or equivalent structures. Shared cache payload field names SHALL use snake_case, matching the flag-definitions endpoint, including `flags`, `group_type_mapping`, `cohorts`, `minimal_flag_called_events`, and `property_matching_version`. SDKs SHALL write and read these canonical field names so that definitions can be shared across SDKs without renaming payload fields.
+The cached data SHALL contain the complete local-evaluation definition set: feature flag definitions, group type mapping, cohort definitions, and the top-level `property_matching_version` associated with that snapshot. Older cached data omitting the version SHALL load as legacy; freshly hydrated data omitting it SHALL NOT inherit a previous v2 selector. Every supported provider representation, API projection, on-disk cache, or database-backed definition store SHALL retain the version together with the rules on serialization and hydration. This requirement does not require adding a new cache backend. SDKs MAY expose this as typed data, JSON-compatible maps, or equivalent structures. Shared cache payload field names SHALL use snake_case, matching the flag-definitions endpoint, including `flags`, `group_type_mapping`, `cohorts`, `minimal_flag_called_events`, `minimal_flag_called_events_keep`, and `property_matching_version`. SDKs SHALL write and read these canonical field names so that definitions can be shared across SDKs without renaming payload fields. When fetched definitions carry `minimal_flag_called_events_keep`, the cached data SHALL carry it unchanged, and cached data without it SHALL load with no keep list (see `feature-flag-called-tracker`, "Per-team keep list for minimal flag-called events"). The cached `minimal_flag_called_events` SHALL be `true` only when the fetched field is exactly `true`. When only the keep list turned the gate on, the SDK SHALL NOT write `true`, because an SDK that predates the list would then minimize without it.
 
 A configured provider is an alternative source of local-evaluation definitions to privileged local-evaluation auth, which "Local-evaluation auth options" defines. The SDK SHALL NOT refuse to load definitions, clear loaded definitions, or fall back to remote per-user evaluation solely because no privileged local-evaluation auth is configured, when a provider is configured. A provider SHALL NOT by itself enable local evaluation: an explicit local-evaluation opt-out, or a disabled client, remains effective.
 
@@ -241,7 +241,7 @@ Provider errors, rejected asynchronous results, malformed cache data, and provid
 - **AND** the SDK should record a flag definition cache warning
 
 #### Scenario: Shared payloads are readable across SDKs
-- **GIVEN** one SDK has fetched definitions containing `flags`, `group_type_mapping`, `cohorts`, `minimal_flag_called_events`, and `property_matching_version`
+- **GIVEN** one SDK has fetched definitions containing `flags`, `group_type_mapping`, `cohorts`, `minimal_flag_called_events`, `minimal_flag_called_events_keep`, and `property_matching_version`
 - **WHEN** that SDK publishes the definitions through its external cache provider
 - **THEN** the shared payload should retain those field names and values
 - **WHEN** another SDK with local evaluation enabled reads that payload through its external cache provider with the fetch-decision operation returning false
@@ -307,6 +307,47 @@ Provider errors, rejected asynchronous results, malformed cache data, and provid
 - **THEN** local feature flag definitions should include flag "beta-ui"
 - **AND** no direct flag definition API request should be sent
 - **AND** the mock server should receive no token exchange requests
+
+#### Scenario: A keep list does not turn on the cached boolean (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token", local evaluation enabled, and an external flag definition cache provider
+- **AND** the cache provider fetch-decision operation returns true
+- **AND** the mock server will return flag definitions with `minimal_flag_called_events` false and `minimal_flag_called_events_keep` as `["environment"]`
+- **WHEN** the flag definition loader refreshes
+- **THEN** the cache provider should receive cache data with `minimal_flag_called_events_keep` as `["environment"]`
+- **AND** that cache data should not carry `minimal_flag_called_events` as true
+
+#### Scenario: Cached data with a keep list keeps the listed keys (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token", local evaluation enabled, and an external flag definition cache provider
+- **AND** the cache provider fetch-decision operation returns false
+- **AND** the cache provider returns cached data with `minimal_flag_called_events` false, `minimal_flag_called_events_keep` as `["environment"]`, and a flag "beta-ui" with `has_experiment` false returning true
+- **AND** a super property "environment" with value "staging" is registered
+- **AND** a super property "team" with value "growth" is registered
+- **WHEN** the flag definition loader refreshes
+- **AND** get feature flag "beta-ui" is called for distinct id "user-123"
+- **THEN** no direct flag definition API request should be sent
+- **AND** the enqueued "$feature_flag_called" event properties should include:
+  | property    | value   |
+  | environment | staging |
+- **AND** the enqueued event properties should not include "team"
+
+#### Scenario: Cached data without a keep list loads with no keep list (@server)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token", local evaluation enabled, and an external flag definition cache provider
+- **AND** the cache provider fetch-decision operation returns false
+- **AND** the cache provider returns cached data with `minimal_flag_called_events` true, no `minimal_flag_called_events_keep`, and a flag "beta-ui" with `has_experiment` false returning true
+- **AND** a super property "environment" with value "staging" is registered
+- **WHEN** the flag definition loader refreshes
+- **AND** get feature flag "beta-ui" is called for distinct id "user-123"
+- **THEN** the enqueued "$feature_flag_called" event should be minimized per the allowlist
+- **AND** the enqueued event properties should not include "environment"
 
 ### Requirement: Definition snapshots retain the property matching version
 

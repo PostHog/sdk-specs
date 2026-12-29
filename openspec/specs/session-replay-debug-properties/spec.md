@@ -1028,8 +1028,8 @@ and not the optional bundle.
 ### Requirement: Attach the disabled shape when replay is not configured
 
 A mobile SDK SHALL attach `$recording_status: disabled` to every captured event except
-`$snapshot` and the minimal `$feature_flag_called` envelope even when session replay is not
-configured at all (no replay integration installed, or the platform module that provides it is
+`$snapshot` and a minimal `$feature_flag_called` envelope whose keep list does not name the key,
+even when session replay is not configured at all (no replay integration installed, or the platform module that provides it is
 absent) — an event captured under these conditions is exactly the case the OOM investigation
 that motivated this spec needed to distinguish from an active or buffering replay. In that state
 `$recording_status` is the only replay key the SDK attaches: the trigger statuses and

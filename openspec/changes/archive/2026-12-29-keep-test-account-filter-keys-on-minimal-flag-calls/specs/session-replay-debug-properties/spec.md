@@ -252,3 +252,70 @@ active") is not yet in the repo.
   session has passed the minimum duration
 - **WHEN** any event other than `$snapshot` is captured
 - **THEN** the event's `$recording_status` is `active`
+
+### Requirement: Attach the disabled shape when replay is not configured
+
+A mobile SDK SHALL attach `$recording_status: disabled` to every captured event except
+`$snapshot` and a minimal `$feature_flag_called` envelope whose keep list does not name the key,
+even when session replay is not configured at all (no replay integration installed, or the platform module that provides it is
+absent) — an event captured under these conditions is exactly the case the OOM investigation
+that motivated this spec needed to distinguish from an active or buffering replay. In that state
+`$recording_status` is the only replay key the SDK attaches: the trigger statuses and
+`$sdk_debug_replay_internal_buffer_length` come from the integration and are absent, and so are
+`$sdk_debug_replay_capture_mode` and `$sdk_debug_session_start`. There is no fallback optional
+bundle. An eligible SDK event carries the same single replay key as a custom event, plus the
+queue-depth key while the queue is backed up. This is the not-configured case of "Attach only the
+disabled shape while replay is intentionally off".
+
+This is a deliberate mobile divergence from posthog-js. The browser attaches no replay debug key
+when the session-recording extension is not instantiated — `calculateEventProperties` requires
+`this.sessionRecording` before merging, so a browser build without session recording (or in
+cookieless mode, where the extension is never created) carries no `$recording_status` at all.
+When the extension exists but the lazy recorder has not loaded, the browser attaches
+`{ $recording_status: <extension status> }` plus the session-persisted replay debug keys, each
+tier filtered as usual, except while replay is intentionally off, when it attaches only
+`$recording_status: disabled`.
+
+Reference: posthog-js `origin/main` `16e3f63b9` — `if (this.sessionRecording)` guards the merge
+(`packages/browser/src/posthog-core.ts:2304-2313`); the pre-load fallback is
+`SessionRecording.sdkDebugProperties`
+(`packages/browser/src/extensions/replay/session-recording.ts:487-499`, the
+`{ $recording_status: this.status }` arm at `:497`, the session-persisted keys read first at
+`:489-496`); the extension is created only when `ext.sessionRecording && !startInCookielessMode`
+(`posthog-core.ts:1180` at `928990ded`; not re-read at `16e3f63b9`). posthog-ios `origin/main`
+`88f4b6b56` — the no-integration fallback sets `$recording_status: disabled` and
+`$sdk_debug_replay_capture_mode` on iOS and only `$recording_status: disabled` on other Apple
+platforms (`PostHog/PostHogSDK.swift:703-713`); `$sdk_debug_session_start` comes from the session
+manager (`:633-635`, merged at `:714`). This change removes both extra keys from that fallback.
+The contract mobile SDKs port is the single-key fallback.
+
+Covering test: posthog-js `packages/browser/src/__tests__/posthog-core-also.test.ts:835-850`
+("returns calculated properties" — the extension is present but not started, so a custom event
+carries `$recording_status: 'disabled'` and no other replay key); no posthog-js test asserts the
+no-extension case. posthog-ios `PostHogTests/PostHogSDKTest.swift:474` ("reports disabled
+recording status with no replay keys on non-iOS platforms") at `88f4b6b56`. Planned (mobile): with
+no integration installed, a custom event and an eligible event the window allows both carry
+`$recording_status: disabled` and no other replay key. Android's `PostHogTest.kt` "with no
+handler" is not yet in the repo.
+
+#### Scenario: No replay integration installed still reports disabled
+- **GIVEN** a mobile SDK is initialized with no session replay integration installed
+- **WHEN** a custom event is captured
+- **THEN** the event's `$recording_status` is `disabled`
+- **AND** the event's properties include neither `$sdk_debug_replay_capture_mode` nor
+  `$sdk_debug_session_start`
+
+#### Scenario: No replay integration installed adds nothing to an eligible event (mobile)
+- **GIVEN** a mobile SDK is initialized with no session replay integration installed
+- **AND** no accepted event in the last 30 seconds carried the optional bundle
+- **WHEN** a `$screen` event is captured
+- **THEN** the event's `$recording_status` is `disabled`
+- **AND** the event's properties include neither `$sdk_debug_session_start` nor
+  `$sdk_debug_replay_capture_mode`
+
+#### Scenario: No session-recording extension attaches nothing (browser)
+- **GIVEN** posthog-js is initialized without the session-recording extension (not bundled, or
+  cookieless mode)
+- **WHEN** a `$pageview` event is captured
+- **THEN** the event's properties include neither `$recording_status` nor any
+  `$sdk_debug_replay_*` key

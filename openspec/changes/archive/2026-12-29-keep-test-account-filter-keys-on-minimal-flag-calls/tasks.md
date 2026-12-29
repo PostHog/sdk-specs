@@ -5,6 +5,7 @@
 - [x] 1.3 Modify `External flag definition cache providers` in `flag-definition-loader` so the shared cache carries `minimal_flag_called_events_keep`
 - [x] 1.4 Modify `Loading the version 2 feed` in `flag-rules-v2-local-evaluation` so the version 2 feed carries the list
 - [x] 1.5 Modify `Exposure capture is built in one best-effort step` in `experiment-exposure` so the event-build step takes the list
+- [x] 1.6 Modify `session-replay-debug-properties` and `capture` so their rules for a minimized event except a key that the keep list names
 
 ## 2. Validation
 
@@ -19,3 +20,4 @@
 - [ ] 3.4 Server SDKs (python, go, ruby, php, dotnet, rs, java, node): read the list from `/flags` and the definitions payload, and round-trip `minimal_flag_called_events_keep` through external cache providers
 - [ ] 3.5 Acceptance harness: bind the steps that set `minimalFlagCalledEventsKeep` and `minimal_flag_called_events_keep`, then move the scenarios into `acceptance/private/feature-flag-called-tracker.feature`
 - [ ] 3.6 posthog-sdk-test-harness: add the optional `minimal_flag_called_events_keep` (array of strings) to `contracts/feature_flag_rules_v2/schemas/definitions_v2.schema.json`, which rejects unknown top-level fields, before the server sends the field on the version 2 feed
+- [ ] 3.7 posthog.com: add `minimal_flag_called_events_keep` to the external cache provider docs that list `minimal_flag_called_events`, when the server SDK changes ship

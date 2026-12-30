@@ -1,16 +1,15 @@
 ## Why
 
-The non-normative note in "Per-team keep list for minimal flag-called events", added in PostHog/sdk-specs#359, says that the server leaves out keys that capture or ingestion set, because those keys survive minimization anyway. The server does not leave them out. Ingestion sets keys such as `$ip` and `$geoip_*` only on some events, and on the others a test-account filter reads the value that the caller sent, so a minimized event has to keep it.
+The non-normative note in "Per-team keep list for minimal flag-called events", added in PostHog/sdk-specs#359, says which kinds of filter entry add a key to the list and which keys the server leaves out. Those details do not match the server. For example, the note says that the server leaves out keys that capture or ingestion set, but a minimized event can lose such a key, so the server lists it.
 
-The note also does not say that a filter entry on `$active_feature_flags` or `$feature_flags` makes the server fail closed, or which properties a virtual property expands to.
+The server's rules for single keys change as capture, ingestion and filters change, so a note that lists them goes out of date. SDKs do not need them, because they use every entry as sent.
 
 ## What Changes
 
-- `feature-flag-called-tracker`: the note on how the server builds the list says that
-  - the list includes every event property key that a filter reads, such as `distinct_id`, `$ip`, `$geoip_*` and `$group_0` to `$group_4`;
-  - an `event_metadata` entry adds no key, because it reads event columns;
-  - `$virt_is_bot` expands to both `$ip` and `$raw_user_agent`, but `$virt_mcp_harness` adds no key;
-  - an entry on `$active_feature_flags` or `$feature_flags` fails closed, like a `hogql` entry.
+- `feature-flag-called-tracker`: the note on how the server builds the list states the principle and names no keys or entry types:
+  - the list names the event properties that the team's test-account filter reads, directly or through capture and ingestion;
+  - it holds names only, never filter values;
+  - the server sends neither the list nor a `true` boolean when it cannot show that the list is complete, or when the list would name something that a reader of the flags responses may not see.
 
 The archived change `2026-12-29-keep-test-account-filter-keys-on-minimal-flag-calls` keeps its original note and its mention of "leave-outs" as history. This change supersedes them.
 

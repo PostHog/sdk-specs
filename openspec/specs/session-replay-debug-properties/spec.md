@@ -60,7 +60,8 @@ keys a `$snapshot` event MAY carry are the browser's four drop counters (see "`$
 MAY carry the browser's replay drop counters"). When the outgoing event is the minimal
 `$feature_flag_called` envelope (the allowlisted properties sent when the call is gated and the
 flag has no experiment), the SDK SHALL strip `$recording_status` and every `$sdk_debug_*` key
-along with everything else not on that allowlist; the full `$feature_flag_called` envelope carries
+along with everything else not on that allowlist, except a key that the team's keep list names (see
+`feature-flag-called-tracker`, "Per-team keep list for minimal flag-called events"); the full `$feature_flag_called` envelope carries
 the required keys like any other event.
 
 Reference: posthog-js `origin/main` `928990ded` (posthog-js#5144) — `REQUIRED_REPLAY_PROPERTIES`
@@ -114,10 +115,18 @@ the four required keys.
 
 #### Scenario: Minimal feature-flag-called event strips debug properties
 - **GIVEN** the SDK is initialized
-- **AND** minimal `$feature_flag_called` events are configured
+- **AND** minimal `$feature_flag_called` events are configured with no keep list
 - **WHEN** a gated feature flag call with no experiment is captured
 - **THEN** the captured event's properties include neither `$recording_status` nor any
   `$sdk_debug_*` key
+
+#### Scenario: Minimal feature-flag-called event keeps a listed debug property
+- **GIVEN** the SDK is initialized
+- **AND** the SDK attaches `$recording_status` to the events it captures
+- **AND** minimal `$feature_flag_called` events are configured with the keep list `["$recording_status"]`
+- **WHEN** a gated feature flag call with no experiment is captured
+- **THEN** the captured event's properties include `$recording_status`
+- **AND** they include no `$sdk_debug_*` key
 
 #### Scenario: Full feature-flag-called event carries debug properties
 - **GIVEN** the SDK is initialized
@@ -407,7 +416,8 @@ that threshold. Every first-party mobile SDK, including wrappers that build thei
 Native, Flutter desktop), omits it below its current flush threshold.
 
 When the key is attached, it SHALL be attached the same way on every captured event except
-`$snapshot` and the minimal `$feature_flag_called` envelope, whether or not the event is eligible,
+`$snapshot` and a minimal `$feature_flag_called` envelope whose keep list does not name the key,
+whether or not the event is eligible,
 whether or not a window is open, and whether or not session replay is configured or
 intentionally off. The depth is read when the event's properties are built. It is a
 point-in-time value and SHALL be stripped from the mobile crash-context snapshot like the other
@@ -610,8 +620,8 @@ distinct from remote-config enablement); `paused`, `lazy_loading`, `awaiting_con
 SDKs.
 
 `$recording_status` is a required key, so the value is observable on every non-`$snapshot` event
-except the minimal `$feature_flag_called` envelope, and, on mobile, on the crash-context
-snapshot.
+except a minimal `$feature_flag_called` envelope whose keep list does not name the key, and, on
+mobile, on the crash-context snapshot.
 
 Reference: the full value set is `sessionRecordingStatuses`
 (`packages/browser/src/extensions/replay/external/triggerMatching.ts:85-96` at posthog-js
@@ -1018,8 +1028,8 @@ and not the optional bundle.
 ### Requirement: Attach the disabled shape when replay is not configured
 
 A mobile SDK SHALL attach `$recording_status: disabled` to every captured event except
-`$snapshot` and the minimal `$feature_flag_called` envelope even when session replay is not
-configured at all (no replay integration installed, or the platform module that provides it is
+`$snapshot` and a minimal `$feature_flag_called` envelope whose keep list does not name the key,
+even when session replay is not configured at all (no replay integration installed, or the platform module that provides it is
 absent) — an event captured under these conditions is exactly the case the OOM investigation
 that motivated this spec needed to distinguish from an active or buffering replay. In that state
 `$recording_status` is the only replay key the SDK attaches: the trigger statuses and

@@ -374,7 +374,7 @@ The SDK SHALL build a read's `$feature_flag_called` and `$experiment_exposure` e
 
 - the flag key;
 - the evaluation details that supplied the value: the value, `failed`, `reason` and `metadata`;
-- the read's context: whether the value was bootstrapped or overridden, whether local evaluation produced the details (and the definitions-loaded time when it did), the request ID, evaluation time and any error the read reports, the capture context (distinct ID and groups), the SDK's event settings such as the minimal-event gate, and the read's feature flag event decision.
+- the read's context: whether the value was bootstrapped or overridden, whether local evaluation produced the details (and the definitions-loaded time when it did), the request ID, evaluation time and any error the read reports, the capture context (distinct ID and groups), the SDK's event settings such as the minimal-event gate and the keep list from the same source (see "Per-team keep list for minimal flag-called events" in `feature-flag-called-tracker`), and the read's feature flag event decision.
 
 The step SHALL NOT read the value the read returned, flag definitions, other flags' records, or results cached from other evaluations. A wrapper that holds the same evaluation details and context, such as an OpenFeature provider hook, can then reuse the step and produce the same events.
 

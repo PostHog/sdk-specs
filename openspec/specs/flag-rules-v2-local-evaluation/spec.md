@@ -41,7 +41,7 @@ Why: an SDK without a config version 2 evaluator reads a config version 2 docume
 
 ### Requirement: Loading the version 2 feed
 
-The SDK SHALL read the version 2 feed as it reads the legacy feed: `flags`, `group_type_mapping`, `cohorts`, and the optional `minimal_flag_called_events`, `property_matching_version` and `timezone` (see "Dates are read in the project's timezone"). The `flags` list holds config version 1 entries, exactly as the legacy feed carries them, and config version 2 entries, inactive ones included. For a project without config version 2 flags, the flags service answers `v=2` with the legacy body and its ETag. The SDK SHALL load that body as a complete version 2 feed, and its results SHALL NOT change.
+The SDK SHALL read the version 2 feed as it reads the legacy feed: `flags`, `group_type_mapping`, `cohorts`, and the optional `minimal_flag_called_events`, `minimal_flag_called_events_keep`, `property_matching_version` and `timezone` (see "Dates are read in the project's timezone"). The `flags` list holds config version 1 entries, exactly as the legacy feed carries them, and config version 2 entries, inactive ones included. For a project without config version 2 flags, the flags service answers `v=2` with the legacy body and its ETag. The SDK SHALL load that body as a complete version 2 feed, and its results SHALL NOT change.
 
 The flags service also answers `v=2` with the legacy body and its ETag while a project's version 2 entry is missing or cannot be read, for a project with config version 2 flags too. The SDK loads that body the same way. The project's config version 2 flags then have no local definition until a later response carries them, as for a key the feed leaves out.
 
@@ -430,4 +430,3 @@ An SDK SHALL replay in process, through its config version 2 evaluator, every ca
 - **GIVEN** an SDK release that evaluates config version 2 flags but does not yet request `v=2`
 - **WHEN** its harness adapter reports its capabilities
 - **THEN** it does not declare `feature_flags_local_evaluation_v2`
-

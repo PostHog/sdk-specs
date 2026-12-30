@@ -12,8 +12,9 @@ size can only be recorded when the call happens.
   handle.
 - Record it for `isError` results and count binary content at its base64 length. Leave it out when there
   is no result or it cannot be serialized.
-- **Record it with response capture off.** This adds one number per call to what is collected from hosts
-  that turned response capture off. It carries no content. Reviewers who object should say so here.
+- **Record it with response capture off, rounded up to 1,024 bytes.** This adds one coarse number per
+  call to what is collected from hosts that turned response capture off. The exact size would reveal
+  short answers, such as `true` or `false`.
 - Say in "Payload capture" that measuring is not part of the work that option skips.
 
 ## Capabilities

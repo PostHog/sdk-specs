@@ -12,8 +12,11 @@ gives the same number for the same tool.
   only what the tool returned, and newer revisions add `resultType`. None of that is tool output.
 - **Before the SDK's own changes.** Redaction and truncation shrink the payload, and the handle appears
   only on some calls, so either would make a tool's size depend on analytics settings.
-- **Recorded with response capture off.** Those hosts have no other way to see the size, and it is a
-  number. The cost is new work on a path the "Payload capture" rule had emptied. That rule exists because
+- **Recorded with response capture off, rounded up to 1,024 bytes.** Those hosts have no other way to see
+  the size. The exact one is a side channel: `true` counts 43 bytes and `false` 44, `denied` 45 and
+  `approved` 47, and parameters are captured by default. Rounding hides differences between short answers
+  and keeps large results visible. It does not hide a short answer from one of several kilobytes, and a
+  sum over many small calls overcounts. The cost is new work on a path the "Payload capture" rule had emptied. That rule exists because
   building a payload took about 120 ms for 0.7 MB (PostHog/posthog-python#1346). Most of that is copying,
   sanitizing, and truncating; one native serialization of a 1 MB result takes about a millisecond. The
   SDK PRs report their measurements.
@@ -26,8 +29,10 @@ gives the same number for the same tool.
 - **A token count.** Rejected: it needs a tokenizer per model, which is a heavy dependency and slow on
   large results, and the server does not know which model reads the result.
 - **The length of `$mcp_response`.** Rejected: it is cut to 102,400 bytes and absent with capture off.
-- **No size with response capture off, or a separate option for it.** An option can still be added if a
-  host objects to the number. The before-send hook removes it until then.
+- **The exact size with response capture off.** Rejected for the side channel above.
+- **No size with response capture off, or a separate option for it.** The first hides large results on the
+  servers that cannot find them any other way. An option can still be added if a host objects to the
+  number or to the measuring; the before-send hook removes only the number.
 - **The bytes on the wire.** Rejected: they include the JSON-RPC envelope and transport framing, and the
   SDK does not see them.
 

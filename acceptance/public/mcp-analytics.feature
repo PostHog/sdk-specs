@@ -885,6 +885,28 @@ Feature: MCP analytics
     Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 55
 
   @server
+  Scenario: A result's size does not count the conversation handle
+    Given an instrumented MCP server with a tool "search_docs" that returns the text "Found 3 results"
+    When the MCP client calls tool "search_docs" with JSON arguments:
+      """application/json
+      {"query":"flags"}
+      """
+    And pending captures are flushed
+    Then the MCP client result should end with a conversation_id text block
+    And the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 54
+
+  @server
+  Scenario: A result's size counts media in full
+    Given an instrumented MCP server with a tool "screenshot" that returns an "image/png" image block with 20000 characters of base64 data
+    When the MCP client calls tool "screenshot" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 20063
+    And the "$mcp_tool_call" event property "$mcp_response" should not contain image data
+
+  @server
   Scenario: A result's size counts its structured content
     Given an instrumented MCP server with a tool "count" that returns structured content and a text block, both:
       """application/json
@@ -908,16 +930,41 @@ Feature: MCP analytics
     Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 55
 
   @server
-  Scenario: With response capture off, only the result's size is recorded
+  Scenario: With response capture off, only the result's rounded size is recorded
     Given an instrumented MCP server with response capture disabled and a tool "search_docs" that returns the text "Found 3 results"
     When the MCP client calls tool "search_docs" with JSON arguments:
       """application/json
       {"query":"flags"}
       """
     And pending captures are flushed
-    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 54
+    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 1024
     And the "$mcp_tool_call" event should not have property "$mcp_response"
     And no received event should contain "Found 3 results"
+
+  @server
+  Scenario: A result's size is taken before redaction
+    Given an instrumented MCP server with a tool "get_user" that returns structured content and a text block, both:
+      """application/json
+      {"user":"ada","password":"hunter2"}
+      """
+    When the MCP client calls tool "get_user" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 138
+    And the "$mcp_tool_call" event property "$mcp_response" should not contain "hunter2"
+
+  @server
+  Scenario: A result's size is taken before truncation
+    Given an instrumented MCP server with a tool "export" that returns a text block of 2000000 ASCII letters
+    When the MCP client calls tool "export" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 2000039
+    And the "$mcp_tool_call" event's serialized properties should be at most 102400 bytes
 
   @server
   Scenario: A very large response still produces a bounded event

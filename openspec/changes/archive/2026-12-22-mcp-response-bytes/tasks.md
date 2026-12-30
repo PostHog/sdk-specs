@@ -1,7 +1,8 @@
 ## 1. Spec delta
 
 - [x] 1.1 Add the **Response size** requirement with scenarios for plain text, multi-byte text,
-  structured content, an error, response capture off, the conversation handle, and media
+  structured content, an error, response capture off, the conversation handle, media, truncation, and
+  redaction
 - [x] 1.2 Modify **Payload capture** to say measuring is not part of the skipped work
 - [x] 1.3 Add `$mcp_response_bytes` to "Property reference" and to the response capture row of
   "Configuration"

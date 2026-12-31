@@ -314,6 +314,18 @@ Feature: Experiment Exposure
     Then exactly one event named "$feature_flag_called" should be enqueued for flag "checkout-flow"
     And exactly one event named "$experiment_exposure" should be enqueued for flag "checkout-flow"
 
+  @client
+  Scenario: Opt-out clears the exposure dedupe namespace
+    Given the SDK is initialized with token "test-token" and request batching enabled
+    And the loaded flags response has a complete experiment split for "checkout-flow" with value true, rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"
+    And get feature flag "checkout-flow" is called before flushing
+    When opt out is called
+    And opt in is called
+    And get feature flag "checkout-flow" is called again
+    And flush is called
+    Then the mock server should receive one "$experiment_exposure" event for flag "checkout-flow" with "$feature_flag_variant_key" equal to "test"
+    And no pre-opt-out "$experiment_exposure" event should have been delivered
+
   # Feature flag event decision
 
   @requires:flag_event_default

@@ -17,6 +17,8 @@ availability), the requirement notes the allowed variation explicitly.
 
 Logs is a **separate pipeline** from analytics events (`capture`) and from session replay: its
 own queue, its own endpoint (`/i/v1/logs`), and its own flush timer.
+On client SDKs, `optOut()` discards pending and retrying log batches alongside other SDK queues
+(see `opt-in`).
 ## Requirements
 ### Requirement: Public capture API
 

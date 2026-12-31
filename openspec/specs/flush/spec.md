@@ -111,7 +111,7 @@ Ruby `at_exit` and the JVM hook also run on SIGTERM, SIGINT, `exit` and `System.
 - **retry-queue / event-batcher** — `flush()` forces those internal components to attempt immediate delivery.
 - **shutdown / close** — often implemented as `flush()` plus worker/timer teardown.
 - **session replay / snapshot queues** — some client SDKs flush these alongside normal analytics events.
-- **opt-out / consent gating** — if the SDK is opted out, future enqueue is blocked; already-queued events may or may not still be flushed depending on SDK policy.
+- **opt-out / consent gating** — per `opt-in`, `optOut()` blocks future enqueue, discards pending queued and retrying events, and stops multi-batch drains before dispatching another batch, so `flush()` while opted out has no queued events to send (except where browser `cookieless_mode: 'on_reject'` continues cookieless capture). Callers that need a final pre-opt-out event delivered must flush before calling `optOut()`.
 
 ## Requirements
 

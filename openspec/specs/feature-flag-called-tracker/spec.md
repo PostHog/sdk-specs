@@ -36,9 +36,9 @@ In some SDKs, `shouldTrack` and `markSeen` are combined into one atomic "add if 
 2. **Check whether this combination was already reported.**
 3. **Suppress duplicate tracking events.** If the same combination has already been seen, do not emit another `$feature_flag_called` event.
 4. **Allow new tracking when the response or evaluation context changes.** If a flag's value changes for the same key, or if a server-side call evaluates the same flag/value for a different `distinct_id` or group context, allow a new `$feature_flag_called` event.
-5. **Reset on flag change and lifecycle boundaries.** When feature flag state changes, caches are reset, identity is reset, or the SDK is closed/shut down, clear the dedupe tracker so post-reset/reloaded SDK state can emit fresh tracking events and shutdown state cannot leak across SDK lifetimes. On client-side flag reloads, SDKs MAY retain the tracker if they can reliably compare the complete relevant flag state before and after reload (including flag keys, values, payloads, and other cached flag metadata used by accessors) and determine it is unchanged; otherwise, they SHOULD clear the tracker after reload.
+5. **Reset on flag change and lifecycle boundaries.** When feature flag state changes, caches are reset, identity is reset, opt-out takes effect (per `opt-in`), or the SDK is closed/shut down, clear the dedupe tracker so post-reset/reloaded/post-opt-in SDK state can emit fresh tracking events and shutdown state cannot leak across SDK lifetimes. On client-side flag reloads, SDKs MAY retain the tracker if they can reliably compare the complete relevant flag state before and after reload (including flag keys, values, payloads, and other cached flag metadata used by accessors) and determine it is unchanged; otherwise, they SHOULD clear the tracker after reload.
 6. **Expose tracking controls unevenly at the wrapper layer when applicable.** For example, Flutter 5.x takes an optional per-call `sendFeatureFlagEvent` on `getFeatureFlag(...)` and `isFeatureEnabled(...)`, and `sendEvent` (default `true`) on `getFeatureFlagResult(...)`; Flutter 6.0 (unreleased) takes the optional `sendFeatureFlagEvent` on all three. When the caller omits it, the read follows `PostHogConfig.sendFeatureFlagEvent` on iOS, Android and desktop rather than forcing tracking on. On web, Flutter currently leaves the option unset and posthog-js applies its own default, a known gap against the client-level default requirement. `getFeatureFlagPayload(...)` emits no tracking event and takes no flag; Flutter 6.0 removes it.
-7. **Cap memory usage where needed.** Larger-scale implementations evict old entries using bounded maps or LRU-style caches. When a bounded tracker reaches its capacity, it SHOULD evict the oldest or least-recently-used entries incrementally. Capacity pressure SHOULD NOT clear the entire tracker, because doing so can flood analytics with duplicate `$feature_flag_called` events. Full tracker clears are reserved for explicit lifecycle/context boundaries such as observed flag-state change/cache reset, identity reset, or SDK close/shutdown.
+7. **Cap memory usage where needed.** Larger-scale implementations evict old entries using bounded maps or LRU-style caches. When a bounded tracker reaches its capacity, it SHOULD evict the oldest or least-recently-used entries incrementally. Capacity pressure SHOULD NOT clear the entire tracker, because doing so can flood analytics with duplicate `$feature_flag_called` events. Full tracker clears are reserved for explicit lifecycle/context boundaries such as observed flag-state change/cache reset, identity reset, opt-out (`opt-in`), or SDK close/shutdown.
 
 ## State & lifecycle
 
@@ -59,6 +59,7 @@ In some SDKs, `shouldTrack` and `markSeen` are combined into one atomic "add if 
 - Client SDKs MAY keep tracker state across a flag reload when they can reliably compare the complete relevant flag state and determine it is unchanged.
 - Capacity-based eviction SHOULD remove only selected old/LRU entries instead of clearing the entire tracker.
 - SDKs that support identity reset flows MUST clear the tracker because the relevant flag-evaluation context changed.
+- Client SDKs MUST clear the tracker whenever `optOut()` / `opt_out_capturing()` takes effect (excluding browser cookieless no-ops or already-cookieless calls, per `opt-in`) so an unsent or unacknowledged `$feature_flag_called` event is not silently suppressed after a subsequent `optIn()`.
 - SDK close/shutdown flows MUST clear the tracker so in-memory dedupe state does not outlive the SDK instance.
 - Wrapper SDKs may not own a separate tracker at all. Flutter inherits tracker lifecycle from the underlying native/browser SDKs on iOS, macOS, Android and web; on Windows and Linux its pure-Dart client owns the tracker.
 
@@ -80,9 +81,10 @@ In some SDKs, `shouldTrack` and `markSeen` are combined into one atomic "add if 
 - **`get-feature-flag-payload`** — some SDKs route payload lookups through the same tracking/dedupe machinery, while others suppress tracking or expose only a compatibility wrapper.
 - **feature-flag cache reloads** — reset the tracker when relevant flag state may have changed. SDKs MAY avoid clearing on reload when they can reliably compare the complete relevant cached flag state, including values and payloads, and determine it is unchanged.
 - **identity resets / context changes** — clear the tracker because subsequent evaluations use a new user context.
+- **opt-out (`opt-in`)** — clears the tracker on client SDKs whenever opt-out takes effect (excluding browser cookieless no-ops or already-cookieless calls) so unsent or unacknowledged `$feature_flag_called` events are emitted again after a subsequent `optIn()`.
 - **server-side group context** — where groups are provided for feature-flag evaluation, the group type/key mapping is part of the dedupe context so the same user, flag, and value can be tracked separately for different group evaluations. Equivalent group mappings should dedupe even if represented in a different map/dictionary order.
 - **SDK close / shutdown** — clears the tracker as part of teardown so dedupe state does not leak across SDK lifetimes.
-- **`experiment-exposure`** — a tracked read of a config version 2 experiment split also emits `$experiment_exposure`. That event has its own bounded dedupe namespace, which identity reset and shutdown clear but a flags reload does not. The two events dedupe independently.
+- **`experiment-exposure`** — a tracked read of a config version 2 experiment split also emits `$experiment_exposure`. That event has its own bounded dedupe namespace, which identity reset, opt-out (per `opt-in`), and shutdown clear but a flags reload does not. The two events dedupe independently.
 
 ## Requirements
 
@@ -1329,3 +1331,23 @@ Why: queries with "filter test accounts" on check each event-property entry of t
   | property    | value   |
   | environment | staging |
 - **AND** the enqueued event properties should not include "team"
+
+### Requirement: Tracker clears on opt-out
+
+Whenever a client SDK's `optOut()` or `opt_out_capturing()` takes effect (excluding browser cookieless no-ops or already-cookieless calls, per `opt-in`), the SDK SHALL clear the `$feature_flag_called` deduplication tracker so that a flag read whose event was unsent or unacknowledged is not silently suppressed after a subsequent `optIn()`.
+
+#### Scenario: Tracker clears on opt-out (@client)
+- **GIVEN** a fresh SDK acceptance test harness
+- **AND** the SDK clock is fixed at "2025-01-01T00:00:00Z"
+- **AND** persistent storage is empty
+- **AND** the mock PostHog server is reset
+- **GIVEN** the SDK is initialized with token "test-token" and request batching enabled
+- **AND** cached feature flags are:
+  | key     | value |
+  | beta-ui | true  |
+- **AND** get feature flag "beta-ui" is called before flushing
+- **WHEN** opt out is called
+- **AND** opt in is called
+- **AND** get feature flag "beta-ui" is called again
+- **AND** flush is called
+- **THEN** the mock server should receive one "$feature_flag_called" event for flag "beta-ui"

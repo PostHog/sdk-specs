@@ -113,7 +113,7 @@ nextDelay(attempt): Duration
 - **`capture` / `identify` / `alias` / `group-identify`** — feed events into the retry queue.
 - **persistent storage** — backs durable queues on client SDKs that survive restarts.
 - **HTTP client / transport** — supplies retryable vs non-retryable errors.
-- **consent gating / opt-out** — may prevent enqueue entirely or clear queued events in some SDKs.
+- **consent gating / opt-out** — per `opt-in`, opting out prevents new enqueue, discards pending queued and retrying records, stops retry timers, and prevents late failure callbacks of in-flight pre-opt-out requests from re-enqueueing retries (while preserving browser `cookieless_mode: 'on_reject'` cookieless capture).
 - **before-send-hook / wrapper preprocessing** — some wrappers can modify or drop events before they ever reach the queue. Flutter's Dart `beforeSend` callbacks and exception/screen preprocessing run before delegated native/browser enqueue.
 - **flush()** — forces the retry queue to attempt immediate delivery.
 ## Requirements
@@ -173,7 +173,7 @@ The SDK SHALL implement the canonical `retry-queue` behavior described by this s
 
 When an SDK owns a bounded durable queue, it MUST retain the affected queue entries after a retryable delivery failure, including when the failure-driven flush sequence exhausts its retry-count budget. Exhausting that budget MAY end the active sequence, but MUST NOT delete or clear queued entries.
 
-A durable queue entry MAY be removed only when its exact entry is acknowledged successfully, it receives a terminal non-retryable disposition, capacity eviction selects it, or an explicit documented lifecycle operation clears it. Retry attempts MUST use bounded backoff, and later independent flush triggers MUST be able to retry retained entries subject to the current cooldown.
+A durable queue entry MAY be removed only when its exact entry is acknowledged successfully, it receives a terminal non-retryable disposition, capacity eviction selects it, or an explicit documented lifecycle operation clears it (such as `optOut()`, per `opt-in`). Retry attempts MUST use bounded backoff, and later independent flush triggers MUST be able to retry retained entries subject to the current cooldown.
 
 #### Scenario: Pre-response transport failures exceed the retry budget
 - **GIVEN** a bounded durable queue containing event "Keep Me"

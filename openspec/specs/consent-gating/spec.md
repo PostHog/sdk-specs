@@ -35,7 +35,7 @@ shouldEnqueue(eventType): boolean
 4. **Apply richer consent semantics where supported.** Browser-class SDKs may include tri-state consent, Do Not Track, and cookieless-mode logic instead of a simple boolean gate.
 5. **Gate more than events.** Consent gating may also control installation of integrations, persistence, session replay, surveys, or exception capture.
    - Flutter adds a wrapper-layer gate here: `optOut()` explicitly uninstalls its Dart-side error autocapture integration before delegating to the platform SDK, so consent changes affect wrapper-managed integrations as well as the underlying native/browser capture path.
-6. **React immediately to consent changes.** Once the opt state changes, future operations use the new gating decision without waiting for network confirmation.
+6. **React immediately to consent changes.** Once the opt state changes, future operations use the new gating decision without waiting for network confirmation, and opting out discards pending queued and retrying deliveries per `opt-in` (while preserving browser `cookieless_mode: 'on_reject'` cookieless capture).
 
 ## State & lifecycle
 
@@ -53,7 +53,7 @@ Usually none directly; this component mostly reads state written by `optIn` / `o
 ### Lifecycle behavior
 
 - Before the SDK is initialized, many implementations conservatively behave as opted out / disabled.
-- After `optOut()`, future event-producing calls are blocked immediately.
+- After `optOut()`, future event-producing calls are blocked immediately and pending queued/retrying events are discarded per `opt-in` (subject to browser `cookieless_mode: 'on_reject'`).
 - After `optIn()`, future event-producing calls are allowed again immediately.
 - Browser consent gating may continue permitting capture in cookieless mode even when the user has explicitly rejected tracking.
 - Wrapper SDKs may also expose disabled-state fallbacks on unsupported platforms. For example, Flutter's mobile/native bridge returns `true` from `isOptOut()` when the current platform is unsupported, treating the unavailable SDK as effectively opted out.
@@ -72,7 +72,7 @@ Usually none directly; this component mostly reads state written by `optIn` / `o
 
 ## Interactions
 
-- **`opt-in` / `opt-out`** — mutate the state this component reads.
+- **`opt-in` / `opt-out`** — mutate the state this component reads and govern queue/retry cancellation and optimistic deduplication reset on opt-out (see `opt-in`).
 - **`capture` / `identify` / `group` / `alias`** — commonly consult consent gating before any event construction or enqueue.
 - **exception capture** — often separately gated to avoid collecting crash data while opted out. A crash recorded by a platform mechanism and reconstructed on a later launch follows the consent state at crash time, per the `opt-in` requirement "Deferred crash reports honour consent at crash time".
 - **persistent storage** — browser consent gating may also influence whether persistence itself remains enabled.

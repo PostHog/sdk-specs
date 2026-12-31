@@ -20,6 +20,8 @@ allowed variation explicitly.
 
 Traces is a **separate pipeline** from analytics events (`capture`), from logs, and from
 session replay: its own queue, its own endpoint (`/i/v1/traces`), and its own flush triggers.
+On client SDKs, `optOut()` discards pending and retrying span batches alongside other SDK queues
+(see `opt-in`).
 It is also distinct from the `tracing-headers` capability (which only propagates correlation
 headers on outgoing requests without recording spans) and from LLM analytics traces (which are
 captured as analytics events, not OTLP).

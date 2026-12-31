@@ -82,6 +82,19 @@ Feature: Feature Flag Called Tracker
     And get feature flag "beta-ui" is called
     Then two "$feature_flag_called" events should be enqueued for flag "beta-ui"
 
+  @client
+  Scenario: Tracker clears on opt-out
+    Given the SDK is initialized with token "test-token" and request batching enabled
+    And cached feature flags are:
+      | key     | value |
+      | beta-ui | true  |
+    And get feature flag "beta-ui" is called before flushing
+    When opt out is called
+    And opt in is called
+    And get feature flag "beta-ui" is called again
+    And flush is called
+    Then the mock server should receive one "$feature_flag_called" event for flag "beta-ui"
+
   @both
   Scenario: Tracker clears on SDK shutdown
     Given the SDK is initialized with token "test-token"

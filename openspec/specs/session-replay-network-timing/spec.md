@@ -189,8 +189,8 @@ This capability keeps nothing on disk for itself. `remote-config` owns the cache
   callbacks. This spec owns the recorded URL of a mobile network item (see "Recorded URL").
 - **session-manager** — supplies the session id, and can change it while a request runs.
 - **opt-in** — can start replay while a request runs. A request that started while the user was opted out,
-  or that was not recorded yet at `optOut()`, stays out of the recording (see "Capture gates" and "Delivery
-  and session").
+  or that was not recorded yet at `optOut()`, stays out of the recording, and already-captured queued
+  `$snapshot` events are discarded on `optOut()` (see "Capture gates", "Delivery and session", and `opt-in`).
 - **reset** — keeps the remote value, because it is project-scoped config. The requests that are not
   recorded yet are dropped (see "Delivery and session").
 - **shutdown** — `close()` drops the requests that are not recorded yet too, because the next `setup()` can
@@ -1367,9 +1367,12 @@ recorded late (see "Capture gates" and "Request start and duration"). The reques
 session nor a new one, also when the user opts in again, or the app calls `setup()` again, before it
 completes.
 
-An event that the SDK captured before the call stays in the queue and is delivered (see `reset` and `opt-in`).
-The SDK MAY discard an event in a replay buffer that it still holds back, for example until the minimum
-duration is met (see `session-replay-ingestion-controls`).
+For `reset()` and `close()`, an event that the SDK captured into the delivery queue before the call stays
+in the queue and is delivered (see `reset` and `shutdown`), though the SDK MAY discard an event in a replay
+buffer that it still holds back, for example until the minimum duration is met (see
+`session-replay-ingestion-controls`). For `optOut()`, already-captured queued `$snapshot` events and any
+held-back replay buffer events are discarded and SHALL NOT be delivered, even after a subsequent `optIn()`
+(see `opt-in`).
 
 Unlike `reset()`, `optOut()` and `close()`, `stopSessionRecording()` keeps pending-data finalization for
 completed requests already placed in a replay batch before the stop; requests that started while replay was
@@ -1529,6 +1532,15 @@ PostHog/posthog-js#6350).
 - **AND** user B is identified, and session replay records user B
 - **THEN** no `$snapshot` event has an item for the second request, neither in the session of user A nor in that of user B
 - **AND** the event with the first request is delivered, in the session of user A
+
+#### Scenario: A queued snapshot and a waiting batch are both discarded when `optOut()` is called
+- **GIVEN** an SDK that puts several replay records in one `$snapshot` event, and session replay is recording
+- **AND** no hold on the replay buffer
+- **AND** a `$snapshot` event with a first request has already been captured into the delivery queue
+- **AND** a second request has completed and waits in an uncaptured replay batch
+- **WHEN** `optOut()` and then `optIn()` are called before the SDK captures an event from that waiting batch
+- **AND** session replay records again and the SDK flushes
+- **THEN** no delivered `$snapshot` event has an item for the first request or the second request
 
 #### Scenario: A request waits in a batch when `stopSessionRecording()` is called
 - **GIVEN** an SDK that puts several replay records in one `$snapshot` event, and session replay that records the current session

@@ -72,6 +72,7 @@ setPersonProperties(
 - Each non-ignored call produces one `$set` event attempt for the current person.
 - Repeating the exact same call may be ignored by duplicate-detection logic.
 - In audited browser and Android implementations, `reset()` clears the duplicate-detection cache so the same later `set-person-properties(...)` call is allowed again.
+- On client SDKs, when `optOut()` / `opt_out_capturing()` takes effect (per `opt-in`), it also clears the duplicate-detection cache so an unsent or unacknowledged `$set` event is not silently suppressed after a subsequent `optIn()`.
 - This API does not create a new anonymous id, switch `distinct_id`, or clear any prior identity state.
 
 ## Error handling

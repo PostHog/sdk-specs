@@ -865,11 +865,11 @@ Feature: Session Replay Network Timing
     When "reset()" is called, user "user-b" is identified, and the SDK flushes
     Then the mock PostHog server should receive the queued "$snapshot" event containing "https://api.example.com/captured-before-reset" in session "session-a"
 
-  Scenario: Already-captured snapshot event in the delivery queue is still delivered after optOut
+  Scenario: Already-captured snapshot event in the delivery queue is discarded on optOut
     Given the SDK is initialized with token "test-token", no hold on the replay buffer, local network timing set to true, remote config "capturePerformance" set to true, and session recording active in session "session-a"
     And the app completes a "GET" request to "https://api.example.com/captured-before-optout" and the SDK captures its "$snapshot" event into the delivery queue before upload
     When "optOut()" is called and the SDK flushes
-    Then the mock PostHog server should receive the queued "$snapshot" event containing "https://api.example.com/captured-before-optout" in session "session-a"
+    Then no delivered "$snapshot" event in any session should contain an "rrweb/network@1" item for "https://api.example.com/captured-before-optout"
 
   Scenario: Request waiting in an uncaptured replay batch at reset is dropped while already-captured snapshots are delivered, where the SDK offers it
     Given an SDK that batches completed replay records before capturing a "$snapshot" event, where the SDK offers it
@@ -881,7 +881,7 @@ Feature: Session Replay Network Timing
     Then no delivered "$snapshot" event in session "session-a" or session "session-b" should contain an "rrweb/network@1" item for "https://api.example.com/waiting-in-batch"
     And the mock PostHog server should receive the already-captured "$snapshot" event for "https://api.example.com/captured-first" in session "session-a"
 
-  Scenario: Request waiting in an uncaptured replay batch at optOut is dropped even after optIn while already-captured snapshots are delivered, where the SDK offers it
+  Scenario: Request waiting in an uncaptured replay batch and already-captured snapshots at optOut are both dropped even after optIn, where the SDK offers it
     Given an SDK that batches completed replay records before capturing a "$snapshot" event, where the SDK offers it
     And the SDK is initialized with token "test-token", no hold on the replay buffer, local network timing set to true, remote config "capturePerformance" set to true, and session recording active in session "session-a"
     And a "$snapshot" event containing a first request to "https://api.example.com/captured-first" has already been captured into the delivery queue
@@ -889,7 +889,7 @@ Feature: Session Replay Network Timing
     When "optOut()" and then "optIn()" are called before the SDK captures a "$snapshot" event from that waiting batch
     And session recording becomes active again and the SDK flushes
     Then no delivered "$snapshot" event in any session should contain an "rrweb/network@1" item for "https://api.example.com/waiting-in-batch"
-    And the mock PostHog server should receive the already-captured "$snapshot" event for "https://api.example.com/captured-first" in session "session-a"
+    And no delivered "$snapshot" event in any session should contain an "rrweb/network@1" item for "https://api.example.com/captured-first"
 
   Scenario: Request waiting in an uncaptured replay batch at close is dropped across setup for another project, where the SDK offers it
     Given an SDK that batches completed replay records before capturing a "$snapshot" event, where the SDK offers it

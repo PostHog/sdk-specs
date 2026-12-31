@@ -239,7 +239,7 @@ An SDK that stores both events' dedupe entries in one cache SHALL keep the two n
 
 Bootstrapped and overridden values SHALL NOT add an exposure key.
 
-The namespace SHALL be bounded and evicted like the flag-called tracker: when it reaches capacity it evicts old entries incrementally and is never cleared wholesale for capacity. It SHALL be cleared at the same identity-reset and close or shutdown boundaries as the tracker. A flags reload SHALL NOT clear it, even when the reload clears the flag-called tracker, because its key already identifies the assignment. An SDK that persists the flag-called tracker MAY persist the namespace in the same way.
+The namespace SHALL be bounded and evicted like the flag-called tracker: when it reaches capacity it evicts old entries incrementally and is never cleared wholesale for capacity. It SHALL be cleared at the same identity-reset, opt-out (`opt-in`), and close or shutdown boundaries as the tracker. A flags reload SHALL NOT clear it, even when the reload clears the flag-called tracker, because its key already identifies the assignment. An SDK that persists the flag-called tracker MAY persist the namespace in the same way.
 
 #### Scenario: A repeated read emits one exposure
 - **GIVEN** the record for "checkout-flow" is a complete config version 2 experiment split with rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"
@@ -287,6 +287,16 @@ The namespace SHALL be bounded and evicted like the flag-called tracker: when it
 - **AND** the record for "checkout-flow" is a complete config version 2 experiment split with variant key "test"
 - **WHEN** a read of "checkout-flow" marks its `$feature_flag_called` entry before it checks the exposure entry
 - **THEN** both `$feature_flag_called` and `$experiment_exposure` are enqueued for that read
+
+#### Scenario: Opt-out clears the exposure dedupe namespace
+- **GIVEN** a client SDK with request batching enabled
+- **AND** the record for "checkout-flow" is a complete config version 2 experiment split with rule id "3f6b1c2e-7a4d-4b8e-9c21-5d0e8f7a6b13" and variant key "test"
+- **AND** a tracked read of "checkout-flow" has queued `$experiment_exposure` before flushing
+- **WHEN** `optOut()` is called
+- **AND** `optIn()` is called
+- **AND** "checkout-flow" is read again and the SDK flushes
+- **THEN** the mock server receives one `$experiment_exposure` event for "checkout-flow" with `$feature_flag_variant_key` "test"
+- **AND** the pre-opt-out queued exposure was not delivered
 
 ### Requirement: Feature flag event decision covers the exposure
 

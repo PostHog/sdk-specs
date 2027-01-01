@@ -524,7 +524,9 @@ This requirement applies only to hybrid SDKs that span a managed layer and an em
 
 ### Requirement: Interaction hold for unconfirmed-activity recording epochs
 
-When a new recording epoch begins — whether from a session id rotating because of an inactivity/idle timeout, or from a fresh (non-rotation) session start — without confirmed user activity for that epoch, the SDK SHALL withhold emitting the epoch's buffered replay data until the earliest of: the first genuine user interaction is captured, an event/URL trigger independently activates recording, or an explicit recording override (for example a `startSessionRecording(...)`-style call, which is explicit intent to record) is invoked. Buffered data held under this rule that is never released SHALL NOT be emitted. A clean page/app unload SHALL release and ship a held fresh-start epoch's buffered data, preserving pre-hold behavior for passive visits (e.g. reading, watching); a held rotation-born epoch's data SHALL NOT be released on unload and is discarded instead — an idle tab that rotates and is never interacted with again must not ship a recording.
+When a new recording epoch begins — whether from a session id rotating because of an inactivity/idle timeout, or from a fresh (non-rotation) session start — without confirmed user activity for that epoch, the SDK SHALL withhold emitting the epoch's buffered replay data until the earliest of: the first genuine user interaction is captured, an activity mark the host application reports through the `mark-user-activity` API and the SDK accepts, an event/URL trigger independently activates recording, or an explicit recording override (for example a `startSessionRecording(...)`-style call, which is explicit intent to record) is invoked. Buffered data held under this rule that is never released SHALL NOT be emitted. A clean page/app unload SHALL release and ship a held fresh-start epoch's buffered data, preserving pre-hold behavior for passive visits (e.g. reading, watching); a held rotation-born epoch's data SHALL NOT be released on unload and is discarded instead — an idle tab that rotates and is never interacted with again must not ship a recording.
+
+An accepted activity mark counts because the SDK accepts it only on a visible surface, while capturing is on, and at most once a second (`mark-user-activity`, "Activity marks only count on a visible, capturing session"): a human is present, which is what the hold waits for. A mark the SDK ignores under those guards SHALL NOT release the hold, and a hidden surface SHALL NOT be woken by one — the application cannot release a hold on a background tab by reporting activity there.
 
 When adding the next replay event would make a held epoch's buffered data exceed the emission size cap (the buffer size at which the SDK would otherwise flush a non-held buffer as a single emission), the SDK SHALL stop collecting further replay data for that epoch until the hold is released but SHALL NOT discard what it has already buffered — the cap bounds the memory either way, and discarding would lose the epoch start, which the hold exists to preserve. On release the retained data SHALL be emitted, and the SDK SHALL take a fresh full snapshot so playback is continuous across the gap between the cap and the release point. Reaching the cap SHALL NOT by itself make a held fresh-start epoch ineligible for the clean-unload release. A held epoch at the cap that is never released SHALL still emit nothing.
 
@@ -548,6 +550,20 @@ This requirement applies to SDKs whose sessions can start or rotate without a co
 - **THEN** the session's replay data should be withheld
 - **WHEN** the client captures a genuine user interaction event
 - **THEN** the withheld replay data should be released and recording should be active
+
+#### Scenario: An accepted activity mark releases a held epoch
+- **GIVEN** session replay is enabled
+- **AND** a recording epoch is held with no confirmed user activity
+- **AND** the page is visible and capturing is on
+- **WHEN** the application marks user activity
+- **THEN** the withheld replay data should be released and recording should be active
+
+#### Scenario: An activity mark on a hidden page does not release a held epoch
+- **GIVEN** session replay is enabled
+- **AND** a recording epoch is held with no confirmed user activity
+- **AND** the page is not visible
+- **WHEN** the application marks user activity
+- **THEN** the held replay data should remain withheld
 
 #### Scenario: A clean unload ships a held fresh-start epoch but not a held rotation-born epoch
 - **GIVEN** session replay is enabled

@@ -127,6 +127,7 @@ First-party integrations SHALL use the following canonical sources where applica
 | Go slog handler | `go.slog` |
 | iOS native crash reporter | `ios.crash_reporter` |
 | Android uncaught exception handler | `android.uncaught_exception_handler` |
+| Android low memory kill exit record | `android.low_memory_kill` |
 | Unity log callback | `unity.log_callback` |
 | Roblox ScriptContext error handler | `roblox.script_context` |
 
@@ -158,6 +159,13 @@ A maintained integration not listed here SHALL use the same lowercase `<technolo
 - **THEN** the outermost exception should have `mechanism.type` equal to `task`
 - **AND** the outermost exception should have `mechanism.handled` equal to `false`
 - **AND** `$exception_source` should name the concrete worker hook
+
+#### Scenario: Out-of-memory kill read from an exit record names its own hook (@client)
+- **GIVEN** the Android SDK reads an operating-system exit record showing the previous run was killed because the device was low on memory
+- **WHEN** it reports that kill as an exception event on a later launch
+- **THEN** `$exception_source` should equal `android.low_memory_kill`
+- **AND** the outermost exception should have `mechanism.handled` equal to `false`
+- **AND** `$exception_level` should equal `fatal`
 
 #### Scenario: Unknown integration type is preserved (@both)
 - **GIVEN** a typed integration supplies an unknown non-empty mechanism type

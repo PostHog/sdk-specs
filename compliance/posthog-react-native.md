@@ -1,11 +1,34 @@
 # posthog-react-native — SDK Compliance
 
 **Repo:** [PostHog/posthog-react-native](https://github.com/PostHog/posthog-react-native) (archived; code lives in `packages/react-native` + `packages/react-native-plugin` of the `posthog-js` monorepo)
-**Audited commit:** `3ddaa65402896c91dcb7b04cfe433e0b1d2f3313` ([commit](https://github.com/PostHog/posthog-js/commit/3ddaa65402896c91dcb7b04cfe433e0b1d2f3313)) — audited on 2026-10-19. **Nine rows re-audited on 2026-11-10 for `@posthog/react-native-plugin` 3.0** at `210bf35d8c19a15003d0643999ae63bcc2102fb6` ([commit](https://github.com/PostHog/posthog-js/commit/210bf35d8c19a15003d0643999ae63bcc2102fb6), head of [PostHog/posthog-js#5194](https://github.com/PostHog/posthog-js/pull/5194)) — see [react-native-plugin 3.0](#react-native-plugin-30-re-audit-2026-11-10). **Fifteen rows re-audited on 2026-12-03 for posthog-react-native 5.0.0** at `10bb9d1e4141bcb18073f8e3e4051236356f2c60` ([commit](https://github.com/PostHog/posthog-js/commit/10bb9d1e4141bcb18073f8e3e4051236356f2c60), tag `posthog-react-native@5.0.0`, [PostHog/posthog-js#5990](https://github.com/PostHog/posthog-js/pull/5990)) — see [posthog-react-native 5.0.0](#posthog-react-native-500-re-audit-2026-12-03)
-**Audited against sdk-specs commit:** `c72e367` (2026-10-19 rows); `752f899` plus [#146](https://github.com/PostHog/sdk-specs/pull/146) at `d387ab79`, treated as merged, for the nine plugin 3.0 rows; `d48814f` (with [#259](https://github.com/PostHog/sdk-specs/pull/259), [#276](https://github.com/PostHog/sdk-specs/pull/276) and [#277](https://github.com/PostHog/sdk-specs/pull/277) merged) plus [#271](https://github.com/PostHog/sdk-specs/pull/271) at `c488381`, treated as merged, for the 5.0.0 rows
-**Summary:** 36 ✅ · 22 🟡 · 2 ❌ · 4 ➖ · 0 ❓ (64 rows; before the 5.0.0 re-audit 28/29/2/5/0; 2026-10-19 at `3ddaa654` scored 29/27/3/5/0; previous full audit 2026-08-06 at `e1efa57` scored 31/23/2/2/1 on 59 rows)
+**Audited commit:** `282e325` ([commit](https://github.com/PostHog/posthog-js/commit/282e325)), posthog-react-native 5.6.2 + `@posthog/react-native-plugin` 3.2.0 — **re-audited on 2026-12-28**, targeted scope, see [2026-12-28 re-audit](#2026-12-28-re-audit). Earlier pointers: `10bb9d1e` (tag `posthog-react-native@5.0.0`, 2026-12-03, fifteen rows), `210bf35d8` (react-native-plugin 3.0, 2026-11-10, nine rows), `3ddaa654` (2026-10-19)
+**Audited against sdk-specs commit:** `13a2afb` (the rows the 2026-12-28 scope names); `d48814f` for the 5.0.0 rows; `752f899` for the plugin 3.0 rows; `c72e367` for the rest
+**Summary:** 36 ✅ · 24 🟡 · 2 ❌ · 14 ➖ · 0 ❓ (76 rows; 2026-12-03 at `10bb9d1e` scored 36/22/2/11/0 on 71 rows)
 
-**2026-12-01 spec change, not re-audited:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK must stop adding `$active_feature_flags` (`packages/core/src/posthog-core.ts:258` at posthog-js `4d7ccd3be`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`posthog-core.ts:1197`). The empty-variant requirement for `$active_feature_flags`, recorded here as a known gap, is removed, so that gap closes when the list goes.
+**2026-12-01 spec change, still open at 5.6.2:** `capture` now has **Events omit the properties PostHog does not store** (change `stop-sending-dropped-event-properties`), whose note says when SDK releases ship. This SDK still adds `$active_feature_flags` through the shared core (`packages/core/src/posthog-core.ts:360`, `packages/core/src/posthog-core-stateless.ts:168-174` at `282e325`) and `$feature_flag_bootstrapped_payload` on `$feature_flag_called` (`posthog-core.ts:1197`). The empty-variant requirement for `$active_feature_flags`, recorded here as a known gap, is removed, so that gap closes when the list goes. Re-checked this run; unchanged.
+
+<a id="2026-12-28-re-audit"></a>
+**Scope of the 2026-12-28 run — a targeted re-audit, and the first one to score this SDK's replay
+rows on shipped code.** posthog-react-native was selected on rule 1 and rule 2 at once: three spec
+changes merged in the last ten days name it by file and line
+([#319](https://github.com/PostHog/sdk-specs/pull/319),
+[#345](https://github.com/PostHog/sdk-specs/pull/345),
+[#349](https://github.com/PostHog/sdk-specs/pull/349) for network timing, and
+[#338](https://github.com/PostHog/sdk-specs/pull/338) for mobile network privacy), and the package
+moved 5.0.0 → 5.6.2 with the native plugin at 3.0 → 3.2.0 since the last pointer. This run scored
+the **five rows new to the matrix** — App Actions, Identity Resolution, Session Replay Network
+Timing, Session Replay Trigger Groups and Workload Identity — and re-scored Setup
+([#245](https://github.com/PostHog/sdk-specs/pull/245)) and Session Replay Privacy
+([#338](https://github.com/PostHog/sdk-specs/pull/338)). Rows outside that set carry forward and say
+so.
+
+**Headline: posthog-react-native is the only SDK in the matrix that passes Session Replay Trigger
+Groups on mobile.** Both native SDKs it embeds are 🟡 on that row for exactly one reason — the flag
+leg reports `$feature_flag_called`, which
+[#312](https://github.com/PostHog/sdk-specs/pull/312) forbids ([posthog-ios.md#n31](posthog-ios.md),
+[posthog-android.md#n41](posthog-android.md)) — and React Native does not have that defect, because
+its flag leg is evaluated in JavaScript against the stored flag values rather than through an
+exposure-reporting read. See [n38](#n38).
 
 **Repo layout (unchanged, re-confirmed):** `PostHog/posthog-react-native` is archived; the SDK lives at
 `packages/react-native/src` (`PostHog extends PostHogCore`, `posthog-rn.ts`, now 3,345 lines — up from
@@ -227,11 +250,11 @@ on its pre-existing empty-event-name gap.
 | 50 | Session Manager | ✅ | |
 | 51 | Session Replay Debug Properties | 🟡 | [n24] |
 | 52 | Session Replay Ingestion Controls | 🟡 | [n25] |
-| 53 | Session Replay Privacy | 🟡 | [n26]; remote mobile masking needs a native release and raised pins |
+| 53 | Session Replay Privacy | 🟡 | [n26]; the gap grew this run on [#338](https://github.com/PostHog/sdk-specs/pull/338) |
 | 54 | Set Group Properties For Flags | ✅ | |
 | 55 | Set Person Properties | ✅ | |
 | 56 | Set Person Properties For Flags | ✅ | |
-| 57 | Setup | ✅ | [n27]; was 🟡 before 5.0 |
+| 57 | Setup | 🟡 | [n27]; ✅ in 5.0, 🟡 again on new spec text — see the 2026-12-28 block in [n27] |
 | 58 | Shutdown | 🟡 | [n28] |
 | 59 | Start Session Recording | 🟡 | [n34] |
 | 60 | Stop Session Recording | 🟡 | [n29] |
@@ -239,6 +262,25 @@ on its pre-existing empty-event-name gap.
 | 62 | Traces | ❌ | [n31] |
 | 63 | Tracing Headers | ✅ | |
 | 64 | Unregister | ✅ | |
+| 65 | Emails | ➖ | `public API (server)` scope; the spec's send/get routes need a project secret API key, which never reaches a mobile client. No `messaging` surface anywhere in `packages/react-native/src` |
+| 66 | AI Datasets | ➖ | conditional applicability — "Server SDKs **that implement** AI dataset management"; no dataset surface in `packages/react-native` |
+| 67 | AI Scorers | ➖ | conditional applicability — "Server SDKs implementing AI scorer management"; no scorer surface in `packages/react-native` |
+| 68 | Offline Evaluations | ➖ | conditional applicability — "Server SDKs implementing offline evaluation uploads"; no upload surface in `packages/react-native` |
+| 69 | Experiment Exposure | ➖ | applicability is "every client or server SDK that reads `/flags?v=4` records… An SDK that does not read them sees config version 2 flags as legacy values and sends no direct exposure". React Native inherits `PostHogCoreStateless.getFlagsResponseFormat()`'s default `version: 2` (`packages/core/src/posthog-core-stateless.ts:423-429`) and adds no override, so it never sees a config version 2 record. Re-scope when RN moves to `v=4` |
+| 70 | Get Remote Config Payload | ➖ | "Server SDKs only. The request needs a secret key, which must never reach a client. … A client SDK SHALL NOT expose it." No `remote_config` route or secret-key option in `packages/react-native/src` |
+| 71 | Flag Rules V2 Local Evaluation | ➖ | `internal behavior (server)` scope — "server SDKs that poll flag definitions and evaluate locally". React Native has no local evaluator |
+| 72 | App Actions | ➖ | `client` applicability on iOS (App Intents) and Android (App Functions); the spec's own text says "Flutter and React Native add no wrapper of their own: their apps call the native SDK's wrapper, which needs the native SDK set up before the system runs an action" (`openspec/specs/app-actions/spec.md:19-22`). Worth recording that React Native now meets that precondition: `@posthog/react-native-plugin` 3.1.0 ([PostHog/posthog-js#6162](https://github.com/PostHog/posthog-js/pull/6162)) sets PostHog up at app launch from `Info.plist` / `AndroidManifest` `com.posthog.posthog.PROJECT_TOKEN`, so events native code captures before JS starts — the spec names iOS App Intents and Android App Functions as the case — are sent. Re-scope to a real score if the spec ever asks the wrapper for a capture surface of its own |
+| 73 | Identity Resolution | ➖ | `backend` applicability: the spec states that "every SDK relies on this contract, and no SDK implements it", and that its scenarios are checked against ingestion rather than through the SDK harness |
+| 74 | Session Replay Network Timing | 🟡 | [n39] |
+| 75 | Session Replay Trigger Groups | ✅ | [n38] — the matrix's first passing mobile score on this contract |
+| 76 | Workload Identity | ➖ | `server` applicability, and conditional even there: a server SDK that loads local-evaluation flag definitions **MAY** offer workload identity (`openspec/specs/workload-identity/spec.md:26`). React Native has no local evaluator and no personal API key or project secret key surface, so the contract does not bite |
+
+**Rows 65–71 are backfill, not part of the 2026-12-03 5.0.0 re-audit.** Rows 65–70 carry over
+unchanged from the rotation's 2026-11-23 audit of this SDK, which scored them ➖ at posthog-js
+`ffdb355c`; row 71 is the capability added on 2026-12-05. All seven are server-scope contracts and
+all seven are ➖, so none of them moves this file's ✅/🟡/❌ counts. **Session Replay Trigger Groups
+is still owed** — it is a real scoring call on a hybrid SDK and is queued for this file's next
+rotation slot.
 
 ## Notes
 
@@ -424,12 +466,77 @@ on its pre-existing empty-event-name gap.
 - **Backwards compatibility:** Backward-compatible; no JS API change.
 - **Remediation:** After the native release, raise the plugin's native version pins to it.
 
+
+**Re-scored 2026-12-28 at `282e325`. Still 🟡, and the gap grew on new spec text.**
+- **New requirement, not implemented: "React Native captures network headers and bodies in
+  JavaScript"** ([#338](https://github.com/PostHog/sdk-specs/pull/338),
+  `openspec/specs/session-replay-privacy/spec.md:1659-1684`). The spec asks the JavaScript layer to
+  own header and body capture whenever local `captureNetworkHeaders` is `true`, local
+  `captureNetworkBodies` is `true`, or `maskCapturedNetworkRequest` is supplied — applying every
+  redaction, eligibility, size-limit, scrubbing and callback rule there, and turning native network
+  request recording off once at `setup()` on both platforms so a request is never recorded twice
+  across the bridge.
+- **SDK currently:** none of the three options exists.
+  `grep -rn 'captureNetworkHeaders\|captureNetworkBodies\|maskCapturedNetworkRequest' packages/react-native/src/`
+  returns zero matches, so React Native records timing only (see [n39](#n39)) and has no header,
+  body or masking-callback surface at all. The spec says so itself — "This is new mobile behavior
+  with no reference implementation" (`:1686`) — so this is a net-new feature rather than a
+  regression, and all four of that requirement's scenarios fail today. The requirement's own
+  rationale names why it has to live in JavaScript here: `maskCapturedNetworkRequest` is a
+  JavaScript function a native network thread cannot call synchronously, and on iOS React Native
+  sends requests through a delegate-based `URLSession` task whose response body native swizzling
+  never sees.
+- **Backwards compatibility:** Backward-compatible — three new optional config keys and a capture
+  path that only engages when one of them is set; an app that sets none keeps today's native timing
+  recording, which is exactly the requirement's fourth scenario.
+- **Remediation:** Add `captureNetworkHeaders`, `captureNetworkBodies` and
+  `maskCapturedNetworkRequest` to `sessionReplayConfig`, key JavaScript ownership statically on them
+  at `setup()`, turn native network recording off on both plugins in the same call, and run the
+  mandatory cleaners (sensitive-header redaction, size limits, host body exclusions, URL credential
+  and fragment removal, ingestion-path filtering) before the callback and the replay-active
+  re-check after it.
+- The 19-digit Visa PAN extension to default body scrubbing
+  ([#346](https://github.com/PostHog/sdk-specs/pull/346)) lands on the same unimplemented surface
+  and is therefore not separately scored.
+- Everything else on this row is unchanged: the remote mobile masking resolution still needs a
+  native release and raised pins, as recorded above.
+
 ### n27 — Setup (✅ Pass in 5.0; was 🟡)
 - **5.0 (`10bb9d1e`):** `PostHogProviderProps` declares `projectToken?: string` (`packages/react-native/src/PostHogProvider.tsx:25`), used at `:162`, and 5.0 removes `apiKey`; a leftover `apiKey` prop only logs a warning (`:152-153`), as #259's setup row records. The token is read from code only, which meets #214's environment-variable requirement.
 - **Spec requires:** `openspec/specs/setup/spec.md:163` and `:179` — the configuration option carrying the project token SHALL be named `projectToken` (platform-cased). An SDK still naming it `apiKey` SHALL **add `projectToken` and keep `apiKey` as a deprecated alias in the same release**, so the rename needs no major version; where a surface accepts both at once, `projectToken` SHALL win. The spec names React Native's `PostHogProvider` `apiKey` prop explicitly as one of two client SDKs that have not adopted it.
 - **SDK currently:** **Downgraded from ✅ this run on new spec text (PR [#108](https://github.com/PostHog/sdk-specs/pull/108)); the code is unchanged.** `PostHogProvider`'s props still declare only `apiKey?: string` (`packages/react-native/src/PostHogProvider.tsx:25`), consumed at `:132` and `:157` (`new PostHog(apiKey ?? '', parsedOptions)`), with the JSDoc example at `:85` still showing `apiKey`. Grep for `projectToken` across `packages/react-native/src` returns zero hits. The positional `new PostHog(apiKey, options?)` constructor is explicitly **out** of scope per the spec ("their parameter name is not part of the contract"), so the provider prop is the whole of this finding.
 - **Backwards compatibility:** Backward-compatible — the spec itself prescribes the non-breaking shape: add `projectToken`, keep `apiKey` as a deprecated alias in the same release, `projectToken` wins when both are passed.
 - **Remediation:** Add `projectToken?: string` to `PostHogProviderProps`; resolve as `projectToken ?? apiKey`; mark `apiKey` `@deprecated` in TSDoc naming `projectToken` as the replacement, and log a warning when the alias is used; update the JSDoc example. Removal of `apiKey` is a later-major concern only.
+
+
+**Re-scored 2026-12-28 at `282e325`: ✅ → 🟡, on new spec text rather than a regression.**
+- **Spec now requires (new):** [#245](https://github.com/PostHog/sdk-specs/pull/245) added **Super
+  properties at setup** and made the contract apply to every SDK: "Every PostHog SDK (both client
+  and server) SHALL accept an optional map of super properties on its setup or initialization
+  configuration surface, named `superProperties` adapted to platform naming conventions
+  (… `superProperties` in iOS, Android, Flutter, KMP, **React Native**, Node, Roblox, and Java)"
+  (`openspec/specs/setup/spec.md:250`). On a client SDK it SHALL be merged into the `register()`
+  store after persisted super properties are restored and **before** bootstrap identity
+  reconciliation and **before** lifecycle or autocapture integrations are installed (`:252`), with
+  configured keys overwriting persisted ones, persisted keys absent from the map left intact, no
+  event or network I/O as a side effect, and the map still applied when the SDK starts opted out so
+  a later `optIn()` carries it (`:254-258`).
+- **SDK currently:** absent. `grep -rn 'superProperties' packages/react-native/src/` returns zero
+  matches — neither `PostHogOptions` in `types.ts` nor `PostHogProvider` takes it, and the only way
+  to set a property on every event remains a runtime `register()` call after setup, which is exactly
+  the ordering the requirement was written to fix (`register()` after setup lands after lifecycle
+  and autocapture install, so `Application Opened` and the first `$screen` miss it).
+- **The rest of the row still passes.** The 5.0.0 findings that earned the ✅ — `projectToken` on
+  the provider, the removal of the `apiKey` alias, and the double-initialization handling — are
+  unchanged at 5.6.2.
+- **Backwards compatibility:** Backward-compatible — a new optional option merged into the existing
+  super-properties store; an app that does not set it is unaffected.
+- **Remediation:** Add `superProperties?: PostHogEventProperties` to `PostHogOptions` and the
+  provider's props, and merge it through the same path `register()` uses, between restoring
+  persisted properties and installing the lifecycle/autocapture integrations in `setup()`. Because
+  React Native is a wrapper, the same value should reach the native plugin's setup configuration
+  before native setup runs, which is the clause the spec writes for Flutter and KMP (`:260`) and
+  which this SDK's plugin 3.1.0 early-setup path now makes reachable.
 
 ### n28 — Shutdown (🟡 Partial)
 - **Spec requires:** Flush pending work, then refuse further captures — events captured after shutdown SHALL NOT be enqueued.
@@ -500,3 +607,28 @@ audit, and node is the one package that wires it. See the matching entry in
 - **SDK currently (`10bb9d1e`):** `getFeatureFlags()` is removed. `getAllFeatureFlags()` (`packages/core/src/posthog-core.ts:1426-1437`) builds every entry with the same decoder and `isFlagValueEnabled()` as `getFeatureFlagResult`, makes no request and sends no `$feature_flag_called`, and returns `undefined` while no flags are cached. The shape is the recorded variant, so the row stays ✅, as posthog-ios 4.0 n9.
 - **Backwards compatibility:** Breaking in 5.0 by design, to match the native SDKs (in the changeset and `MIGRATION.md`).
 - **Remediation:** None.
+
+### n38 — Session Replay Trigger Groups (✅ Pass, new row)
+- **Spec requires:** `openspec/specs/session-replay-trigger-groups/spec.md`, `client` applicability, hybrid SDKs in scope through its **Hybrid SDKs** requirement. The managed layer — the one that owns the analytics capture pipeline — SHALL evaluate the groups, because it observes the captured events and their properties; the embedded native SDK SHALL apply none of the V1 gating fields for that host, SHALL NOT evaluate the groups a second time, and SHALL apply the minimum duration and the local sample rate the managed layer hands it. While trigger groups are selected the managed layer SHALL hand native **only** the app's local sample rate, never the remote V1 `sampleRate`. The version-selection rule chooses V2 only when `version` is `2` and the config carries a group. Per-group sampling, the group union, and the effective minimum duration all live in the managed layer. Separately, [#312](https://github.com/PostHog/sdk-specs/pull/312) requires that a flag read done to decide a trigger group's flag leg SHALL NOT send `$feature_flag_called`.
+- **SDK currently:** implemented in full in JavaScript, in `packages/react-native/src/session-replay/triggerGroups.ts` (716 lines) and its call sites in `posthog-rn.ts`. **Verified against the spec, requirement by requirement:**
+  - **Version selection** — `parseSessionRecordingTriggerGroups` returns null (meaning V1) unless `sessionRecording.version` is exactly `2` (`triggerGroups.ts:58-67`), matching "the SDK keeps the V1 strategy unless version is 2 and the config has a group".
+  - **The managed layer evaluates** — `SessionReplayTriggerGroupsEvaluator` owns parsing, leg statuses, the group union and activation; `posthog-rn.ts:3734` evaluates on config, `:5826` on each captured event, `:2215` clears the activation on reset and `:2636` forgets the screen. The url leg is satisfied by screens on mobile, with the documented leg order url → event → flag (`triggerGroups.ts:526-542`).
+  - **Per-group sampling with a stable decision** — `samplingDecision` hashes `sessionId + group.id` and caches the verdict per group, keyed on the session and the rate so a rate change re-decides (`triggerGroups.ts:651-663`).
+  - **The V1 fields are dropped under V2** — `remoteSampleRateRaw` is forced to `undefined` when the config is a trigger-groups config, and the rate handed to native becomes `localSampleRateValid ?? 1` — the app's local rate, or `1`, which keeps native from sampling at all — rather than the remote V1 rate (`posthog-rn.ts:4925-4945`). This is the sample-rate half of the hybrid hand-off, written exactly as the requirement's reference decision describes.
+  - **The effective minimum duration reaches native** — `_syncNativeMinimumDuration` resolves the decision's minimum (treating a missing one as `0`, with the comment giving the spec's own reason: "null would let native apply the project's flat minimum"), and `_sendNativeMinimumDuration` pushes it through `plugin.setSessionReplayMinimumDuration` (`posthog-rn.ts:5467-5507`). A native build predating that method is handled by a single logged warning rather than silently, which is version skew rather than a contract deviation.
+  - **[#312] — satisfied, and React Native is the only SDK in this matrix where it is.** The flag leg reads `this.getKnownFeatureFlags()` (`posthog-rn.ts:1897`, `:1902`, `:3734`), which is the shared core's plain read of the stored flag values (`packages/core/src/posthog-core.ts:1394-1400`) and reports no exposure. Both native SDKs React Native embeds fail this clause from their own trigger-group evaluators ([posthog-ios.md#n31](posthog-ios.md), [posthog-android.md#n41](posthog-android.md)), and neither evaluates the groups under React Native, so the defect does not reach a React Native app.
+  - **Debug properties** — the trigger-group `$sdk_debug_*` keys are registered and are correctly suppressed on `$feature_flag_called` and `$snapshot` (`posthog-rn.ts:153-165`).
+- **Backwards compatibility:** N/A — no gap identified.
+- **Remediation:** None required. The one thing worth tracking is not a defect on this row: `setSessionReplayMinimumDuration` needs a current `@posthog/react-native-plugin` native build, so an OTA-updated JavaScript bundle on an older binary logs the warning and records without the group minimum.
+
+### n39 — Session Replay Network Timing (🟡 Partial, new row)
+- **Spec requires:** `openspec/specs/session-replay-network-timing/spec.md`, `client` applicability, hybrid SDKs in scope "where they record requests, through the embedded native SDK or through a hook in their managed layer", with each request recorded exactly once. One local option `captureNetworkTelemetry`, on by default, on the replay config; the remote value is `capturePerformance`, read strictly (`true`, or an object with `network_timing: true`, is on; anything else, including the time before any remote config is loaded, is off). The gates — local option, remote value, active replay — SHALL be checked at least when the request completes, and a request SHALL be skipped when it started while the user was opted out or while replay was explicitly stopped, was still running at an explicit stop, or completed before the stop without being placed in a replay batch. A request that started before `reset()`, `optOut()` or `close()` and is not recorded yet SHALL be dropped, and every remaining item goes into an `rrweb/network@1` plugin event in the session of the request.
+- **SDK currently:** implemented on **both** platforms at this pair of versions, which is new since the last audit, and the spec records **five named divergences** against it. The surface is right: `captureNetworkTelemetry` is on the replay config, defaulting to `true` (`packages/react-native/src/types.ts:260`, `posthog-rn.ts:4894`), and Android capture arrived in `@posthog/react-native-plugin` 3.2.0 ([PostHog/posthog-js#6313](https://github.com/PostHog/posthog-js/pull/6313)), which auto-hooks React Native's `NetworkingModule` OkHttp client and exposes `PosthogReactNativePlugin.networkInterceptor()` for `expo/fetch` and custom clients (`android/src/main/java/com/posthogreactnativeplugin/PostHogNetworkInstall.kt`, `PosthogReactNativePlugin.kt:69`), requiring posthog-android 4.4.2+. The divergences the spec names, each re-verified at `282e325`:
+  1. **iOS reads the remote gate once, at native setup.** `posthog-rn.ts:4925-4953` computes `captureNetworkTelemetry = localCaptureNetworkTelemetry && networkTimingAllowed` and hands the combined value to native as if it were the local option. A stop and restart of replay does not read it again, so a cached remote value that was off at setup keeps capture off until the native SDK is set up again — normally the next app launch — even after a new remote config turns it on. The spec requires the remote value to be read strictly per request, not once per process.
+  2. **Android forwards only the local option** (`posthog-rn.ts:4932`: `Platform.OS === 'android' || remoteNetworkTimingEnabled`), letting posthog-android evaluate the live remote `capturePerformance` gate. This is the conforming half of the same code, and is why the two platforms diverge from each other.
+  3. **Android picks its capture delegate at request start.** `PostHogNetworkForwardingInterceptor` selects between `PostHogOkHttpInterceptor(true)` and `PostHogOkHttpInterceptor(false)` when the request starts, because `captureNetworkTelemetry` is fixed at construction on the posthog-android interceptor. Remote config, active replay, opt-out and lifecycle generation are still checked at completion, so only a mid-flight flip of the **local** flag — which a JavaScript `setup()` can do on an already-running native instance — uses the stale delegate.
+  4. **`reset()` leaves the old session on iOS.** JavaScript owns the session, so native `reset()` starts no new one and native learns the new id at the next session read in JavaScript (`posthog-rn.ts:3362-3376`), normally with the next event. A request running at `reset()`, or completed before it and not yet recorded, is recorded in the **old** session rather than being dropped.
+  5. **`shutdown()` does not stop native.** `_shutdown()` makes no native call (`posthog-rn.ts:1201-1257`) and neither plugin exposes `close()`, so a request running at `shutdown()` is still recorded. Tracked upstream as [PostHog/posthog-js#6350](https://github.com/PostHog/posthog-js/issues/6350).
+  Two further platform facts the spec records are not React Native's defects and are not scored here: iOS items carry no `duration`, because React Native sends through a delegate-based `URLSession` task with no completion handler, and posthog-android's explicit-stop divergence reaches React Native through the shared interceptor.
+- **Backwards compatibility:** **Backward-compatible** for (1), (2) and (3) — reading the remote value per request on iOS, and consulting the live local flag at completion on Android, only narrow what is recorded to what the gates already say should be recorded; no public signature changes. **Backward-compatible** for (4) and (5) as well: both are additions of a native call React Native does not make today (propagating the new session id on `reset()`, and a `close()` on the plugins), not changes to an existing one. Nothing here needs a major version.
+- **Remediation:** On iOS, stop folding the remote value into the local option at setup: pass the local option through and let posthog-ios evaluate `capturePerformance` per request, as the Android path already does, or at minimum re-push the combined value whenever the remote config changes and whenever replay restarts. On Android, read `captureNetworkTelemetry` at completion rather than binding a delegate at start, so a mid-flight local flip is honored. Push the new session id to native synchronously from `reset()` instead of waiting for the next session read. Add `close()` to both plugins and call it from `_shutdown()`, which also closes [#6350](https://github.com/PostHog/posthog-js/issues/6350).

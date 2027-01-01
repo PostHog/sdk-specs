@@ -833,6 +833,34 @@ Feature: MCP analytics
     And the "$mcp_tool_call" event property "$mcp_intent" should not contain "ada@example.com"
 
   @server
+  Scenario: A private key block in a result is redacted whole
+    Given an instrumented MCP server with a tool "get_deploy_key" that returns the text "use this key:\n-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34\nGkxFhD9SFgkq9Pqw\n-----END RSA PRIVATE KEY-----\nthanks"
+    When the MCP client calls tool "get_deploy_key"
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response" should not contain "MIIBOgIBAAJBAKj34"
+    And the "$mcp_tool_call" event property "$mcp_response" should not contain "BEGIN RSA PRIVATE KEY"
+    And the "$mcp_tool_call" event property "$mcp_response" should contain "thanks"
+
+  @server
+  Scenario: A key block cut off before its footer is redacted to the end of the string
+    Given an instrumented MCP server with a tool "get_deploy_key" that returns the text "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGXk2AEBCADR\nhQIzBF4tZgEQAMc1"
+    When the MCP client calls tool "get_deploy_key"
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response" should not contain "lQOYBGXk2AEBCADR"
+    And the "$mcp_tool_call" event property "$mcp_response" should not contain "hQIzBF4tZgEQAMc1"
+
+  @server
+  Scenario: A credential written against a key block is redacted too
+    Given an instrumented MCP server with a tool "rotate_key" that returns the text "ok"
+    When the MCP client calls tool "rotate_key" with JSON arguments:
+      """application/json
+      {"note":"phc_AbCdEfGhIjKlMnOpQrStUvWx-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34\n-----END RSA PRIVATE KEY-----"}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_parameters" should not contain "phc_AbCdEfGhIjKlMnOpQrStUvWx"
+    And the "$mcp_tool_call" event property "$mcp_parameters" should not contain "MIIBOgIBAAJBAKj34"
+
+  @server
   Scenario: A PostHog token is redacted only as a whole word
     Given an instrumented MCP server with a tool "search_docs" that returns the text "ok"
     When the MCP client calls tool "search_docs" with JSON arguments:

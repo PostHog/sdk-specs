@@ -1255,6 +1255,15 @@ Captured strings SHALL NOT carry the credentials and personal data the rules bel
 redaction replaces what it matched with `[redacted]`, unless a rule names another placeholder. Before
 sending, the SDK SHALL:
 
+- redact whole every private key block, before the passes below read the string word by word: the text
+  from a `-----BEGIN <label>PRIVATE KEY-----` or `-----BEGIN <label>PRIVATE KEY BLOCK-----` header,
+  where `<label>` is at most 40 ASCII uppercase letters, digits, and spaces, through the matching
+  `-----END` marker, or through the end of the string when no such marker follows it, because
+  truncation cuts a long key off before its footer. A block's markers hold spaces and its body crosses
+  raw newlines, so no pass below ever sees one whole: the word-level passes split it at its markers and
+  the JSON member pass stops at its first line break. Removing the block first also means the text on
+  each side of it is judged on its own, so a credential written against a block
+  (`sk-live-123-----BEGIN …`) does not hide in a word too long to scan;
 - redact the value of every key that, case-insensitively and as a whole,
   is one of: authorization, cookie, set-cookie, x-api-key, token, password, secret, or api key, api
   token, access token, refresh token, client secret, private key written with `-`, `_`, or no
@@ -1267,7 +1276,10 @@ sending, the SDK SHALL:
   `"[redacted]"` so JSON stays valid (`"password": "hunter2"` becomes `"password": "[redacted]"`),
   because a tool that returns `structuredContent` also returns it as JSON text. The value is a string,
   number, boolean, or flat array of those; a string may be cut off at a line end or the text's end,
-  even after a trailing `\`. Values that nest objects, and JSON inside a JSON string, are out of scope;
+  even after a trailing `\`. Values that nest objects, and JSON inside a JSON string, are out of scope.
+  Key blocks are out of this promise: a block that opens inside one JSON string and closes in a later
+  one spans the quotes and brackets between them, and taking it whole takes those with it, so a
+  captured string that held such a block MAY stop being valid JSON. No credential stays;
 - replace with the placeholder `[binary data redacted - not supported by PostHog MCP analytics]` a
   string of 10,240 or more characters that is a `data:` URL whose header ends in `;base64,`, or that,
   once any trailing run of `=` is set aside, is not empty and has first and last 1,024 characters all
@@ -1327,6 +1339,28 @@ drops its `$exception`.
 - **AND** the SDK is flushed
 - **THEN** the first text block in "$mcp_response" should be `{"user":"ada","password":"[redacted]"}`
 - **AND** the "$mcp_response" should not contain "hunter2"
+
+#### Scenario: A private key block in a result is redacted whole
+- **GIVEN** an MCP server instrumented by the SDK with a tool "get_deploy_key" that returns the text "use this key:\n-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34\nGkxFhD9SFgkq9Pqw\n-----END RSA PRIVATE KEY-----\nthanks"
+- **WHEN** an MCP client calls tool "get_deploy_key"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_response" should not contain "MIIBOgIBAAJBAKj34"
+- **AND** the "$mcp_response" should not contain "BEGIN RSA PRIVATE KEY"
+- **AND** the "$mcp_response" should contain "thanks"
+
+#### Scenario: A key block cut off before its footer is redacted to the end of the string
+- **GIVEN** an MCP server instrumented by the SDK with a tool "get_deploy_key" that returns the text "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGXk2AEBCADR\nhQIzBF4tZgEQAMc1"
+- **WHEN** an MCP client calls tool "get_deploy_key"
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_response" should not contain "lQOYBGXk2AEBCADR"
+- **AND** the "$mcp_response" should not contain "hQIzBF4tZgEQAMc1"
+
+#### Scenario: A credential written against a key block is redacted too
+- **GIVEN** an MCP server instrumented by the SDK with a tool "rotate_key"
+- **WHEN** an MCP client calls tool "rotate_key" with arguments `{"note": "phc_AbCdEfGhIjKlMnOpQrStUvWx-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34\n-----END RSA PRIVATE KEY-----"}`
+- **AND** the SDK is flushed
+- **THEN** the "$mcp_parameters" should not contain "phc_AbCdEfGhIjKlMnOpQrStUvWx"
+- **AND** the "$mcp_parameters" should not contain "MIIBOgIBAAJBAKj34"
 
 #### Scenario: A credential in an object key is redacted
 - **GIVEN** an MCP server instrumented by the SDK with a tool "check_links"

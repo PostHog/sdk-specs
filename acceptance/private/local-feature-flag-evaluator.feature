@@ -1413,6 +1413,9 @@ Feature: Local Feature Flag Evaluator
       | "semver_neq" | "1.2.3"                    | "not-a-version"       | false        |
       | "semver_eq"  | "1.2.3"                    | "1.2.3.4"             | false        |
       | "semver_eq"  | "1.2.3-"                   | "1.2.3"               | inconclusive |
+      | "semver_gt"  | "1.0.0"                    | "١٢.0.0"              | false        |
+      | "semver_gt"  | "1.0.0"                    | "１２.0.0"             | false        |
+      | "semver_gt"  | "１.0.0"                    | "12.0.0"              | inconclusive |
 
   @server
   Scenario Outline: Semantic-version ranges use consistent boundaries

@@ -61,6 +61,23 @@ Feature: Local Feature Flag Evaluator
       | []   |
       | {}   |
 
+  @server @host_group_keys_capable
+  Scenario: A host value that a request carries as text is a usable group key
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a group flag "company-beta" returning true for group type "company"
+    When local feature flag "company-beta" is evaluated with group "company" set to a host value that a flags request carries as the text "acme"
+    Then the local evaluation result should be true
+    And no remote feature flag evaluation request should be sent for flag "company-beta"
+
+  @server @host_group_keys_capable
+  Scenario: A host value a request cannot carry as a string or number counts as no group
+    Given the SDK is initialized with token "test-token" and local evaluation enabled
+    And remote feature flag evaluation is enabled
+    And local feature flag definitions include a group flag "company-beta" returning true for group type "company"
+    When local feature flag "company-beta" is evaluated with group "company" set to a host value whose request serialization is a JSON object
+    Then the local evaluation result should be false
+
   Scenario: Evaluator signals remote fallback when required group properties are missing
     Given the SDK is initialized with token "test-token" and local evaluation enabled
     And remote feature flag evaluation is enabled

@@ -997,6 +997,17 @@ Feature: MCP analytics
     And no received event should contain "Found 3 results"
 
   @server
+  Scenario: With response capture off, a large result still stands out
+    Given an instrumented MCP server with response capture disabled and a tool "export" that returns a text block of 2000000 ASCII letters
+    When the MCP client calls tool "export" with JSON arguments:
+      """application/json
+      {}
+      """
+    And pending captures are flushed
+    Then the "$mcp_tool_call" event property "$mcp_response_bytes" should equal JSON 2000896
+    And the "$mcp_tool_call" event should not have property "$mcp_response"
+
+  @server
   Scenario: A result's size is taken before redaction
     Given an instrumented MCP server with a tool "get_user" that returns structured content and a text block, both:
       """application/json

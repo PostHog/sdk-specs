@@ -101,7 +101,7 @@ Modifier.postHogUnmask()
 
 - Masks must be computed against the same UI state that is serialized or screenshotted. If the UI changes during capture and the implementation can detect that race, it should discard the snapshot.
 - Explicit unmask markers take precedence over explicit mask markers and global category masks where a platform exposes both concepts.
-- Mandatory replay-network header redaction, payload-size limiting, and ingestion-path filtering happen before custom user masking callbacks. Default body-content scrubbing and custom callbacks are alternative strategies, not sequential stages. On mobile, post-copy redaction, strict text decoding and control-character checking, scrubbing, `maskCapturedNetworkRequest`, and record serialization run off the app's HTTP request/response path (a serial SDK background queue/executor on multi-threaded native SDKs, or a later event-loop macrotask on single-threaded JS/Dart runtimes, backed by an in-memory-only bounded pending queue of at most 32 records and 16,000,000 copied body bytes, including any record currently executing post-copy steps or `maskCapturedNetworkRequest`), and runtime capture and lifecycle gates are re-checked both before and after `maskCapturedNetworkRequest`.
+- Mandatory replay-network header redaction, payload-size limiting, and ingestion-path filtering happen before custom user masking callbacks. Default body-content scrubbing and custom callbacks are alternative strategies, not sequential stages. On mobile, post-copy redaction, strict text decoding and control-character checking, scrubbing, `maskCapturedNetworkRequest`, and record serialization run off the app's HTTP request/response path (a serial SDK background queue/executor on multi-threaded native SDKs, or a later event-loop macrotask on single-threaded JS/Dart runtimes, backed by an in-memory-only bounded pending queue of at most 32 records that carry copied bodies, 1,024 records that carry none, and 16,000,000 copied body bytes, counting any record currently executing post-copy steps or `maskCapturedNetworkRequest` and holding a record's bytes until the replay record has left memory), and runtime capture and lifecycle gates are re-checked both before and after `maskCapturedNetworkRequest`.
 - Password/secure input masking takes precedence over disabled broad text masking.
 
 ## Interactions
@@ -1493,12 +1493,33 @@ HTTP request, response delivery, `read()`, or `close()`:
   later task runs, synchronous work inside `maskCapturedNetworkRequest` shares the single JS or Dart
   thread.
 
-The SDK MUST bound the pending post-copy queue to at most `32` records and at most `16,000,000`
-copied body bytes (or a tighter SDK-documented cap), including any record currently executing
-post-copy steps or `maskCapturedNetworkRequest`. The pending post-copy queue is in memory only and
-MUST NOT be persisted to disk. When enqueuing a newly completed request would exceed either bound,
-the SDK MUST drop that newest pending network record (discarding its copied body bytes) without
-blocking the app's HTTP thread or affecting already-queued records. (`posthog-android` at
+The SDK MUST bound the pending post-copy queue to at most `32` records that carry copied body
+bytes, at most `1,024` records that carry none (timing-only records, and records whose only body is
+one of the SDK's own size-limit or denied-host placeholder markers, which are not copied bodies and
+count as `0` bytes), and at most `16,000,000` copied body bytes (or tighter SDK-documented caps),
+counting any record currently executing post-copy steps or `maskCapturedNetworkRequest`. The
+pending post-copy queue is in memory only and MUST NOT be persisted to disk. When enqueuing a newly
+completed request would exceed any of those bounds, the SDK MUST drop that newest pending network
+record whole — its timing fields included, never downgraded to a timing-only record, because a
+`maskCapturedNetworkRequest` callback or a `beforeSend` hook that decides by body content would
+otherwise have nothing to inspect — discarding its copied body bytes, without blocking the app's
+HTTP thread or affecting already-queued records. Because a record with no copied body reserves
+`0` bytes, the byte cap alone MUST NOT drop such a record; only the record counts do.
+
+A record's reserved copied body bytes MUST stay reserved until that record has left memory: until
+the replay (`$snapshot`) queue has written it to disk, or it was discarded or refused before that.
+Releasing them when post-copy steps and `maskCapturedNetworkRequest` finish is not sufficient,
+because a replay queue that writes and uploads on a single thread leaves every new body waiting in
+memory behind a slow upload. A record that a `beforeSend` hook drops frees its bytes right away.
+The record slot itself MAY be released earlier, as soon as post-copy is done (`posthog-android`
+`posthog/src/main/java/com/posthog/internal/replay/PostHogReplayNetworkCaptureProcessor.kt:76-98`),
+or together with the bytes (`posthog-ios`
+`PostHog/Replay/PostHogReplayNetworkLifecycle.swift:636-643,796-812`). Masking that makes a body
+larger MUST be re-checked against the byte cap, and a record that no longer fits MUST be dropped
+whole on the same rule. `posthog-flutter`
+(`posthog_flutter/lib/src/replay/network_capture_queue.dart:15-20`) currently applies a single
+`32`-record cap to every pending record and has no separate timing-only cap; the two native caps
+above are the contract. (`posthog-android` at
 `0175fcc83` currently builds the timing record synchronously inside `read()` and `close()` at
 `posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:78-79` and
 `posthog/src/main/java/com/posthog/internal/PostHogNetworkTimingResponseBody.kt:49-63`.)
@@ -1648,6 +1669,22 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 - **THEN** all `17` app requests complete without waiting for the callback
 - **WHEN** the test gate is released and the SDK flushes
 - **THEN** at most `16` requests (request 1 plus up to `15` waiting, totaling at most `16,000,000` copied body bytes) are delivered, and the overflow request(s) past the byte cap are dropped
+- **AND** each overflow request is dropped whole, with no timing-only `rrweb/network@1` item delivered for it
+
+#### Scenario: Copied body bytes stay reserved until the replay record is written to disk
+- **GIVEN** a multi-threaded native SDK with body capture enabled, no `maskCapturedNetworkRequest` callback, and the replay queue's disk write blocked on a test gate
+- **WHEN** the app completes `17` eligible requests each with a `1,000,000`-byte UTF-8 JSON response, and post-copy processing finishes for every record that was admitted
+- **THEN** all `17` app requests complete without waiting for the replay queue
+- **AND** at most `16` records (totaling at most `16,000,000` copied body bytes) were admitted, and the overflow request(s) were dropped even though post-copy had already finished for the admitted ones
+- **WHEN** the test gate is released so the replay queue writes the pending records to disk, the app completes `16` further eligible requests each with a `1,000,000`-byte UTF-8 JSON response, and the SDK flushes
+- **THEN** the `16` further requests are admitted and delivered, because the written records released their reserved bytes
+
+#### Scenario: Records with no copied body use the separate timing-only cap
+- **GIVEN** a multi-threaded native SDK with header capture enabled, body capture disabled, and a `maskCapturedNetworkRequest` callback blocked on a test gate
+- **WHEN** the app completes `33` eligible requests with no recorded body while request 1 is blocked inside `maskCapturedNetworkRequest`
+- **THEN** all `33` app requests complete without waiting for the callback
+- **WHEN** the test gate is released and the SDK flushes
+- **THEN** all `33` requests are delivered, because a record with no copied body counts against the `1,024`-record timing-only cap rather than the `32`-record cap, and reserves `0` bytes against the byte cap
 
 #### Scenario: A single-threaded runtime defers masking to a later event-loop task after read and close return
 - **GIVEN** a single-threaded JavaScript or Dart runtime with body capture enabled and a `maskCapturedNetworkRequest` callback that appends `"callback"` to an event log

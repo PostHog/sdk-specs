@@ -58,7 +58,7 @@ Modifier.postHogUnmask()
 4. **Apply masks before serialization/upload.** Browser replay passes masking/blocking options into the rrweb recorder before DOM/input events are serialized. Native screenshot replay computes mask rectangles from the current view/render tree and paints opaque masks over screenshots before image encoding. Mask rectangle/element discovery MUST traverse the full matched subtree and include every element that matches a masking rule — not only the first match encountered, and not skipping nodes because a traversal shortcut (e.g. only descending into children that themselves have multiple children) happened to bypass them; a masked wrapper's own rect must be included alongside its matching descendants' rects.
 5. **Support remote and local masking configuration.** Browser replay merges client `session_recording` masking settings with remote replay masking config, with client-provided values taking precedence. Native/mobile SDKs expose local replay config for text/image masking and combine the all-text and all-images flags with the remote `sessionRecording.masking.mobile` flags, so the stricter side wins per flag and the server never unmasks. Every other mobile masking category stays local. See "Mobile SDKs read dedicated mobile masking keys" and the requirements after it.
 6. **Preserve privacy in screenshots.** Native mobile replay always records screenshots; posthog-ios 4.0 and posthog-android 4.0 removed wireframe recording and its `screenshotMode` / `screenshot` options. Screenshot-based recorders must discover sensitive rectangles synchronously with capture where possible and draw masks into the screenshot bitmap/canvas before converting it to base64/PNG/WebP. If a concurrent screen change makes mask rectangles unreliable, implementations should discard that snapshot rather than upload a potentially stale/unmasked image.
-7. **Treat password and sensitive controls specially.** Password/secure text fields remain masked even when broad text masking is disabled. Native implementations inspect secure text traits/input types or obscured text widgets in addition to global masking settings.
+7. **Treat password and sensitive controls specially.** Password/secure text fields, and fields the platform tags as holding personal data such as a one-time code, payment card, email, telephone number, person name, postal address or URL, remain masked even when broad text masking is disabled. Native implementations inspect secure text traits/input types, obscured text widgets and autofill tags in addition to global masking settings (see "Mobile replay masks fields tagged as secret or personal data").
 8. **Treat images conservatively when configured.** Mobile screenshot implementations mask image views or render-image objects when image masking is enabled, while allowing platform-specific heuristics for safe bundled assets or symbols.
 9. **Apply mandatory replay network protections.** Browser and mobile network replay capture are opt-in for headers and bodies (on mobile, both the local option and the remote `sessionRecording.networkPayloadCapture` boolean must be `true`, network timing capture must be active, and session replay must stay continuously active from request start until the record is placed in a replay batch, excluding background capture pauses and automatic session rotation, with full-record drop on any replay stop even if replay restarts; wrapper SDKs mirror replay-active state, `optedOut`, `explicitlyStopped`, and monotonic `replayActivationGeneration`/`stopGeneration`/`lifecycleGeneration` tokens pushed from native, treat `unknown` and `known-inactive` as off for payloads, drop `unknown` requests locally when `maskCapturedNetworkRequest` is supplied, update the mirror immediately on managed `stopSessionRecording()` while holding against stale pre-stop pushes, sync it before managed `startSessionRecording()` resolves, and re-check synchronously on native before queueing; see "Mobile replay header and body capture is opt-in"). Sensitive-header redaction (including authorization, cookies, API keys, CSRF tokens, and on mobile `location`, `appcheck`, and `jwt`), payload-size limits, host body exclusions, protobuf/ConnectRPC/gRPC and best-effort non-whitespace ASCII control-character body exclusions on mobile, URL credential and `#fragment` removal on mobile (`session-replay-network-timing`, "Recorded URL"), and PostHog ingestion-path filtering (on mobile, `session-replay-network-timing`, "Own ingestion requests") apply regardless of custom masking and run before a custom callback, without delaying the app's HTTP request, response delivery, `read()`, or `close()`. A request dropped by mandatory filtering does not reach the callback. These content cleaners protect callback inputs and are not reapplied to callback outputs (callbacks are responsible for sensitive data they add or restore); runtime capture and lifecycle gates are checked both before invoking the callback and after it returns before queueing or emitting. For mobile rules, see "Mobile replay redacts sensitive headers", "Mobile replay records only bodies it can read without affecting the app", "Mobile replay bounds the size of a recorded body", "React Native captures network headers and bodies in JavaScript", and "Mobile replay network records use the browser field names".
 10. **Allow custom body scrubbing to replace default body scrubbing.** Without a custom callback, eligible request and response bodies pass through the default body-content scrubber (payment-card numbers, US SSNs, and case-insensitive secret keywords). When a network capture masking callback (for example, `maskCapturedNetworkRequestFn` in posthog-js or `maskCapturedNetworkRequest` on mobile; see "Browser replay network body scrubber replacement" and "Mobile replay network masking callback") is supplied, it replaces that scrubber: default keyword and other body-content heuristics run neither before nor after the callback. The callback is responsible for sanitizing retained bodies and can modify or drop the request; its inputs have already undergone mandatory cleaning and can contain absent bodies, host-deny markers, or size-limit replacement markers. The deprecated posthog-js `maskNetworkRequestFn` is a browser-only URL compatibility shim that also disables default body scrubbing when no modern callback is supplied; use the modern hook to sanitize bodies or disable body capture. The modern callback takes precedence when both hooks are supplied.
@@ -102,7 +102,7 @@ Modifier.postHogUnmask()
 - Masks must be computed against the same UI state that is serialized or screenshotted. If the UI changes during capture and the implementation can detect that race, it should discard the snapshot.
 - Explicit unmask markers take precedence over explicit mask markers and global category masks where a platform exposes both concepts.
 - Mandatory replay-network header redaction, payload-size limiting, and ingestion-path filtering happen before custom user masking callbacks. Default body-content scrubbing and custom callbacks are alternative strategies, not sequential stages. On mobile, post-copy redaction, strict text decoding and control-character checking, scrubbing, `maskCapturedNetworkRequest`, and record serialization run off the app's HTTP request/response path (a serial SDK background queue/executor on multi-threaded native SDKs, or a later event-loop macrotask on single-threaded JS/Dart runtimes, backed by an in-memory-only bounded pending queue of at most 32 records and 16,000,000 copied body bytes, including any record currently executing post-copy steps or `maskCapturedNetworkRequest`), and runtime capture and lifecycle gates are re-checked both before and after `maskCapturedNetworkRequest`.
-- Password/secure input masking takes precedence over disabled broad text masking.
+- Password/secure input masking, and masking of fields tagged as personal data, take precedence over disabled broad text masking (see "Mobile replay masks fields tagged as secret or personal data").
 
 ## Interactions
 
@@ -290,6 +290,100 @@ The SDK SHALL evaluate each window by its own flags. A window without `FLAG_SECU
 - **AND** a dialog window without `FLAG_SECURE` is shown over an activity window that has `FLAG_SECURE`
 - **WHEN** a replay frame of the dialog window is captured
 - **THEN** the dialog window is captured under the normal masking rules
+
+### Requirement: Mobile replay masks fields tagged as secret or personal data
+
+A mobile SDK that captures session replay SHALL mask the text of an input whose platform metadata
+marks it as holding a secret or personal data, even when broad text-input masking is off — that is,
+when the resolved all-text flag (`maskAllTextInputs` on posthog-ios, posthog-android and
+posthog-flutter, combined with remote `masking.mobile.maskAllText` under "The stricter side wins,
+per flag") is `false`. This is the masking floor that Behavior item 7 names; it is wider than
+password fields alone.
+
+The SDK SHALL mask a field that the platform marks as any of:
+
+- **Secret entry** — a secure, obscured or password entry mode, or a password, new-password or
+  Wi-Fi-password tag.
+- **One-time code** — including a per-digit SMS code field.
+- **Payment card details** — number, security code, expiry and cardholder name.
+- **Credential identifier** — username, new username, or a generic credential tag.
+- **Email address.**
+- **Telephone number** — including a country code, area code or other part of one.
+- **Person name** — including a prefix, given, middle, family or suffix part, and a nickname.
+- **Postal address or location** — including a street, locality, region, country or postal-code
+  part.
+- **URL or URI.**
+
+The SDK SHOULD also mask a **birth date** or **gender** field where the platform exposes such a
+tag. posthog-android and posthog-flutter do; posthog-ios has no content type for either in its
+sensitive list today, so this is a SHOULD rather than a SHALL.
+
+The SDK MAY mask further categories its platform exposes, such as posthog-ios's organization name
+or posthog-flutter's job title, language, photo and transaction tags.
+
+A field tag the SDK does not recognise SHALL NOT mask by itself, and the SDK SHALL match tags
+exactly rather than by substring, so a tag such as `notApplicable` or `promoCode` leaves the field
+unmasked. The payment-card and SMS one-time-code families are the exception: their per-field tags
+(`creditCardNumber`, `creditCardExpirationMonth`, `smsOTPCode3`, …) SHALL be matched by their
+family prefix. Tag comparison SHALL ignore case.
+
+The SDK SHALL mask such a field whether or not it currently holds text, because autofill can fill
+it after the SDK has measured the frame's mask rectangles. This differs from the broad all-text
+rule, which an SDK MAY apply only to a field that holds text or a hint.
+
+An explicit unmask marker (`ph-no-mask` or its platform equivalent) SHALL keep its precedence over
+this rule, as "An unmask marker keeps its precedence" states for category masking. A resolved
+remote flag of `false` SHALL NOT unmask these fields, per "Always-mask rules are unchanged by
+remote masking".
+
+Reference: posthog-ios `PostHog/Replay/UITextInputTraits+Util.swift` (`isSecureTextEntry` plus
+`sensibleTypes`), posthog-flutter
+`posthog_flutter/lib/src/replay/mask/sensitive_text_input.dart` (`obscureText`, the sensitive
+`keyboardType` list and `_sensitiveAutofillHints`), and posthog-android
+`posthog-android/src/main/java/com/posthog/android/replay/PostHogReplayIntegration.kt`
+(`sensitiveTextVariations`, `sensitiveAutofillHints` and `sensitiveAutofillHintPrefixes`), which
+converged on this floor in posthog-android#1102. Where a platform exposes both an input type and an
+autofill tag, either one marking the field is enough.
+
+Known divergences: on posthog-android, Jetpack Compose text fields expose only
+`SemanticsProperties.Password` to the SDK, so a Compose field in the other categories is not
+detected; closing that gap is a named follow-up. posthog-react-native and posthog-kmp inherit this
+behavior from the native SDK they delegate capture to. posthog-unity captures its own frames and
+does not implement this requirement yet; its conformance is a named follow-up.
+
+#### Scenario: A personal-data field is masked with text masking off
+- **GIVEN** mobile session replay is active with the resolved all-text flag `false`
+- **AND** a screen holds an email field, a telephone field, a person-name field, a postal-address
+  field and a URL field, each containing text
+- **WHEN** a replay frame is captured
+- **THEN** each of those fields is masked
+
+#### Scenario: A card, one-time-code or credential tag masks a field whose input type says nothing
+- **GIVEN** mobile session replay is active with the resolved all-text flag `false`
+- **AND** a plain numeric field is tagged as a payment-card number, another as the third digit of an
+  SMS one-time code, and another as a username
+- **WHEN** a replay frame is captured
+- **THEN** each of those fields is masked
+
+#### Scenario: An empty sensitive field is still masked
+- **GIVEN** mobile session replay is active with the resolved all-text flag `false`
+- **AND** a telephone field and a payment-card-tagged field are both empty
+- **AND** a plain text field is also empty
+- **WHEN** a replay frame is captured
+- **THEN** the telephone field and the payment-card-tagged field are masked
+- **AND** the plain text field is not masked
+
+#### Scenario: An unrecognised tag does not mask
+- **GIVEN** mobile session replay is active with the resolved all-text flag `false`
+- **AND** a plain text field is tagged `promoCode` and another is tagged `notApplicable`
+- **WHEN** a replay frame is captured
+- **THEN** neither field is masked
+
+#### Scenario: An unmask marker wins over the sensitive-field rule
+- **GIVEN** mobile session replay is active with the resolved all-text flag `false`
+- **AND** a telephone field carries an explicit unmask marker
+- **WHEN** a replay frame is captured
+- **THEN** that field is not masked
 
 ### Requirement: Mobile SDKs read dedicated mobile masking keys
 

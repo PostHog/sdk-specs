@@ -253,6 +253,22 @@ Feature: Session Replay Privacy
     Then all 17 app requests should complete without waiting for the callback
     When the test gate is released and the SDK flushes
     Then at most 16 requests (request 1 plus up to 15 waiting, totaling at most 16000000 copied body bytes) should be delivered, and the overflow request(s) past the byte cap should be dropped
+    And each overflow request should be dropped whole, with no timing-only "rrweb/network@1" item delivered for it
+
+  Scenario: Copied body bytes stay reserved until the replay record is written to disk
+    Given a multi-threaded native SDK initialized with token "test-token", local network timing enabled, "captureNetworkBodies" set to true, no "maskCapturedNetworkRequest" callback, the replay queue's disk write blocked on a test gate, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordBody true, and session recording active
+    When the app completes 17 eligible "GET" requests each with a 1000000-byte UTF-8 JSON response and post-copy processing finishes for every admitted record
+    Then all 17 app requests should complete without waiting for the replay queue
+    And at most 16 records (totaling at most 16000000 copied body bytes) should have been admitted, and the overflow request(s) should be dropped even though post-copy already finished for the admitted ones
+    When the test gate is released so the replay queue writes the pending records to disk, the app completes 16 further eligible "GET" requests each with a 1000000-byte UTF-8 JSON response, and the SDK flushes
+    Then the 16 further requests should be admitted and delivered, because the written records released their reserved bytes
+
+  Scenario: Records with no copied body use the separate timing-only cap
+    Given a multi-threaded native SDK initialized with token "test-token", local network timing enabled, "captureNetworkHeaders" set to true, "captureNetworkBodies" set to false, a "maskCapturedNetworkRequest" callback blocked on a test gate, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordHeaders true, and session recording active
+    When the app completes 33 eligible "GET" requests with no recorded body while request 1 is blocked inside "maskCapturedNetworkRequest"
+    Then all 33 app requests should complete without waiting for the callback
+    When the test gate is released and the SDK flushes
+    Then all 33 requests should be delivered, because a record with no copied body counts against the 1024-record timing-only cap rather than the 32-record cap
 
   Scenario: Single-threaded runtime defers masking to a later event-loop task after read and close return
     Given a single-threaded JavaScript or Dart SDK initialized with token "test-token", local network timing enabled, "captureNetworkBodies" set to true, a "maskCapturedNetworkRequest" callback that appends "callback" to an event log, remote config "capturePerformance" set to true, remote config "sessionRecording.networkPayloadCapture" set to recordBody true, and session recording active

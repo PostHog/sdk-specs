@@ -22,6 +22,38 @@ Feature: Identify
       | scalar-values | user-123    | {"email":"user@test.test","active":false,"score":0,"note":null} |
       | nested-values | user-456    | {"preferences":{"theme":"dark"},"tags":["beta","team"]}         |
 
+  @server
+  Scenario: Server identify keeps person properties out of the event properties
+    Given an isolated SDK instance
+    And the SDK is initialized with token "test-token" and flush threshold 20
+    When identify is called with JSON arguments:
+      """application/json
+      {"distinct_id":"user-123","set":{"email":"user@test.test","plan":"pro"}}
+      """
+    And pending captures are flushed
+    Then exactly 1 capture request should have been received
+    And the first request should contain exactly 1 parsed events
+    And the first received event property "$set" should equal JSON {"email":"user@test.test","plan":"pro"}
+    And the first received event should not have property "email"
+    And the first received event should not have property "plan"
+    And the first received event should have property "$lib"
+    And the first received event should have property "$lib_version"
+
+  @server
+  Scenario: Server identify keeps caller event properties and person properties apart
+    Given an isolated SDK instance
+    And the SDK surface has a separate argument for the identify event's own properties
+    And the SDK is initialized with token "test-token" and flush threshold 20
+    When identify is called with JSON arguments:
+      """application/json
+      {"distinct_id":"user-123","set":{"plan":"pro"},"event_properties":{"source":"signup-form"}}
+      """
+    And pending captures are flushed
+    Then exactly 1 capture request should have been received
+    And the first received event property "$set" should equal JSON {"plan":"pro"}
+    And the first received event property "source" should equal "signup-form"
+    And the first received event should not have property "plan"
+
   @client
   Scenario: Client identify changes the current distinct id and sends identity properties
     Given a fresh SDK acceptance test harness

@@ -101,7 +101,7 @@ Modifier.postHogUnmask()
 
 - Masks must be computed against the same UI state that is serialized or screenshotted. If the UI changes during capture and the implementation can detect that race, it should discard the snapshot.
 - Explicit unmask markers take precedence over explicit mask markers and global category masks where a platform exposes both concepts.
-- Mandatory replay-network header redaction, payload-size limiting, and ingestion-path filtering happen before custom user masking callbacks. Default body-content scrubbing and custom callbacks are alternative strategies, not sequential stages. On mobile, post-copy redaction, strict text decoding and control-character checking, scrubbing, `maskCapturedNetworkRequest`, and record serialization run off the app's HTTP request/response path (a serial SDK background queue/executor on multi-threaded native SDKs, or a later event-loop macrotask on single-threaded JS/Dart runtimes, backed by an in-memory-only bounded pending queue of at most 32 records and 16,000,000 copied body bytes, including any record currently executing post-copy steps or `maskCapturedNetworkRequest`), and runtime capture and lifecycle gates are re-checked both before and after `maskCapturedNetworkRequest`.
+- Mandatory replay-network header redaction, payload-size limiting, and ingestion-path filtering happen before custom user masking callbacks. Default body-content scrubbing and custom callbacks are alternative strategies, not sequential stages. On mobile, post-copy redaction, strict text decoding and control-character checking, scrubbing, `maskCapturedNetworkRequest`, and record serialization run off the app's HTTP request/response path (a serial SDK background queue/executor on multi-threaded native SDKs, or a later event-loop macrotask on single-threaded JS/Dart runtimes, backed by an in-memory-only bounded pending queue of at most 32 records carrying headers, a body or a `maskCapturedNetworkRequest` callback, at most 1,024 pending timing-only records, and 16,000,000 copied body bytes across both, including any record currently executing post-copy steps or `maskCapturedNetworkRequest`), and runtime capture and lifecycle gates are re-checked both before and after `maskCapturedNetworkRequest`.
 - Password/secure input masking takes precedence over disabled broad text masking.
 
 ## Interactions
@@ -1493,15 +1493,25 @@ HTTP request, response delivery, `read()`, or `close()`:
   later task runs, synchronous work inside `maskCapturedNetworkRequest` shares the single JS or Dart
   thread.
 
-The SDK MUST bound the pending post-copy queue to at most `32` records and at most `16,000,000`
-copied body bytes (or a tighter SDK-documented cap), including any record currently executing
-post-copy steps or `maskCapturedNetworkRequest`. The pending post-copy queue is in memory only and
-MUST NOT be persisted to disk. When enqueuing a newly completed request would exceed either bound,
-the SDK MUST drop that newest pending network record (discarding its copied body bytes) without
-blocking the app's HTTP thread or affecting already-queued records. (`posthog-android` at
-`0175fcc83` currently builds the timing record synchronously inside `read()` and `close()` at
-`posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:78-79` and
-`posthog/src/main/java/com/posthog/internal/PostHogNetworkTimingResponseBody.kt:49-63`.)
+The SDK MUST bound the pending post-copy queue to at most `32` payload records and at most
+`16,000,000` copied body bytes (or a tighter SDK-documented cap), including any record currently
+executing post-copy steps or `maskCapturedNetworkRequest`. A payload record is one that carries
+recorded request or response headers, a copied request or response body, or a configured
+`maskCapturedNetworkRequest` callback. A timing-only record — no recorded headers, no copied body,
+and no `maskCapturedNetworkRequest` configured — MUST NOT count toward the `32`-record cap; the SDK
+MUST bound pending timing-only records at a separate ceiling of at most `1,024` records. Both kinds
+share the `16,000,000`-byte bound. The separate ceiling keeps a burst of default-configuration
+timing records from dropping under the payload cap, and keeps timing records from evicting payload
+records. The pending post-copy queue is in memory only and MUST NOT be persisted to disk. When
+enqueuing a newly completed request would exceed the record cap that applies to it or the byte
+bound, the SDK MUST drop that newest pending network record (discarding its copied body bytes)
+without blocking the app's HTTP thread or affecting already-queued records. (`posthog-ios`
+`PostHog/Replay/PostHogReplayNetworkLifecycle.swift:123-125,580-593` at `7d3351d85` and
+`posthog-android`
+`posthog/src/main/java/com/posthog/internal/replay/PostHogReplayNetworkCaptureProcessor.kt:13-15,84-102`
+with `posthog/src/main/java/com/posthog/PostHogOkHttpInterceptor.kt:502-505` at `d35f17b4f` both
+ship the `32`-payload-record, `1,024`-timing-record and `16,000,000`-byte bounds and classify a
+record the same way.)
 
 Reference: callback contract `packages/types/src/posthog-config.ts:955-963` and
 `packages/browser-common/src/replay/network-config.ts:309-369`, tests
@@ -1641,6 +1651,13 @@ initial-entry fallback and deprecated `maskNetworkRequestFn` shim have no mobile
 - **THEN** all `33` app requests complete without waiting for the callback
 - **WHEN** the test gate is released and the SDK flushes
 - **THEN** at most `32` requests (request 1 plus up to `31` waiting) are delivered, and the overflow request(s) past the `32`-record cap are dropped
+
+#### Scenario: Pending post-copy queue keeps a timing-only burst past the payload record cap
+- **GIVEN** a multi-threaded native SDK recording network timing only, with header and body capture off and no `maskCapturedNetworkRequest` callback
+- **WHEN** the app completes `33` requests with small JSON responses while the post-copy queue is blocked on a test gate
+- **THEN** all `33` app requests complete without waiting for the post-copy queue
+- **WHEN** the test gate is released and the SDK flushes
+- **THEN** `33` `rrweb/network@1` items are delivered, because timing-only records are bounded by the `1,024`-record ceiling rather than the `32`-record payload cap
 
 #### Scenario: Pending post-copy queue drops byte-cap overflow requests without blocking the app
 - **GIVEN** a multi-threaded native SDK with body capture enabled and a `maskCapturedNetworkRequest` callback blocked on a test gate
